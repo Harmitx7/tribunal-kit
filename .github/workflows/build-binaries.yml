@@ -1,10 +1,20 @@
-name: Build & Release Rust Binaries
+name: Build & Verify 6-Target Rust Core Binaries
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_call:
+    inputs:
+      expected_version:
+        description: 'Declared release version from package.json'
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
+    inputs:
+      expected_version:
+        description: 'Expected version string embedded in binaries (defaults to package.json.version)'
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,45 +25,66 @@ permissions:
 
 jobs:
   build:
+    name: Build & Test (${{ matrix.platform }}-${{ matrix.arch }})
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: x86_64-pc-windows-msvc
+            platform: win32
+            arch: x64
+            ext: '.exe'
             os: windows-latest
             artifact: tribunal-core-win-x64.exe
             binary: tribunal-core.exe
           - target: aarch64-pc-windows-msvc
-            os: windows-latest
+            platform: win32
+            arch: arm64
+            ext: '.exe'
+            os: windows-11-arm
             artifact: tribunal-core-win-arm64.exe
             binary: tribunal-core.exe
           - target: x86_64-apple-darwin
-            os: macos-latest
+            platform: darwin
+            arch: x64
+            ext: ''
+            os: macos-15-intel
             artifact: tribunal-core-darwin-x64
             binary: tribunal-core
           - target: aarch64-apple-darwin
+            platform: darwin
+            arch: arm64
+            ext: ''
             os: macos-latest
             artifact: tribunal-core-darwin-arm64
             binary: tribunal-core
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            platform: linux
+            arch: x64
+            ext: ''
+            os: ubuntu-22.04
             artifact: tribunal-core-linux-x64
             binary: tribunal-core
-          - target: x86_64-unknown-linux-musl
-            os: ubuntu-latest
-            artifact: tribunal-core-linux-musl-x64
-            binary: tribunal-core
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-latest
+            platform: linux
+            arch: arm64
+            ext: ''
+            os: ubuntu-24.04-arm
             artifact: tribunal-core-linux-arm64
             binary: tribunal-core
 
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -64,75 +95,148 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@23bce251a8cd2ffc3c1075eaa2367cf899916d84 # v2.7.3
 
-      - name: Install cross-compilation tools (Linux ARM64)
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
-
-      - name: Install musl tools (Linux MUSL)
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
+      - name: Run target-native Cargo tests
+        run: cargo test --manifest-path crates/core/Cargo.toml --target ${{ matrix.target }}
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
-        env:
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --manifest-path crates/core/Cargo.toml --target ${{ matrix.target }}
 
-      - name: Rename binary
+      - name: Verify binary container metadata and run native fail-closed probes
         shell: bash
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+          MATRIX_PLATFORM: ${{ matrix.platform }}
+          MATRIX_ARCH: ${{ matrix.arch }}
+          MATRIX_BINARY: ${{ matrix.binary }}
+          MATRIX_ARTIFACT: ${{ matrix.artifact }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          RUNNER_OS_NAME: ${{ runner.os }}
+          RUNNER_ARCH_NAME: ${{ runner.arch }}
         run: |
-          cp target/${{ matrix.target }}/release/${{ matrix.binary }} ${{ matrix.artifact }}
+          node <<'NODE'
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const os = require('os');
+          const path = require('path');
+          const { execFileSync, spawnSync } = require('child_process');
+          const { inspectBinaryMetadata } = require('./scripts/package-cores');
 
-      - name: Upload artifact
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const expectedVersion = (process.env.EXPECTED_VERSION || pkg.version).trim();
+          const builtPath = path.resolve('target', process.env.MATRIX_TARGET, 'release', process.env.MATRIX_BINARY);
+          if (!fs.existsSync(builtPath)) {
+            throw new Error(`Missing built binary at ${builtPath}`);
+          }
+
+          const stagedDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'built-binaries');
+          fs.mkdirSync(stagedDir, { recursive: true });
+          const stagedBinary = path.join(stagedDir, process.env.MATRIX_ARTIFACT);
+          fs.copyFileSync(builtPath, stagedBinary);
+          if (process.env.MATRIX_PLATFORM !== 'win32') {
+            fs.chmodSync(stagedBinary, 0o755);
+          }
+
+          const meta = inspectBinaryMetadata(stagedBinary, expectedVersion);
+          if (!meta.valid || meta.platform !== process.env.MATRIX_PLATFORM || !meta.arches.includes(process.env.MATRIX_ARCH) || !meta.versionMatched) {
+            throw new Error(`Binary metadata inspection failed: ${JSON.stringify(meta)}`);
+          }
+
+          const versionOut = execFileSync(stagedBinary, ['--version'], { encoding: 'utf8' }).trim();
+          if (!versionOut.includes(expectedVersion)) {
+            throw new Error(`Unexpected --version output: ${versionOut}`);
+          }
+
+          const probeWs = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-native-probe-'));
+          try {
+            fs.mkdirSync(path.join(probeWs, '.agent', 'agents'), { recursive: true });
+            fs.mkdirSync(path.join(probeWs, '.agent', 'skills'), { recursive: true });
+            fs.mkdirSync(path.join(probeWs, '.agent', 'workflows'), { recursive: true });
+            fs.mkdirSync(path.join(probeWs, '.agent', 'scripts'), { recursive: true });
+            fs.mkdirSync(path.join(probeWs, '.agent', 'rules'), { recursive: true });
+            fs.writeFileSync(path.join(probeWs, '.agent', 'rules', 'GEMINI.md'), '# Rules\n');
+
+            const statusRes = spawnSync(stagedBinary, ['status', probeWs, '--json'], { encoding: 'utf8' });
+            if (statusRes.status !== 0) {
+              throw new Error(`Native status --json failed (${statusRes.status}): ${statusRes.stderr}`);
+            }
+            JSON.parse(statusRes.stdout);
+
+            const validateRes = spawnSync(stagedBinary, ['validate'], { cwd: probeWs, encoding: 'utf8' });
+            if (validateRes.status !== 0) {
+              throw new Error(`Native validate failed (${validateRes.status}): ${validateRes.stderr}`);
+            }
+
+            const memStatsRes = spawnSync(stagedBinary, ['memory', '--path', probeWs, 'stats'], { encoding: 'utf8' });
+            if (memStatsRes.status !== 0) {
+              throw new Error(`Native memory stats failed (${memStatsRes.status}): ${memStatsRes.stderr}`);
+            }
+
+            const outsideTarget = path.resolve(probeWs, '..', 'outside-root-probe');
+            const failClosedProbes = [
+              ['memory', '--path', outsideTarget, 'store', 'probe-k', 'probe-v'],
+              ['hook', outsideTarget],
+              ['uninstall', outsideTarget],
+              ['pollinate', '--skills-dir', outsideTarget],
+              ['purge', '--skills-dir', outsideTarget],
+            ];
+            for (const args of failClosedProbes) {
+              const res = spawnSync(stagedBinary, args, { cwd: probeWs, encoding: 'utf8' });
+              if (res.status === 0) {
+                throw new Error(`Fail-closed probe unexpectedly succeeded for args: ${args.join(' ')}`);
+              }
+            }
+
+            const tierOut = execFileSync(stagedBinary, [
+              'impact-tier',
+              '--task',
+              'update auth middleware',
+              '--diff',
+              'const token = "\u200Bsecret";',
+            ], { encoding: 'utf8' });
+            if (!/tier[^\d]*3/i.test(tierOut)) {
+              throw new Error(`Expected Tier 3 classification for ZWSP diff, got: ${tierOut}`);
+            }
+
+            const sha256 = crypto.createHash('sha256').update(fs.readFileSync(stagedBinary)).digest('hex');
+            const sizeBytes = fs.statSync(stagedBinary).size;
+            const reportDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'probe-reports');
+            fs.mkdirSync(reportDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(reportDir, `probe-${process.env.MATRIX_PLATFORM}-${process.env.MATRIX_ARCH}.json`),
+              JSON.stringify({
+                target: process.env.MATRIX_TARGET,
+                platform: process.env.MATRIX_PLATFORM,
+                arch: process.env.MATRIX_ARCH,
+                artifact: process.env.MATRIX_ARTIFACT,
+                executionMode: 'NATIVE',
+                runnerOs: process.env.RUNNER_OS_NAME,
+                runnerArch: process.env.RUNNER_ARCH_NAME,
+                version: expectedVersion,
+                versionOutput: versionOut,
+                sha256,
+                sizeBytes,
+                metadata: meta,
+                cargoTestPassed: true,
+                probesPassed: true,
+              }, null, 2),
+            );
+          } finally {
+            fs.rmSync(probeWs, { recursive: true, force: true });
+          }
+          NODE
+
+      - name: Upload built binary artifact
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/built-binaries/${{ matrix.artifact }}
+          if-no-files-found: error
           retention-days: 1
 
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    if: startsWith(github.ref, 'refs/tags/')
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Upload native probe report
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
-        with:
-          node-version: 22
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
-        with:
-          merge-multiple: true
-
-      - name: Package Platform NPM Tarballs
-        run: |
-          node scripts/package-cores.js --pack --strict
-
-      - name: Generate Checksums
-        run: sha256sum tribunal-core-* > checksums.txt
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@c062e08bd532815e2082a85e87e3ef29c3e6d191 # v2.0.8
-        with:
-          files: |
-            tribunal-core-win-x64.exe
-            tribunal-core-win-arm64.exe
-            tribunal-core-darwin-x64
-            tribunal-core-darwin-arm64
-            tribunal-core-linux-x64
-            tribunal-core-linux-arm64
-            tribunal-core-linux-musl-x64
-            checksums.txt
-            npm/packages/**/*.tgz
-          generate_release_notes: true
+          name: probe-report-${{ matrix.platform }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/probe-reports/probe-${{ matrix.platform }}-${{ matrix.arch }}.json
+          if-no-files-found: error
+          retention-days: 1

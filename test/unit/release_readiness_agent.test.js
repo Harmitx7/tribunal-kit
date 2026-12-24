@@ -87,8 +87,8 @@ describe('Stage 3.6: Release Readiness Agent & Release Gate Certification', () =
       untrackedCount: 0,
     },
     dependenciesSummary: {
-      productionDependencies: 1,
-      allowedDependencies: ['zod'],
+      productionDependencies: 2,
+      allowedDependencies: ['ws', 'zod'],
       pass: true,
     },
     packageValidation: {
@@ -246,10 +246,10 @@ describe('Stage 3.6: Release Readiness Agent & Release Gate Certification', () =
       expect(parsed.workingTreeState.branch).toBe('main');
     });
 
-    test('14. Valid dependenciesSummary structure verifying Zod sole dependency invariant', () => {
+    test('14. Valid dependenciesSummary structure verifying audited runtime dependencies (ws, zod)', () => {
       const parsed = validateReleaseReadinessReport(sampleValidReport);
-      expect(parsed.dependenciesSummary.productionDependencies).toBe(1);
-      expect(parsed.dependenciesSummary.allowedDependencies).toEqual(['zod']);
+      expect(parsed.dependenciesSummary.productionDependencies).toBe(2);
+      expect(parsed.dependenciesSummary.allowedDependencies).toEqual(['ws', 'zod']);
       expect(parsed.dependenciesSummary.pass).toBe(true);
     });
 

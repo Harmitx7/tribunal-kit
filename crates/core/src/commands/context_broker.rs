@@ -25,8 +25,35 @@ pub struct ContextBrokerResult {
 
 /// Perform fast native scanning of .agent rules, skills, and dependencies for a target file/topic
 pub fn resolve_context(repo_path: &str, target_file: Option<&str>) -> Result<String> {
-    let base_path = Path::new(repo_path);
-    let agent_dir = base_path.join(".agent");
+    let verified_repo = crate::commands::security::contain_cli_path(repo_path)?;
+    resolve_context_verified(&verified_repo, repo_path, target_file)
+}
+
+pub fn resolve_context_in_root(
+    workspace_root: &Path,
+    repo_path: &str,
+    target_file: Option<&str>,
+) -> Result<String> {
+    let verified_repo =
+        crate::commands::security::contain_path_in_root(workspace_root, repo_path)?;
+    resolve_context_verified(&verified_repo, repo_path, target_file)
+}
+
+fn resolve_context_verified(
+    verified_repo: &Path,
+    repo_path_label: &str,
+    target_file: Option<&str>,
+) -> Result<String> {
+    if verified_repo.exists() && !verified_repo.is_dir() {
+        anyhow::bail!("Repository path is not a directory: {repo_path_label}");
+    }
+
+    if let Some(tf) = target_file {
+        let _verified_target = crate::commands::security::contain_path_in_root(verified_repo, tf)?;
+    }
+
+    let agent_dir = verified_repo.join(".agent");
+    crate::commands::security::assert_no_symlink(&agent_dir)?;
 
     let mut rules = Vec::new();
     let mut skills_matched = 0;
@@ -36,11 +63,21 @@ pub fn resolve_context(repo_path: &str, target_file: Option<&str>) -> Result<Str
 
     // 1. Scan .agent/rules/
     let rules_dir = agent_dir.join("rules");
+    crate::commands::security::assert_no_symlink(&rules_dir)?;
     if rules_dir.exists() && rules_dir.is_dir() {
         if let Ok(entries) = fs::read_dir(&rules_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("md") {
+                let is_non_symlink_file = fs::symlink_metadata(&path)
+                    .map(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+                    .unwrap_or(false);
+                if !is_non_symlink_file {
+                    continue;
+                }
+                if crate::commands::security::assert_within_root(verified_repo, &path).is_err() {
+                    continue;
+                }
+                if path.extension().and_then(|e| e.to_str()) == Some("md") {
                     let file_name = path
                         .file_name()
                         .unwrap_or_default()
@@ -59,12 +96,19 @@ pub fn resolve_context(repo_path: &str, target_file: Option<&str>) -> Result<Str
         }
     }
 
-    // 2. Count .agent/skills/
+    // 2. Count .agent/skills/ (skip symlinks)
     let skills_dir = agent_dir.join("skills");
+    crate::commands::security::assert_no_symlink(&skills_dir)?;
     if skills_dir.exists() && skills_dir.is_dir() {
         if let Ok(entries) = fs::read_dir(&skills_dir) {
             for entry in entries.flatten() {
-                if entry.path().is_dir() {
+                let path = entry.path();
+                let is_non_symlink_dir = fs::symlink_metadata(&path)
+                    .map(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
+                    .unwrap_or(false);
+                if is_non_symlink_dir
+                    && crate::commands::security::assert_within_root(verified_repo, &path).is_ok()
+                {
                     skills_matched += 1;
                 }
             }
@@ -96,7 +140,7 @@ pub fn resolve_context(repo_path: &str, target_file: Option<&str>) -> Result<Str
 
     let result = ContextBrokerResult {
         success: true,
-        repo_path: repo_path.to_string(),
+        repo_path: repo_path_label.to_string(),
         target_file: target_file.map(|s| s.to_string()),
         rules_matched,
         skills_matched,
@@ -114,12 +158,14 @@ mod tests {
 
     #[test]
     fn test_resolve_context_empty_dir() {
-        let temp_dir = std::env::temp_dir();
-        let res_str = resolve_context(temp_dir.to_str().unwrap(), Some("test.ts")).unwrap();
+        let temp_dir = std::env::temp_dir().join(format!("test_broker_empty_{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let res_str = resolve_context_in_root(&temp_dir, ".", Some("test.ts")).unwrap();
         let res: ContextBrokerResult = serde_json::from_str(&res_str).unwrap();
 
         assert!(res.success);
         assert_eq!(res.target_file, Some("test.ts".to_string()));
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[test]
@@ -135,7 +181,7 @@ mod tests {
         let rule_file = rules_dir.join("test_rule.md");
         fs::write(&rule_file, "# Test Rule\nRule content goes here.").unwrap();
 
-        let res_str = resolve_context(temp_dir.to_str().unwrap(), Some("app.tsx")).unwrap();
+        let res_str = resolve_context_in_root(&temp_dir, ".", Some("app.tsx")).unwrap();
         let res: ContextBrokerResult = serde_json::from_str(&res_str).unwrap();
 
         assert!(res.success);
@@ -145,5 +191,26 @@ mod tests {
         assert_eq!(res.total_tokens_estimate, res.context_snapshot.len() / 4);
 
         let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
+    fn test_resolve_context_rejects_traversal_and_escape() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_broker_sec_{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        let err_repo = resolve_context(temp_dir.to_str().unwrap(), None)
+            .expect_err("Outside-workspace repo_path must fail closed");
+        assert!(err_repo.to_string().contains("Path security violation"));
+
+        let err_target = resolve_context_in_root(&temp_dir, ".", Some("../../etc/passwd"))
+            .expect_err("target_file traversal must fail closed");
+        assert!(err_target.to_string().contains("Path security violation"));
+
+        let err_null = resolve_context_in_root(&temp_dir, ".", Some("a\0b.ts"))
+            .expect_err("Null byte target_file must fail closed");
+        assert!(err_null.to_string().contains("Null byte"));
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }

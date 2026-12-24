@@ -18,8 +18,11 @@ const { spawnSync } = require('child_process');
 const { formatActivity } = require('../src/activity');
 
 const { serializeResponse, formatErrorResponse } = require('../src/mcp/response_optimizer');
+const { buildSemanticGraph } = require('../src/mcp/semantic_graph');
 
-const PKG = require(path.resolve(__dirname, '../package.json'));
+const PACKAGE_ROOT = path.resolve(__dirname, '..');
+const PACKAGE_AGENT_DIR = path.join(PACKAGE_ROOT, '.agent');
+const PKG = require(path.join(PACKAGE_ROOT, 'package.json'));
 
 // Timeout for intentionally isolated child processes (30 seconds).
 const SPAWN_TIMEOUT_MS = 30000;
@@ -221,8 +224,14 @@ let rl = null;
  */
 function runTribunalAudit() {
   const fs = require('fs');
-  const projectRoot = process.cwd();
-  const manifestScript = path.join(projectRoot, '.agent', 'scripts', 'integrity_manifest.js');
+  const cwd = process.cwd();
+  const agentDir = getAgentDir();
+  const localManifest = path.join(cwd, '.agent', 'scripts', 'integrity_manifest.js');
+  const projectRoot =
+    fs.existsSync(localManifest) && fs.existsSync(path.join(cwd, 'package.json'))
+      ? cwd
+      : path.dirname(agentDir);
+  const manifestScript = path.join(agentDir, 'scripts', 'integrity_manifest.js');
 
   if (!fs.existsSync(manifestScript)) {
     return 'Error: .agent/scripts/integrity_manifest.js was not found. Run `tk init` first.';
@@ -275,23 +284,192 @@ function searchCaseLaw(query) {
   return result.stdout || result.stderr || 'No results';
 }
 
+const { stripBoilerplateLossless } = require('../src/context/markdown_section_parser');
+
+let resolveEntity = null;
+let resolveTypedSkillGraph = null;
+try {
+  ({ resolveEntity } = require('../src/execution/canonical_entity_resolver'));
+  ({ resolveTypedSkillGraph } = require('../src/execution/skill_graph_resolver'));
+} catch {
+  resolveEntity = null;
+  resolveTypedSkillGraph = null;
+}
+
 function stripBoilerplate(text) {
-  if (!text) return text;
-  let minified = text.replace(
-    /AI coding assistants often fall into specific bad habits[\s\S]*$/g,
-    '',
-  );
-  minified = minified.replace(/## 🤖 LLM-Specific Traps[\s\S]*$/g, '');
-  minified = minified.replace(/## 🏛️ Tribunal Integration[\s\S]*$/g, '');
-  minified = minified.replace(/## Pre-Flight Checklist[\s\S]*$/g, '');
-  return minified.trim();
+  return stripBoilerplateLossless(text);
+}
+
+const SHARED_GOVERNANCE_CONTRACT_HEADER = [
+  '## Shared Governance Contract (1x Central Header)',
+  '- Pre-Flight: Inspect target callers, imports, and schemas before editing.',
+  '- Anti-Hallucination & VBC: Verify packages/methods against local sources; run checks after edits; never fabricate metrics.',
+  '- Security & Human Gate: Parameterize queries, validate boundaries, confirm destructive or remote changes.',
+  '',
+].join('\n');
+
+function withSharedGovernanceHeader(text, forceInclude = false) {
+  if (!text || typeof text !== 'string') return text;
+  if (/Shared Governance Contract/i.test(text)) return text;
+  return forceInclude ? `${SHARED_GOVERNANCE_CONTRACT_HEADER}\n${text}` : text;
 }
 
 function getAgentDir() {
   const fs = require('fs');
+  if (fs.existsSync(PACKAGE_AGENT_DIR)) return PACKAGE_AGENT_DIR;
   const local = path.join(process.cwd(), '.agent');
   if (fs.existsSync(local)) return local;
-  return path.resolve(__dirname, '../.agent');
+  return PACKAGE_AGENT_DIR;
+}
+
+function resolveMcpWorkspaceRoot({
+  target,
+  compareWith,
+  requireDocsVault,
+  defaultFallbackToPackage,
+} = {}) {
+  const fs = require('fs');
+  const cwd = process.cwd();
+  if (requireDocsVault) {
+    const cwdVault = path.join(cwd, 'docs', 'context');
+    const pkgVault = path.join(PACKAGE_ROOT, 'docs', 'context');
+    const hasDossiers = dir =>
+      fs.existsSync(dir) &&
+      fs.readdirSync(dir).some(f => f.endsWith('.context.md') || f.endsWith('.bridge.md'));
+    if (
+      fs.existsSync(path.join(cwd, 'package.json')) &&
+      fs.existsSync(path.join(cwdVault, 'INDEX.md'))
+    ) {
+      return cwd;
+    }
+    if (hasDossiers(cwdVault)) return cwd;
+    if (fs.existsSync(path.join(pkgVault, 'INDEX.md')) || hasDossiers(pkgVault)) {
+      return PACKAGE_ROOT;
+    }
+    return cwd;
+  }
+  if (typeof target === 'string') {
+    if (target.includes('..') || path.isAbsolute(target)) {
+      return cwd;
+    }
+    const resolvedCwd = assertWithinRoot(cwd, target);
+    const compareCwdOk =
+      !compareWith ||
+      (!compareWith.includes('..') &&
+        !path.isAbsolute(compareWith) &&
+        fs.existsSync(assertWithinRoot(cwd, compareWith)));
+    if (fs.existsSync(resolvedCwd) && compareCwdOk) {
+      return cwd;
+    }
+    if (
+      !fs.existsSync(path.join(cwd, 'package.json')) &&
+      fs.existsSync(assertWithinRoot(PACKAGE_ROOT, target))
+    ) {
+      const comparePkgOk =
+        !compareWith ||
+        (!compareWith.includes('..') &&
+          !path.isAbsolute(compareWith) &&
+          fs.existsSync(assertWithinRoot(PACKAGE_ROOT, compareWith)));
+      if (comparePkgOk) {
+        return PACKAGE_ROOT;
+      }
+    }
+    return cwd;
+  }
+  if (defaultFallbackToPackage) {
+    if (fs.existsSync(path.join(cwd, 'package.json'))) return cwd;
+    if (fs.existsSync(path.join(PACKAGE_ROOT, 'package.json'))) return PACKAGE_ROOT;
+  }
+  return cwd;
+}
+
+async function executeSemanticGraphTool(rawTarget, options = {}) {
+  if (typeof rawTarget !== 'string' || rawTarget.startsWith('-')) {
+    throw new RpcError(-32602, 'Invalid targetPath: argument cannot be an option flag');
+  }
+  const forceFreshness = Boolean(options && options.forceFreshness);
+  const targetPath = assertWithinRoot(process.cwd(), rawTarget);
+  const result = await buildSemanticGraph(targetPath);
+  const fsMod = require('fs');
+  const ledgerManifest = path.join(targetPath, '.tribunal', 'ledger', 'manifest.json');
+  const checkpointFile = path.join(
+    targetPath,
+    '.tribunal',
+    'ledger',
+    'checkpoints',
+    'graph-projection.json',
+  );
+  if (fsMod.existsSync(ledgerManifest) || fsMod.existsSync(checkpointFile)) {
+    try {
+      const { GraphProjection } = require('../src/graph/projection');
+      const gp = new GraphProjection({ workspaceRoot: targetPath });
+      const proj = gp.loadOrRebuildProjection();
+      const freshness = forceFreshness ? gp.evaluateFreshness(proj) : gp.evaluateFreshnessFast(proj);
+      const mode =
+        (freshness && freshness.freshnessMode) ||
+        (forceFreshness ? 'FULL_VERIFIED' : 'ADVISORY_FAST_STAT');
+      const advisory =
+        freshness && typeof freshness.advisory === 'boolean'
+          ? freshness.advisory
+          : !forceFreshness && (mode === 'FAST_STAT' || String(mode).includes('ADVISORY'));
+      result.projection_digest = proj.projectionDigest;
+      result.stale_count = freshness && freshness.staleNodes ? freshness.staleNodes.length : 0;
+      result.stale = Boolean(freshness && freshness.stale);
+      result.freshnessMode = mode;
+      result.advisory = advisory;
+      result.unverified =
+        freshness && typeof freshness.unverified === 'boolean' ? freshness.unverified : advisory;
+    } catch (_) {
+      result.freshnessMode = 'UNVERIFIED_ERROR';
+      result.advisory = true;
+      result.unverified = true;
+    }
+  } else {
+    result.freshnessMode = 'UNVERIFIED_NO_LEDGER';
+    result.advisory = true;
+    result.unverified = true;
+  }
+  const text =
+    typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+  return { content: [{ type: 'text', text }] };
+}
+
+function executeEvidenceGraphQuery(argsObj = {}) {
+  const rawTarget = argsObj.targetPath || process.cwd();
+  if (typeof rawTarget !== 'string' || rawTarget.startsWith('-')) {
+    throw new RpcError(-32602, 'Invalid targetPath: argument cannot be an option flag');
+  }
+  const forceFreshness = Boolean(argsObj.forceFreshness);
+  const targetPath = assertWithinRoot(process.cwd(), rawTarget);
+  const { GraphProjection } = require('../src/graph/projection');
+  const gp = new GraphProjection({ workspaceRoot: targetPath });
+  const sub = gp.querySubgraph({
+    seedNodeId: argsObj.seedNodeId,
+    targetFile: argsObj.targetFile,
+    domains: argsObj.domains,
+    maxDepth: argsObj.maxDepth,
+    maxNodes: argsObj.maxNodes,
+    maxEdges: argsObj.maxEdges,
+    deadlineMs: argsObj.deadlineMs,
+    forceRebuild: Boolean(argsObj.forceRebuild),
+    forceFreshness,
+  });
+  const freshness = sub && sub.freshness && typeof sub.freshness === 'object' ? sub.freshness : {};
+  const freshnessMode =
+    freshness.freshnessMode || (forceFreshness ? 'FULL_VERIFIED' : 'ADVISORY_FAST_STAT');
+  const advisory =
+    typeof freshness.advisory === 'boolean'
+      ? freshness.advisory
+      : !forceFreshness &&
+        (freshnessMode === 'FAST_STAT' || String(freshnessMode).includes('ADVISORY'));
+  const unverified = typeof freshness.unverified === 'boolean' ? freshness.unverified : advisory;
+  const payload = {
+    ...sub,
+    freshnessMode,
+    advisory,
+    unverified,
+  };
+  return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
 }
 
 async function handleRequest(req) {
@@ -848,6 +1026,11 @@ async function handleRequest(req) {
                 type: 'string',
                 description: 'The directory to query (defaults to current workspace).',
               },
+              forceFreshness: {
+                type: 'boolean',
+                description:
+                  'Verify projection freshness strictly against content digests instead of advisory stat heuristics.',
+              },
             },
             additionalProperties: false,
           },
@@ -1113,6 +1296,110 @@ async function handleRequest(req) {
             additionalProperties: false,
           },
         },
+        {
+          name: 'tribunal_run_audit',
+          description: 'Executes the Tribunal Kit run_audit script securely.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
+              approvalToken: { type: 'string' },
+            },
+          },
+        },
+        {
+          name: 'tribunal_security_scan',
+          description: 'Executes the Tribunal Kit security_scan script securely.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
+              approvalToken: { type: 'string' },
+            },
+          },
+        },
+        {
+          name: 'tribunal_lint_runner',
+          description: 'Executes the Tribunal Kit lint_runner script securely.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
+              approvalToken: { type: 'string' },
+            },
+          },
+        },
+        {
+          name: 'tribunal_schema_validator',
+          description: 'Executes the Tribunal Kit schema_validator script securely.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
+              approvalToken: { type: 'string' },
+            },
+          },
+        },
+        {
+          name: 'tribunal_test_runner',
+          description: 'Executes the Tribunal Kit test_runner script securely.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
+              approvalToken: { type: 'string' },
+            },
+          },
+        },
+        {
+          name: 'tribunal_dependency_analyzer',
+          description: 'Executes the Tribunal Kit dependency_analyzer script securely.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
+              approvalToken: { type: 'string' },
+            },
+          },
+        },
+        {
+          name: 'tribunal_dispatch_dag',
+          description: 'Dispatch a Dynamic Directed Acyclic Graph (DAG) for parallel, staged execution.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              payloadFile: {
+                type: 'string',
+                description: 'Path to the JSON payload file containing the DAG',
+              },
+            },
+            required: ['payloadFile'],
+          },
+        },
+        {
+          name: 'query_evidence_graph',
+          description:
+            'Query the typed 6-domain GraphProjection materialized from Canonical Evidence Ledger + AST/Dependency extractors with bounded depth/node/edge budgets and ADR-05 freshness status.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              targetPath: { type: 'string', description: 'Workspace directory to query.' },
+              seedNodeId: { type: 'string', description: 'Optional canonical seed node ID.' },
+              targetFile: { type: 'string', description: 'Optional repo-relative file path seed.' },
+              domains: { type: 'array', items: { type: 'string' }, description: 'Optional domain filter.' },
+              maxDepth: { type: 'integer', description: 'Maximum BFS depth (capped at 4).' },
+              maxNodes: { type: 'integer', description: 'Maximum nodes returned (capped at 250).' },
+              maxEdges: { type: 'integer', description: 'Maximum edges returned (capped at 1000).' },
+              forceRebuild: { type: 'boolean', description: 'Force fresh projection rebuild.' },
+              forceFreshness: {
+                type: 'boolean',
+                description:
+                  'Verify projection freshness strictly against content hashes instead of fast advisory stat checks.',
+              },
+            },
+            additionalProperties: false,
+          },
+        },
       ],
     };
   }
@@ -1204,14 +1491,18 @@ async function handleRequest(req) {
         const check = req.params?.arguments?.check;
 
         try {
-          const workspaceRoot = process.cwd();
+          const contextCompilerPath = path.join(
+            __dirname,
+            '../.agent/scripts/context_compiler.js',
+          );
 
           if (check) {
+            const workspaceRoot = resolveMcpWorkspaceRoot({ requireDocsVault: true });
             const { spawn } = require('child_process');
             const result = await new Promise((resolve, reject) => {
               const child = spawn(
                 process.execPath,
-                [path.join(__dirname, '../scripts/context_compiler.js'), '--check', '--json'],
+                [contextCompilerPath, '--check', '--json'],
                 { cwd: workspaceRoot, encoding: 'utf8' },
               );
               let out = '';
@@ -1261,7 +1552,9 @@ async function handleRequest(req) {
             };
           }
 
+          let workspaceRoot;
           try {
+            workspaceRoot = resolveMcpWorkspaceRoot({ target, compareWith });
             assertWithinRoot(workspaceRoot, target);
             if (compareWith) {
               assertWithinRoot(workspaceRoot, compareWith);
@@ -1278,9 +1571,9 @@ async function handleRequest(req) {
             };
           }
 
-          // We use scripts/context_compiler.js to parse AST without blocking the event loop
+          // Use the packaged .agent/scripts/context_compiler.js to parse AST out-of-process.
           const { spawn } = require('child_process');
-          const args = [path.join(__dirname, '../scripts/context_compiler.js')];
+          const args = [contextCompilerPath];
 
           if (compareWith) {
             args.push('--multi', target, compareWith);
@@ -1364,7 +1657,10 @@ async function handleRequest(req) {
         const asJson = req.params?.arguments?.json;
 
         try {
-          const workspaceRoot = process.cwd();
+          const workspaceRoot = resolveMcpWorkspaceRoot({
+            target: typeof target === 'string' ? target : undefined,
+            defaultFallbackToPackage: true,
+          });
           if (focus) {
             assertWithinRoot(workspaceRoot, focus);
           }
@@ -1647,38 +1943,38 @@ async function handleRequest(req) {
           // Import swarm dispatcher functions
           const _swarmDispatcher = require(path.join(agentDir, 'scripts', 'swarm_dispatcher.js'));
 
-          // Execute the swarm dispatcher
-          const originalArgv = process.argv;
-          process.argv = ['node', 'swarm_dispatcher.js', '--mode', mode, '--workspace', workspace];
+          // Construct an isolated local spawn argument vector (never mutate global process.argv)
+          const spawnArgs = [
+            path.join(agentDir, 'scripts', 'swarm_dispatcher.js'),
+            '--mode',
+            mode,
+            '--workspace',
+            workspace,
+          ];
 
           if (useTui) {
-            process.argv.push('--tui');
+            spawnArgs.push('--tui');
           }
 
           if (file) {
-            process.argv.push('--file');
-            process.argv.push(file);
+            spawnArgs.push('--file', file);
           } else if (payload) {
-            process.argv.push('--payload');
-            process.argv.push(payload);
+            spawnArgs.push('--payload', payload);
           }
 
-          // Capture output
           const { spawnSync } = require('child_process');
-          const result = spawnSync(
-            process.execPath,
-            [path.join(agentDir, 'scripts', 'swarm_dispatcher.js'), ...process.argv.slice(2)],
-            {
-              encoding: 'utf8',
-              timeout: 30000,
-            },
-          );
-
-          // Restore argv
-          process.argv = originalArgv;
+          const result = spawnSync(process.execPath, spawnArgs, {
+            encoding: 'utf8',
+            timeout: 30000,
+          });
 
           if (result.error) {
             throw result.error;
+          }
+          if (typeof result.status === 'number' && result.status !== 0) {
+            throw new Error(
+              `Swarm dispatcher exited non-zero (${result.status}): ${result.stderr || result.stdout || 'Execution error'}`,
+            );
           }
 
           return {
@@ -1693,22 +1989,10 @@ async function handleRequest(req) {
 
       if (toolName === 'get_ast_context') {
         const rawTarget = req.params?.arguments?.targetPath || process.cwd();
-        if (typeof rawTarget !== 'string' || rawTarget.startsWith('-')) {
-          throw new RpcError(-32602, 'Invalid targetPath: argument cannot be an option flag');
-        }
         try {
-          const targetPath = assertWithinRoot(process.cwd(), rawTarget);
-          const result = spawnSync(
-            process.execPath,
-            [path.join(__dirname, '../scripts/build-graph.js'), targetPath],
-            {
-              encoding: 'utf8',
-              timeout: 10000,
-            },
-          );
-          if (result.error) throw result.error;
-          return { content: [{ type: 'text', text: result.stdout || result.stderr }] };
+          return await executeSemanticGraphTool(rawTarget);
         } catch (e) {
+          if (e instanceof RpcError) throw e;
           return formatErrorResponse(e, { prefix: 'Failed to query graph' });
         }
       }
@@ -1845,7 +2129,7 @@ async function handleRequest(req) {
             path.resolve(__dirname, '../src/commands/init.js'),
           );
           // generateIDEBridges is async
-          await generateIDEBridges(cwd, agentDest, true);
+          await generateIDEBridges(cwd, agentDest, false, false, { force: true });
           return {
             content: [
               {
@@ -1945,16 +2229,42 @@ async function handleRequest(req) {
         } catch {
           throw new RpcError(-32602, 'Invalid skill name: path traversal detected');
         }
-        if (!fs.existsSync(skillPath))
+        if (!fs.existsSync(skillPath)) {
+          if (resolveEntity) {
+            const ent = resolveEntity(sanitizedName, {}, PACKAGE_ROOT);
+            if (ent && ent.entityType === 'proposed_specialist') {
+              return {
+                content: [
+                  {
+                    type: 'text',
+                    text: `Proposed specialist '${sanitizedName}' is not installed (status=${ent.status}). Use fallback owner '${ent.fallbackOwner}' instead.`,
+                  },
+                ],
+              };
+            }
+            if (ent && ent.entityType === 'deprecated_alias') {
+              return {
+                content: [
+                  {
+                    type: 'text',
+                    text: `Skill '${sanitizedName}' is deprecated; use canonical target '${ent.canonicalName}'.`,
+                  },
+                ],
+              };
+            }
+          }
           return { content: [{ type: 'text', text: `Skill '${sanitizedName}' not found.` }] };
+        }
         const text = fs.readFileSync(skillPath, 'utf8');
-        return { content: [{ type: 'text', text: stripBoilerplate(text) }] };
+        const stripped = stripBoilerplate(text);
+        const includeGov = stripped.length < text.length;
+        return { content: [{ type: 'text', text: withSharedGovernanceHeader(stripped, includeGov) }] };
       }
 
       if (toolName === 'get_sparse_context') {
         const task = req.params?.arguments?.task;
         const files = req.params?.arguments?.files || [];
-        const _model = req.params?.arguments?.model || 'large';
+        const model = req.params?.arguments?.model || 'large';
 
         if (!task) throw new RpcError(-32602, 'Missing required argument: task');
 
@@ -1971,43 +2281,104 @@ async function handleRequest(req) {
         try {
           const workspaceRoot = process.cwd();
           const { spawn } = require('child_process');
+          const safeFiles = Array.isArray(files) ? files : [files];
+          for (let idx = 0; idx < safeFiles.length; idx += 1) {
+            const targetFile = safeFiles[idx];
+            if (typeof targetFile !== 'string' || targetFile.startsWith('-')) {
+              return {
+                content: [
+                  {
+                    type: 'text',
+                    text: `Security Violation: Invalid files[${idx}] argument: target cannot start with '-'`,
+                  },
+                ],
+                isError: true,
+              };
+            }
+            assertWithinRoot(workspaceRoot, targetFile);
+          }
+
           const args = [
             path.join(__dirname, 'wrapper.js'),
             'context-broker',
             '--repo-path',
             workspaceRoot,
           ];
-          if (files && files.length > 0) {
+          if (safeFiles.length > 0) {
             args.push('--target-file');
-            args.push(files[0]);
+            args.push(safeFiles[0]);
           }
 
-          const result = await new Promise((resolve, reject) => {
-            const child = spawn(process.execPath, args, { cwd: workspaceRoot, encoding: 'utf8' });
-            let out = '';
-            child.stdout.on('data', d => (out += d));
-            child.stderr.on('data', d => (out += d));
-            child.on('close', _code => {
-              resolve(out);
-            });
-            child.on('error', reject);
+          const nativeResult = await new Promise(resolve => {
+            try {
+              const child = spawn(process.execPath, args, { cwd: workspaceRoot, encoding: 'utf8' });
+              let stdout = '';
+              let stderr = '';
+              if (child.stdout && typeof child.stdout.on === 'function') {
+                child.stdout.on('data', d => (stdout += d));
+              }
+              if (child.stderr && typeof child.stderr.on === 'function') {
+                child.stderr.on('data', d => (stderr += d));
+              }
+              child.on('close', code => {
+                resolve({ code: code === null || code === undefined ? 1 : code, stdout, stderr });
+              });
+              child.on('error', err => {
+                resolve({ code: 1, stdout, stderr, error: err });
+              });
+            } catch (spawnErr) {
+              resolve({ code: 1, stdout: '', stderr: '', error: spawnErr });
+            }
           });
 
           let finalOutput = '';
-          try {
-            const parsed = JSON.parse(result);
-            finalOutput = `# Tribunal Context Broker\n\n`;
-            if (task) {
-              finalOutput += `Task: ${task}\n\n`;
-            }
-            if (parsed.context_snapshot) {
-              finalOutput += parsed.context_snapshot;
-            }
-          } catch (_e) {
-            finalOutput = result;
+          let usedNative = false;
+          if (!nativeResult.error && nativeResult.code === 0 && nativeResult.stdout.trim()) {
+            try {
+              const parsed = JSON.parse(nativeResult.stdout);
+              if (parsed && !parsed.error && parsed.available !== false && parsed.context_snapshot) {
+                usedNative = true;
+                finalOutput = `# Tribunal Context Broker\n\nTask: ${task}\n\n${parsed.context_snapshot}\n\n`;
+              }
+            } catch (_e) {}
           }
 
-          return { content: [{ type: 'text', text: stripBoilerplate(finalOutput) }] };
+          const brokerCandidates = [
+            path.join(agentDest, 'scripts', 'context_broker.js'),
+            path.resolve(__dirname, '..', '.agent', 'scripts', 'context_broker.js'),
+          ];
+          const brokerPath = brokerCandidates.find(p => fs.existsSync(p));
+          if (brokerPath) {
+            const { broker } = require(brokerPath);
+            const selection = broker(task, safeFiles, model, agentDest);
+            const promptBody =
+              selection && selection.promptText ? selection.promptText : '';
+            let graphNotes = '';
+            if (resolveTypedSkillGraph && selection && Array.isArray(selection.essential) && selection.essential.length > 0) {
+              const repoRoot = path.resolve(agentDest, '..');
+              const gr = resolveTypedSkillGraph(selection.essential.map(s => s.name), {}, repoRoot);
+              graphNotes = `\n\n## Typed Dependency Summary\n- Status: ${gr.status} | Closure Skills: ${gr.totalResolved} | Complementary Depth: ${gr.complementaryTraversalDepth} | Estimated Tokens: ${gr.estimatedTokens}\n`;
+            }
+            if (promptBody) {
+              finalOutput = usedNative
+                ? `${finalOutput}${promptBody}${graphNotes}`
+                : `# Tribunal Context Broker (JS Engine)\n\nTask: ${task}\n\n${promptBody}${graphNotes}`;
+            }
+          } else if (!usedNative) {
+            finalOutput =
+              nativeResult.stdout ||
+              nativeResult.stderr ||
+              'Context broker unavailable in current environment.';
+          }
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: withSharedGovernanceHeader(stripBoilerplate(finalOutput), true),
+              },
+            ],
+          };
         } catch (e) {
           return formatErrorResponse(e, { prefix: 'Failed to retrieve sparse context' });
         }
@@ -2030,7 +2401,13 @@ async function handleRequest(req) {
         }
         try {
           const { _memoryRecall } = require('../src/commands/memory.js');
-          const { results, tokens_used } = _memoryRecall(agentDest, query, budget);
+          const readOnly = Boolean(
+            req.params?.arguments?.read_only || req.params?.arguments?.no_access_stats,
+          );
+          const { results, tokens_used } = _memoryRecall(agentDest, query, budget, {
+            updateAccessStats: !readOnly,
+            readOnly,
+          });
           if (results.length === 0) {
             return { content: [{ type: 'text', text: `No memories match query: "${query}"` }] };
           }
@@ -2087,23 +2464,21 @@ async function handleRequest(req) {
 
       if (toolName === 'query_semantic_graph') {
         const rawTarget = req.params?.arguments?.targetPath || process.cwd();
-        if (typeof rawTarget !== 'string' || rawTarget.startsWith('-')) {
-          throw new RpcError(-32602, 'Invalid targetPath: argument cannot be an option flag');
-        }
+        const forceFreshness = Boolean(req.params?.arguments?.forceFreshness);
         try {
-          const targetPath = assertWithinRoot(process.cwd(), rawTarget);
-          const result = spawnSync(
-            process.execPath,
-            [path.join(__dirname, '../scripts/build-graph.js'), targetPath],
-            {
-              encoding: 'utf8',
-              timeout: 10000,
-            },
-          );
-          if (result.error) throw result.error;
-          return { content: [{ type: 'text', text: result.stdout || result.stderr }] };
+          return await executeSemanticGraphTool(rawTarget, { forceFreshness });
         } catch (e) {
+          if (e instanceof RpcError) throw e;
           return { content: [{ type: 'text', text: `Failed to query graph: ${e.message}` }] };
+        }
+      }
+
+      if (toolName === 'query_evidence_graph') {
+        try {
+          return executeEvidenceGraphQuery(req.params?.arguments || {});
+        } catch (e) {
+          if (e instanceof RpcError) throw e;
+          return { content: [{ type: 'text', text: `Failed to query evidence graph: ${e.message}` }] };
         }
       }
 
@@ -2199,6 +2574,28 @@ async function handleRequest(req) {
         } catch (e) {
           return formatErrorResponse(e, { prefix: 'Contract verification failed' });
         }
+      }
+
+      if (toolName === 'tribunal_run_audit') {
+        return executeLegacySyscall('run_audit', argsObj, req);
+      }
+      if (toolName === 'tribunal_security_scan') {
+        return executeLegacySyscall('security_scan', argsObj, req);
+      }
+      if (toolName === 'tribunal_lint_runner') {
+        return executeLegacySyscall('lint_runner', argsObj, req);
+      }
+      if (toolName === 'tribunal_schema_validator') {
+        return executeLegacySyscall('schema_validator', argsObj, req);
+      }
+      if (toolName === 'tribunal_test_runner') {
+        return executeLegacySyscall('test_runner', argsObj, req);
+      }
+      if (toolName === 'tribunal_dependency_analyzer') {
+        return executeLegacySyscall('dependency_analyzer', argsObj, req);
+      }
+      if (toolName === 'tribunal_dispatch_dag') {
+        return executeLegacyDispatchDag(argsObj);
       }
 
       throw new RpcError(-32601, `Unknown tool: ${toolName}`);
@@ -2311,17 +2708,176 @@ function stopServer() {
   }
 }
 
+function executeLegacySyscall(syscall, argsObj, req) {
+  const { executeSyscall } = require(path.join(PACKAGE_AGENT_DIR, 'scripts', 'syscall_registry.js'));
+  const syscallArgs = (argsObj && argsObj.args) || [];
+  if (syscallArgs.includes('--fix')) {
+    const token =
+      (argsObj && argsObj.approvalToken) || (req && req.params && req.params.approvalToken);
+    if (!token || typeof token !== 'string' || !token.startsWith('HUMAN-APPROVED-')) {
+      throw new RpcError(
+        -32001,
+        'Approval Required: Mutating operations (--fix) require a verified human approval token.',
+      );
+    }
+  }
+  const result = executeSyscall(syscall, syscallArgs);
+  if (result.exitCode === 0) {
+    return { content: [{ type: 'text', text: result.stdout || '' }] };
+  }
+  return {
+    content: [{ type: 'text', text: `Error: ${result.stderr || ''}\n${result.stdout || ''}` }],
+    isError: true,
+  };
+}
+
+function executeLegacyDispatchDag(argsObj) {
+  const payloadFile = argsObj && argsObj.payloadFile;
+  if (!payloadFile || typeof payloadFile !== 'string') {
+    throw new RpcError(-32602, 'Missing or invalid payloadFile argument');
+  }
+  let safePayloadPath;
+  try {
+    safePayloadPath = assertWithinRoot(process.cwd(), payloadFile);
+  } catch (pathErr) {
+    throw new RpcError(-32602, `Path security violation: ${pathErr.message}`);
+  }
+  const scriptPath = path.join(PACKAGE_AGENT_DIR, 'scripts', 'swarm_dispatcher.js');
+  const result = spawnSync(
+    process.execPath,
+    [scriptPath, '--mode', 'dag', '--file', safePayloadPath],
+    {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      timeout: 120000,
+      shell: false,
+    },
+  );
+  return {
+    content: [
+      {
+        type: 'text',
+        text: result.stdout || (result.stderr ? `Error: ${result.stderr}` : 'Executed.'),
+      },
+    ],
+  };
+}
+
+class McpServer {
+  constructor(options = {}) {
+    this._ownsStdin = !options.input;
+    this._input = options.input || process.stdin;
+    this._output = options.output || process.stdout;
+    this.tools = [];
+    this.rl = readline.createInterface({
+      input: this._input,
+      output: this._output,
+      terminal: false,
+    });
+    this.rl.on('line', line => {
+      if (line.length > 1048576) {
+        this.sendError(
+          null,
+          -32600,
+          'Payload Too Large: Maximum stdin frame size is 1MB (1048576 bytes).',
+        );
+        return;
+      }
+      if (!line.trim()) return;
+      try {
+        const req = JSON.parse(line);
+        this.handleMessage(req);
+      } catch (_err) {
+        this.sendError(null, -32700, 'Parse error');
+      }
+    });
+  }
+
+  send(response) {
+    this._output.write(JSON.stringify(response) + '\n');
+  }
+
+  sendError(id, code, message) {
+    this.send({
+      jsonrpc: '2.0',
+      id: id ?? null,
+      error: { code, message },
+    });
+  }
+
+  handleMessage(req) {
+    if (!req || typeof req !== 'object') {
+      this.sendError(null, -32600, 'Invalid Request');
+      return;
+    }
+    const syncSyscallTools = {
+      tribunal_run_audit: 'run_audit',
+      tribunal_security_scan: 'security_scan',
+      tribunal_lint_runner: 'lint_runner',
+      tribunal_schema_validator: 'schema_validator',
+      tribunal_test_runner: 'test_runner',
+      tribunal_dependency_analyzer: 'dependency_analyzer',
+    };
+    const toolName = req.method === 'tools/call' ? req.params?.name : null;
+    if (
+      toolName &&
+      (Object.prototype.hasOwnProperty.call(syncSyscallTools, toolName) ||
+        toolName === 'tribunal_dispatch_dag')
+    ) {
+      const isNotification = req.id === undefined || req.id === null;
+      try {
+        const argsObj = (req.params && req.params.arguments) || {};
+        const result =
+          toolName === 'tribunal_dispatch_dag'
+            ? executeLegacyDispatchDag(argsObj)
+            : executeLegacySyscall(syncSyscallTools[toolName], argsObj, req);
+        if (!isNotification) {
+          this.send({ jsonrpc: '2.0', id: req.id, result });
+        }
+      } catch (err) {
+        if (!isNotification) {
+          const code = err instanceof RpcError ? err.code : -32603;
+          this.sendError(req.id, code, err && err.message ? err.message : 'Internal error');
+        }
+      }
+      return;
+    }
+    processSingleRequest(req)
+      .then(response => {
+        if (response) this.send(response);
+      })
+      .catch(err => {
+        this.sendError(req.id ?? null, -32603, err && err.message ? err.message : 'Internal error');
+      });
+  }
+
+  close() {
+    if (this.rl) {
+      this.rl.close();
+      this.rl = null;
+    }
+    if (this._ownsStdin && this._input && typeof this._input.pause === 'function') {
+      this._input.pause();
+      if (typeof this._input.unref === 'function') {
+        this._input.unref();
+      }
+    }
+  }
+}
+
 // Auto-start when executed directly as CLI script or non-module
 if (require.main === module || (process.env.NODE_ENV !== 'test' && !module.parent)) {
   startServer();
 }
 
 module.exports = {
+  McpServer,
   handleRequest,
   processSingleRequest,
   handleLineInput,
   stripBoilerplate,
   runTribunalAudit,
+  getAgentDir,
   startServer,
   stopServer,
   ToolRepeatGuard,

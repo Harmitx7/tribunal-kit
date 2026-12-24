@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { cmdRsi } = require('../../src/commands/rsi');
-const { WalTransactionManager } = require('../../src/evolution/wal_transaction_manager');
+const TransactionManager = require('../../src/execution/transaction_manager');
 
 describe('RSIE CLI & Autonomous Daemon Integration', () => {
   let tmpDir;
@@ -30,7 +30,7 @@ describe('RSIE CLI & Autonomous Daemon Integration', () => {
         ),
       'utf8',
     );
-    wal = new WalTransactionManager({ agentDir });
+    wal = new TransactionManager({ agentDir });
   });
 
   afterEach(() => {

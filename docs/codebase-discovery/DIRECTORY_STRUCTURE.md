@@ -1,19 +1,19 @@
 # Directory Structure
 
-| Path                                     | Classification                 | Verified role                                                                |
-| ---------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------- |
-| `bin/`                                   | executable adapters            | wrapper, CLI, MCP, proxy, global store and child-agent launchers             |
-| `src/`                                   | application source             | JS CLI fallback and feature engines (140 files)                              |
-| `crates/core/`                           | native source                  | Rust `tribunal-core` executable (29 files)                                   |
-| `.agent/`                                | shipped governance payload     | agents, skills, workflows, configuration and scripts (658 files)             |
-| `.agents/`, `skills/`                    | duplicated/corpus payload      | agent/skill material (402 files each); usage must be configuration-verified  |
-| `test/`, `tests/`                        | test infrastructure            | Jest unit/integration plus two standalone Node tests (199 files)             |
-| `.github/workflows/`                     | CI/release                     | CI and platform-native release builds                                        |
-| `scripts/`                               | developer/release tooling      | 41 automation, benchmark and analysis scripts                                |
-| `plugins/`, `hooks/`                     | integrations                   | Hermes/OpenCode/Pi plugins and session hook                                  |
-| `docs/`                                  | documentation                  | user/API/authoring/security-history content                                  |
-| `npm/`                                   | package artifacts              | platform package templates                                                   |
-| `coverage/`, `target/`, `node_modules/`  | generated/dependency artifacts | 298, 3,632 and 7,565 files respectively; excluded from source audit          |
-| `phase19/`, `scratch/`, `laya-lock-gen/` | investigation required         | minimal/empty local support areas; no supported runtime invocation confirmed |
+| Path | Role | Developer action |
+| --- | --- | --- |
+| bin/, src/ | CLI adapters, canonical MCP stdio server, direct JavaScript implementation and declarations | Edit the owning runtime module. Preserve public entry points and compatibility forwarders. |
+| .agent/agents/, .agent/skills/, .agent/references/, .agent/workflows/, .agent/templates/ | Canonical resources | Edit the owning definition or template. |
+| .agent/config/, .agent/rules/, .agent/scripts/ | Curated inputs, selected projections and packaged tooling | Use the owning source or generator. Preserve distinct host and runtime consumers. |
+| skills/, .agents/skills/, references/, .agents/references/ | Compatibility mirrors at current host paths | Generate in staging with node scripts/sync-skills.js, then run node scripts/sync-skills.js --check. These roots are outside the root npm archive. |
+| src/autopilot/capabilities.json | Generated capability resource | Change reviewed inputs, run the existing generator, and verify with --check. |
+| crates/core/, npm/core-template/ | Rust source and scoped native package template | Compile through the existing explicit native build workflow. |
+| target/, npm/packages/, node_modules/, coverage/ | Native output, platform staging, installed dependencies and test outputs | Isolate generated output. Native staging remains protected. |
+| scripts/, .github/workflows/ | Development tooling and protected release preparation | Use existing verification and packaging procedures. |
+| plugins/, hooks/ | External integrations | Verify the host contract before changing paths or outputs. |
+| test/, tests/, docs/, benchmarks/artifacts/ | Tests, documentation and historical analysis | Keep historical evidence and fixtures outside package runtime paths. Preserve separately consumed benchmark resources. |
+| Project .agent/ and IDE configuration | User workspace projection with mixed ownership | Keep package-owned files, managed project resources and user-authored files distinct. |
 
-The full source-file catalogue is in [FILE_INVENTORY.md](FILE_INVENTORY.md). Generated and dependency trees were counted, not individually analysed.
+The root npm package directly distributes JavaScript and selected .agent resources. Native cores are separate optional platform packages. Verify inclusion and runtime resolution with the staged package inventory and an isolated installation.
+
+Historical counts and discovery notes remain in [FILE_INVENTORY.md](FILE_INVENTORY.md).

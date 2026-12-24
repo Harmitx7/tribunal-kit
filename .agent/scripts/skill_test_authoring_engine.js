@@ -650,7 +650,19 @@ function validateSpecification(test) {
 
 // ─── Human Review Gate & Packages (Sections 13, 14, 27) ─────────────────────
 function prepareReviewPackage(test) {
-  // Move state from DRAFT to REVIEW_REQUIRED
+  if (!test || typeof test !== 'object') {
+    throw new Error('Invalid test specification');
+  }
+  const currentStatus = test.review?.status || REVIEW_STATES.DRAFT;
+  if (currentStatus !== REVIEW_STATES.DRAFT && currentStatus !== REVIEW_STATES.HOLD) {
+    throw new Error(
+      `Cannot prepare review package from status '${currentStatus}': must be DRAFT or HOLD`,
+    );
+  }
+  if (!test.review) {
+    test.review = {};
+  }
+  // Move state from DRAFT or HOLD to REVIEW_REQUIRED
   test.review.status = REVIEW_STATES.REVIEW_REQUIRED;
 
   const quality = calculateTestQualityScore(test);
@@ -699,6 +711,32 @@ function approveSpecification(reviewPkg, test, decision, reviewerName, reason) {
   if (!allowedDecisions.includes(decision)) {
     throw new Error(`Invalid review decision: ${decision}`);
   }
+  if (!test?.review || test.review.status !== REVIEW_STATES.REVIEW_REQUIRED) {
+    throw new Error(
+      `Cannot approve specification with test review status '${test?.review?.status}': must be ${REVIEW_STATES.REVIEW_REQUIRED}`,
+    );
+  }
+  if (!reviewPkg || reviewPkg.review_status !== REVIEW_STATES.REVIEW_REQUIRED) {
+    throw new Error(
+      `Cannot approve specification with package status '${reviewPkg?.review_status}': must be ${REVIEW_STATES.REVIEW_REQUIRED}`,
+    );
+  }
+  const currentSourceHash = test.evidence_sources?.[0]?.source_hash || 'NO_HASH';
+  if (!reviewPkg.hashes || reviewPkg.hashes.source_hash !== currentSourceHash) {
+    throw new Error('Cannot approve: source_hash mismatch indicates stale or modified evidence');
+  }
+  const sourceFile = test.evidence_sources?.[0]?.file;
+  if (
+    typeof sourceFile === 'string' &&
+    sourceFile.length > 0 &&
+    reviewPkg.hashes.source_hash !== 'NO_HASH' &&
+    fs.existsSync(sourceFile)
+  ) {
+    const diskHash = crypto.createHash('sha256').update(fs.readFileSync(sourceFile)).digest('hex');
+    if (diskHash !== reviewPkg.hashes.source_hash) {
+      throw new Error('Cannot approve: source_hash mismatch against current skill file on disk');
+    }
+  }
 
   // Section 27: Security boundary requires human reviewer
   if (test.risk === 'CRITICAL' && (!reviewerName || reviewerName.toLowerCase().includes('auto'))) {
@@ -707,6 +745,7 @@ function approveSpecification(reviewPkg, test, decision, reviewerName, reason) {
     );
   }
 
+  reviewPkg.review_status = decision;
   reviewPkg.review_decision = decision;
   reviewPkg.reviewer = reviewerName;
   reviewPkg.review_reason = reason;

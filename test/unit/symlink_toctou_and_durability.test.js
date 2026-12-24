@@ -106,9 +106,13 @@ describe('Stage 2.3: Symlink TOCTOU Security & Transaction Durability', () => {
       // The process terminated abruptly (simulated by instantiating a fresh TransactionManager on same workspace)
       const recoverTm = new TransactionManager({ workspace: tmpWorkspace });
 
-      // Simulate stale lock (or orphan transaction without lock)
+      // Simulate stale lock from crashed holder (dead PID + expired timestamp)
       if (fs.existsSync(recoverTm.lockPath)) {
-        // Backdate lock file mtime to make it stale (>15s)
+        const lockRec = JSON.parse(fs.readFileSync(recoverTm.lockPath, 'utf8'));
+        lockRec.pid = 999999999;
+        lockRec.acquiredAtMs = Date.now() - 30000;
+        lockRec.heartbeatMs = Date.now() - 30000;
+        fs.writeFileSync(recoverTm.lockPath, JSON.stringify(lockRec), 'utf8');
         const past = new Date(Date.now() - 30000);
         fs.utimesSync(recoverTm.lockPath, past, past);
       }

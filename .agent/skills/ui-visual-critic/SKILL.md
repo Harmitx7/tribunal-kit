@@ -2,7 +2,7 @@
 name: ui-visual-critic
 description: 'Evaluates rendered user interfaces and component source code for optical defects, spatial misalignments, density incongruities, and aesthetic clichés. Executes static AST and DOM pattern matching to flag nested radius violations, unconstrained line lengths, lack of interactive affordances, and ungrounded AI visual slop.'
 version: 1.0.0
-last-updated: 2026-10-30
+last-updated: 2026-12-21
 skills:
   - critique
   - better-ui
@@ -27,38 +27,41 @@ trigger:
 
 # UI Visual Critic — Optical Inspection & Defect Analysis
 
+Audits markup, styles, and (when available) rendered DOM/screenshots for structural, geometric, accessibility, and aesthetic defects, emitting exact drop-in fixes grounded in observed evidence.
+
 ## Mandatory Pre-Flight Context Inspection
 
-Before reviewing component markup or issuing visual critiques, inspect these 5 critical parameters:
+Before reviewing component markup or issuing visual critiques, inspect these 5 critical parameters under **T1 Safety > T2 Accessibility > T3 Brand Brief > T4 Task Density > T5 Repo Tokens > T6 Aesthetics**:
 
-1. **Mathematical Geometry Invariants**: Check container vs inner element radius math ($R_o = R_i + P$). Flag any child whose radius is greater than or equal to its parent without appropriate padding.
-2. **Optical Balance & Density**: Verify that text line lengths adhere to reading ergonomics ($45\text{ch} \le W \le 75\text{ch}$) and table cells prevent text wrapping collisions.
-3. **AST Defect Signals**: Scan for hardcoded hex codes (`#fff`, `#3b82f6`), indiscriminate transitions (`transition: all`), scale collapsing (`scale-0`), and outline suppression (`outline-none`).
-4. **Anti-Slop Cliché Audit**: Flag purple/violet gradients on generic SaaS cards, floating centered hero pills, and unbordered dark mode elevated surfaces.
-5. **Actionable Remediation**: For every visual flaw detected, provide the exact drop-in CSS / Tailwind class replacement.
+1. **Mathematical Geometry Invariants:** Check outer vs inner corner radii ($R_o = R_i + P$). Flag nested elements whose radius equals or exceeds their parent without sufficient padding separation.
+2. **Optical Balance, Measure & Density:** Verify prose line lengths fit readable ergonomics (`45ch ≤ W ≤ 75ch`) and flex/grid containers prevent wrapping collisions (`min-w-0`), while exempting dense data tables/code blocks from prose measure limits (T4).
+3. **AST / CSS Defect Signals:** Scan for un-tokenized raw hex codes (excluding SVG brand marks/charts), indiscriminate `transition: all`, zero-point `scale-0` pop-ins, and `outline-none` without a replacement `:focus-visible` ring.
+4. **Anti-Slop Cliché Audit (Respecting T3):** Flag unprompted purple/violet tech gradients, empty decorative hero pills, and unbordered dark-mode elevated cards — unless backed by an explicit T3 brand specification.
+5. **Capability Truth & Actionable Remediation:** Distinguish static code findings (`[OBSERVED]` in source) from live viewport findings (`[UNVERIFIED]` when no browser was run). Never invent a numeric `critiqueScore` for rendered optics without rendered inspection or an executed analyzer output.
 
 ## Activation Boundaries
 
-- **Activate when:** Reviewing UI code changes, evaluating visual quality in PRs, running visual health audits, or verifying design compliance during the Design Quality Loop.
-- **DO NOT activate when:** Writing database migrations, debugging server-side runtime errors, or generating initial design tokens.
+- **Activate when:** Reviewing UI PRs, running visual defect scans, verifying concentric geometry/contrast/focus rules, or diagnosing layout/aesthetic regressions.
+- **DO NOT activate when:** Writing backend/DB migrations, designing brand strategy from scratch (`ui-design-director`), or inventing visual pass scores when source/viewport evidence is missing.
 
-## 🔁 Multi-Pass Visual Critique Protocol
+## Multi-Pass Visual Critique Protocol
 
-| Pass       | Phase                          | Core Action                                                                                | Observable Target    |
-| :--------- | :----------------------------- | :----------------------------------------------------------------------------------------- | :------------------- |
-| **Pass 1** | **Static AST Scan**            | Execute `analyzeVisualDefects()` to find structural, transition, and color anti-patterns.  | AST Defect List      |
-| **Pass 2** | **Geometric Inspection**       | Verify 8pt grid alignment, nested radii formulas, and padding symmetry.                    | Geometry Conformance |
-| **Pass 3** | **Contrast & Lightness Audit** | Verify perceptual lightness difference ($\Delta L \ge 0.45$) on all text/background pairs. | Contrast Scorecard   |
-| **Pass 4** | **Typography & Readability**   | Audit line lengths, heading-to-body ratios, and tabular number formatting.                 | Ergonomics Scorecard |
-| **Pass 5** | **Remediation Compilation**    | Produce actionable critique score (0–100) and exact code fix suggestions.                  | Critique Report      |
+| Pass | Phase | Core Action | Observable Target |
+| :--- | :--- | :--- | :--- |
+| **Pass 1** | **Static Defect Scan** | Run `analyzeVisualDefects()` if present in repo, or perform structured AST/regex class inspection. | Defect List (`file:line`) |
+| **Pass 2** | **Geometric Inspection** | Check `8px` spacing grid adherence, concentric radii ($R_o = R_i + P$), and padding symmetry. | Geometry Conformance |
+| **Pass 3** | **Contrast & Polarity Audit** | Check light/dark surface stepping (`ΔL ≥ 0.45` text heuristic, WCAG `4.5:1` / `3:1` UI). | Contrast Findings |
+| **Pass 4** | **Typography & Affordances** | Check line lengths, heading ratios, `tabular-nums`, target sizes (`≥24×24px`), and `:focus-visible`. | Ergonomics Findings |
+| **Pass 5** | **Remediation Report** | Output severity-ranked defects with exact CSS/Tailwind replacements and honest evidence status. | Critique Report |
 
----
+## Technical Architecture & Critique Recipes
 
-## 🛠️ Technical Architecture & Critique Recipes
+### 1. Programmatic Defect Analysis (Workspace-Verified)
 
-### 1. Programmatic Defect Analysis
+Check that `src/design_intelligence/visual_defect_analyzer.js` exists before invoking it; otherwise execute Pass 1 statically against JSX/CSS:
 
 ```javascript
+// Verify path exists in target workspace before requiring
 const { analyzeVisualDefects } = require('../../src/design_intelligence/visual_defect_analyzer');
 
 const markup = `
@@ -68,28 +71,28 @@ const markup = `
 `;
 
 const defects = analyzeVisualDefects(markup);
-// Output array containing:
-// 1. RAW_HEX_VALUE (flagging #111827 -> replace with var(--surface-0))
-// 2. INDISCRIMINATE_TRANSITION (flagging transition-all -> replace with specific properties)
-// 3. OUTLINE_SUPPRESSED (flagging outline-none -> require focus-visible outline)
-// 4. PURPLE_SLOP_CLICHE (flagging purple-600 -> replace with category accent)
+// Expected flags: RAW_HEX_VALUE, INDISCRIMINATE_TRANSITION, OUTLINE_SUPPRESSED, PURPLE_SLOP_CLICHE (unless T3 brand)
 ```
 
 ### 2. Defect Severity & Remediation Matrix
 
-| Defect Type                 |  Severity  | Failure Rationale                                            | Approved Remediation                                         |
-| :-------------------------- | :--------: | :----------------------------------------------------------- | :----------------------------------------------------------- |
-| `NESTED_RADIUS_MISMATCH`    |   `HIGH`   | Inner radius larger than parent causes visual dissonance.    | Set $R_i = \max(0, R_o - P)$                                 |
-| `INDISCRIMINATE_TRANSITION` |  `MEDIUM`  | `transition: all` incurs layout recalculation overhead.      | `transition-[color,background-color,border-color,transform]` |
-| `OUTLINE_SUPPRESSED`        | `CRITICAL` | `outline-none` breaks keyboard navigation for accessibility. | `focus-visible:outline-2 focus-visible:outline-offset-2`     |
-| `PURPLE_SLOP_CLICHE`        |   `LOW`    | Overused AI trope dilutes brand identity.                    | Use category preset accent (e.g. emerald or amber)           |
+| Defect Type | Severity | Failure Rationale | Approved Remediation |
+| :--- | :---: | :--- | :--- |
+| `OUTLINE_SUPPRESSED` | `CRITICAL` | `outline-none` without replacement hides keyboard focus (WCAG 2.4.7). | `focus-visible:outline-2 focus-visible:outline-offset-2` |
+| `NESTED_RADIUS_MISMATCH` | `HIGH` | Inner radius `≥` parent minus padding creates pinched corners. | Set $R_i = \max(0, R_o - P)$ or increase padding |
+| `INDISCRIMINATE_TRANSITION` | `MEDIUM` | `transition: all` can animate layout properties and hurt frame pacing. | `transition-[color,background-color,border-color,transform]` |
+| `RAW_HEX_VALUE` | `MEDIUM` | Hardcoded hex drifts across light/dark themes. | Map to semantic token (`var(--surface-0)`) |
+| `PURPLE_SLOP_CLICHE` | `LOW` | Unmotivated AI gradient trope dilutes domain identity (exempt if T3). | Use domain preset accent from DDR/brand brief |
 
----
+## Failure Handling & Capability Fallbacks
 
-## 🏛️ Tribunal Verification & Guardrails
+- **Analyzer Module Absent:** Fall back to direct file inspection across CSS/TSX; note `"Static pattern audit (visual_defect_analyzer unavailable)"`.
+- **No Browser / Screenshots:** Set `critiqueScore` to `null` / `N/A (static-only)` and mark live rendering checks (computed contrast over media, overlap, CLS) `[UNVERIFIED]`.
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+## Tribunal Verification & Guardrails
 
-1. Critique must run against `analyzeVisualDefects` and report all matches.
-2. Every critique failure must specify line number / class string and the exact replacement class.
-3. No UI code may be certified if any `CRITICAL` or `HIGH` severity defects remain unresolved.
+### Verification-Before-Completion
+
+1. Confirm every reported defect cites exact `file:line`, class string/selector, severity, and concrete replacement code.
+2. Confirm any programmatic score comes from an executed tool/rendered run (`[OBSERVED]`) — never fabricated.
+3. Confirm no UI implementation is marked certified while unresolved `CRITICAL` or `HIGH` defects remain.

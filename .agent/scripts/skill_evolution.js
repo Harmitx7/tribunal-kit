@@ -198,8 +198,8 @@ function countTokensEstimate(text) {
 }
 
 // ── Idiom management ──────────────────────────────────────────────────────────
-function loadExistingIdioms() {
-  const { skillFile } = getPaths();
+function loadExistingIdioms(startDir = process.cwd()) {
+  const { skillFile } = getPaths(startDir);
   if (!fs.existsSync(skillFile)) return [];
   const content = fs.readFileSync(skillFile, 'utf8');
   const idioms = [];
@@ -338,9 +338,8 @@ function parseLlmYamlResponse(response) {
 }
 
 // ── Log helpers ────────────────────────────────────────────────────────────────
-function loadLog() {
-  const { historyDir, logFile } = getPaths();
-  fs.mkdirSync(historyDir, { recursive: true });
+function loadLog(startDir = process.cwd()) {
+  const { logFile } = getPaths(startDir);
   if (fs.existsSync(logFile)) {
     try {
       return JSON.parse(fs.readFileSync(logFile, 'utf8'));
@@ -351,10 +350,12 @@ function loadLog() {
   return { cycles: [], total_tokens_saved: 0, total_idioms: 0 };
 }
 
-function saveLog(log) {
-  const { historyDir, logFile } = getPaths();
+function saveLog(log, startDir = process.cwd()) {
+  const { historyDir, logFile } = getPaths(startDir);
   fs.mkdirSync(historyDir, { recursive: true });
-  fs.writeFileSync(logFile, JSON.stringify(log, null, 2), 'utf8');
+  const tmpFile = `${logFile}.tmp.${process.pid}.${Math.random().toString(16).slice(2, 10)}`;
+  fs.writeFileSync(tmpFile, JSON.stringify(log, null, 2), 'utf8');
+  fs.renameSync(tmpFile, logFile);
 }
 
 // ── Auto-LLM API Integration ─────────────────────────────────────────────────
@@ -752,6 +753,27 @@ async function cmdDigest(args) {
     llmResponse = responseLines.join('\n');
   }
 
+  return applyEvolutionCommit(llmResponse, {
+    args,
+    isLogMode,
+    rawTokens,
+    deltaTokens,
+    savedTokens,
+    startDir: process.cwd(),
+  });
+}
+
+function applyEvolutionCommit(
+  llmResponse,
+  {
+    args = [],
+    isLogMode = false,
+    rawTokens = 0,
+    deltaTokens = 0,
+    savedTokens = 0,
+    startDir = process.cwd(),
+  } = {},
+) {
   console.log(`\n  ${DIM}[4/5] Parsing idioms/cases...${RESET}`);
   let newIdioms = [];
   let newCases = [];
@@ -767,7 +789,7 @@ async function cmdDigest(args) {
   if (!newIdioms.length && !newCases.length) {
     console.log(`  ${YELLOW}⚠ No idioms or cases extracted from LLM response.${RESET}`);
     console.log(`\n`);
-    return;
+    return { status: 'NO_CHANGES', persisted: false };
   }
 
   if (newIdioms.length > 0) {
@@ -785,8 +807,7 @@ async function cmdDigest(args) {
   }
 
   console.log(`\n  ${DIM}[5/5] Merging into project-idioms/SKILL.md...${RESET}`);
-  const existing = loadExistingIdioms();
-  const log = loadLog();
+  const existing = loadExistingIdioms(startDir);
   let nextId = nextIdiomId(existing);
   const today = new Date().toISOString().slice(0, 10);
   const merged = [...existing];
@@ -808,35 +829,46 @@ async function cmdDigest(args) {
     added++;
   }
 
-  if (added > 0) {
-    const isApproved =
-      args.includes('--approved') ||
-      process.env.TRIBUNAL_APPROVE_IDIOMS === '1' ||
-      args.some(a => typeof a === 'string' && a.startsWith('--approval-token=HUMAN-APPROVED-'));
+  const hasPendingMutations = added > 0 || (newCases && newCases.length > 0);
+  const isApproved =
+    args.includes('--approved') ||
+    process.env.TRIBUNAL_APPROVE_IDIOMS === '1' ||
+    args.some(a => typeof a === 'string' && a.startsWith('--approval-token=HUMAN-APPROVED-'));
 
-    if (!isApproved) {
-      console.log(
-        `  ${YELLOW}⏸ Human Gate: Writing idioms to project-idioms/SKILL.md requires explicit approval (--approved or --approval-token=HUMAN-APPROVED-*).${RESET}`,
-      );
-      console.log(`  ${DIM}Proposed idioms staged in memory but NOT written to disk.${RESET}`);
-    } else {
-      log.total_idioms = merged.length;
-      const skillMd = renderSkillMd(merged, (log.cycles || []).length + 1);
-      const { skillDir, skillFile } = getPaths();
-      assertWithinRoot(process.cwd(), skillFile);
-      fs.mkdirSync(skillDir, { recursive: true });
-      fs.writeFileSync(skillFile, skillMd, 'utf8');
-      console.log(`  ${GREEN}✔ ${added} new idiom(s) added to SKILL.md${RESET}`);
-    }
+  if (hasPendingMutations && !isApproved) {
+    console.log(
+      `  ${YELLOW}⏸ Human Gate: Writing idioms, Case Law, or evolution logs requires explicit approval (--approved or --approval-token=HUMAN-APPROVED-*).${RESET}`,
+    );
+    console.log(`  ${DIM}Proposed idioms and cases staged in memory with ZERO persistent disk writes.${RESET}\n`);
+    return {
+      status: 'HUMAN_GATE_PENDING',
+      approved: false,
+      persisted: false,
+      proposedIdioms: added,
+      proposedCases: newCases.length,
+    };
+  }
+
+  const log = loadLog(startDir);
+  if (added > 0) {
+    log.total_idioms = merged.length;
+    const skillMd = renderSkillMd(merged, (log.cycles || []).length + 1);
+    const { skillDir, skillFile } = getPaths(startDir);
+    assertWithinRoot(startDir, skillFile);
+    fs.mkdirSync(skillDir, { recursive: true });
+    const tmpSkill = `${skillFile}.tmp.${process.pid}.${Math.random().toString(16).slice(2, 10)}`;
+    fs.writeFileSync(tmpSkill, skillMd, 'utf8');
+    fs.renameSync(tmpSkill, skillFile);
+    console.log(`  ${GREEN}✔ ${added} new idiom(s) added to SKILL.md${RESET}`);
   } else {
     console.log(`  ${DIM}  No new unique idioms added to SKILL.md.${RESET}`);
   }
 
-  // Record Case Precedents if present
+  // Record Case Precedents ONLY after Human Gate approval
   if (newCases && newCases.length > 0) {
     console.log(`\n  ${DIM}Merging into Case Law precedents...${RESET}`);
     const caseLawManager = require('./case_law_manager');
-    const clIndex = caseLawManager.loadIndex();
+    const clIndex = caseLawManager.loadIndex(startDir);
     let clNextId = clIndex.next_id;
     let clAdded = 0;
 
@@ -848,8 +880,8 @@ async function cmdDigest(args) {
       const fingerprint = caseLawManager.contentHash(diffText);
 
       let isDup = false;
-      for (const existing of clIndex.cases) {
-        if (existing.fingerprint === fingerprint) {
+      for (const existingCase of clIndex.cases) {
+        if (existingCase.fingerprint === fingerprint) {
           isDup = true;
           break;
         }
@@ -877,7 +909,7 @@ async function cmdDigest(args) {
         auto_recorded: true,
       };
 
-      caseLawManager.saveCase(caseRecord);
+      caseLawManager.saveCase(caseRecord, startDir);
       clIndex.cases.push({
         id: clNextId,
         fingerprint,
@@ -894,7 +926,7 @@ async function cmdDigest(args) {
 
     if (clAdded > 0) {
       clIndex.next_id = clNextId;
-      caseLawManager.saveIndex(clIndex);
+      caseLawManager.saveIndex(clIndex, startDir);
       console.log(`  ${GREEN}✔ ${clAdded} new Case Law precedent(s) recorded.${RESET}`);
     } else {
       console.log(`  ${DIM}  No new unique Case Law precedents recorded.${RESET}`);
@@ -910,11 +942,12 @@ async function cmdDigest(args) {
     idioms_added: added,
   });
   log.total_tokens_saved = (log.total_tokens_saved || 0) + savedTokens;
-  saveLog(log);
+  saveLog(log, startDir);
 
   console.log(`\n  ${GREEN}✔ Learn cycle complete.${RESET}`);
   console.log(`  ${DIM}   Total idioms: ${merged.length}${RESET}`);
   console.log(`  ${DIM}   Lifetime tokens saved: ${log.total_tokens_saved}${RESET}\n`);
+  return { status: 'COMMITTED', approved: true, persisted: true, idiomsAdded: added };
 }
 
 function cmdShow() {
@@ -1018,6 +1051,8 @@ module.exports = {
   callLlmApi,
   renderSkillMd,
   cmdDigest,
+  applyEvolutionCommit,
+  parseEvolutionYaml,
   detectLlmProvider,
 };
 

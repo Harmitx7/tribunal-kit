@@ -20,7 +20,7 @@ const { color, bold, dim, RGB, GLYPHS, renderBanner, renderPanel } = require('..
 const logger = require('../utils/logger');
 const { MetaAssuranceEngine } = require('../evolution/meta_assurance');
 const { WatcherDaemon } = require('../evolution/watcher_daemon');
-const { WalTransactionManager } = require('../evolution/wal_transaction_manager');
+const TransactionManager = require('../execution/transaction_manager');
 const { CoEvolutionEngine } = require('../evolution/coevolution_engine');
 
 function getCorpusScenarios() {
@@ -58,7 +58,7 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
   const subCommand = (rawArgs[0] || 'status').toLowerCase();
 
   const metaAssurance = new MetaAssuranceEngine({ agentDir: agentDest });
-  const wal = new WalTransactionManager({ agentDir: agentDest });
+  const wal = new TransactionManager({ agentDir: agentDest });
   const watcher = new WatcherDaemon({ repoRoot: targetDir, agentDir: agentDest });
 
   switch (subCommand) {
@@ -68,7 +68,7 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
       const scenarios = getCorpusScenarios();
       const rejections = loadRejections(agentDest);
       const proposals = loadEvolutionProposals(agentDest);
-      const pendingProposals = proposals.filter(p => p.status === 'PENDING');
+      const pendingProposals = proposals.filter(p => p.status === 'PROPOSED');
 
       // Check baseline report if exists
       const baselineReportPath = path.join(targetDir, '.tribunal', 'evals', 'baseline_report.json');

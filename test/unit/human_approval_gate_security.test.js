@@ -7,12 +7,26 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { ControlledWriteService, ReviewExecutor, ProviderAdapter } = require('../../src/execution');
+const { ControlledWriteService, ReviewExecutor } = require('../../src/execution');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 
 describe('Stage 2.1: Human Approval Gate & Mutation Security Audit', () => {
   let tmpDir;
   let writeService;
+  let reviewServer;
   const realRepoRoot = path.resolve(__dirname, '../../');
+
+  beforeAll(async () => {
+    reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 0.98,
+      findings: [],
+    }));
+  });
+
+  afterAll(async () => {
+    if (reviewServer) await reviewServer.close();
+  });
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-sec-gate-'));
@@ -31,23 +45,16 @@ describe('Stage 2.1: Human Approval Gate & Mutation Security Audit', () => {
       'utf8',
     );
 
-    // Review executor configured with deterministic approved verdict so review passes and lands in HUMAN_APPROVAL_REQUIRED
-    const mockProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 0.98,
-        findings: [],
-      }),
-    });
-
     const reviewExecutor = new ReviewExecutor({
-      provider: mockProvider,
+      provider: reviewServer.createProvider(),
       repoRoot: realRepoRoot,
     });
 
     writeService = new ControlledWriteService({
       workspaceRoot: tmpDir,
       reviewExecutor,
+      approvalSecret: 'sec_gate_hmac_key_21',
+      authorizedApprovers: ['authorized_admin', 'admin_user', 'lead_admin', 'alice_admin'],
     });
   });
 
@@ -146,8 +153,9 @@ describe('Stage 2.1: Human Approval Gate & Mutation Security Audit', () => {
     const res = await writeService.requestWrite(req);
     const token = res.token;
 
-    // Approve properly by human
-    writeService.approveWrite(token, 'authorized_admin', 'sig_valid_123');
+    // Approve properly by human with valid signature
+    const adminSig = writeService.generateApprovalSignature(token, 'authorized_admin');
+    writeService.approveWrite(token, 'authorized_admin', adminSig);
 
     // First commit succeeds
     const commitRes = await writeService.commitWrite(token);
@@ -185,7 +193,8 @@ describe('Stage 2.1: Human Approval Gate & Mutation Security Audit', () => {
     const res = await writeService.requestWrite(req);
     const token = res.token;
 
-    writeService.approveWrite(token, 'admin_user', 'sig_admin');
+    const adminSig = writeService.generateApprovalSignature(token, 'admin_user');
+    writeService.approveWrite(token, 'admin_user', adminSig);
 
     // Commit should fail atomic validation
     await expect(writeService.commitWrite(token)).rejects.toThrow(/CONFLICT: File already exists/);
@@ -259,13 +268,17 @@ describe('Stage 2.1: Human Approval Gate & Mutation Security Audit', () => {
     const res = await writeService.requestWrite(req);
     const token = res.token;
 
+    const leadSig = writeService.generateApprovalSignature(token, 'lead_admin', {
+      sessionId: 'sess_alpha',
+    });
+
     // Attempt approval with wrong session
     expect(() =>
-      writeService.approveWrite(token, 'lead_admin', 'sig123', { sessionId: 'sess_bravo' }),
+      writeService.approveWrite(token, 'lead_admin', leadSig, { sessionId: 'sess_bravo' }),
     ).toThrow(/Session mismatch/);
 
     // Legitimate approval with correct session
-    writeService.approveWrite(token, 'lead_admin', 'sig123', { sessionId: 'sess_alpha' });
+    writeService.approveWrite(token, 'lead_admin', leadSig, { sessionId: 'sess_alpha' });
 
     // Attempt commit with wrong session
     await expect(writeService.commitWrite(token, { sessionId: 'sess_bravo' })).rejects.toThrow(
@@ -316,7 +329,8 @@ describe('Stage 2.1: Human Approval Gate & Mutation Security Audit', () => {
 
     const res = await writeService.requestWrite(req);
     const token = res.token;
-    writeService.approveWrite(token, 'admin_user', 'sig_valid');
+    const adminSig = writeService.generateApprovalSignature(token, 'admin_user');
+    writeService.approveWrite(token, 'admin_user', adminSig);
 
     // Simulate commit failure by sabotaging txManager.commit to throw midway
     const _originalCommit = writeService.txManager.commit.bind(writeService.txManager);

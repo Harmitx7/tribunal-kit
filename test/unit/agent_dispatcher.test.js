@@ -8,10 +8,23 @@ const { AgentDispatcher, validateDag } = require('../../src/execution/agent_disp
 const { AgentRuntime } = require('../../src/execution/agent_runtime');
 const { ProviderAdapter } = require('../../src/execution/provider_adapter');
 const { EvidenceBus: _EvidenceBus } = require('../../src/execution/evidence_bus');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 describe('Stage 2: AgentDispatcher DAG Orchestration', () => {
   const repoRoot = path.resolve(__dirname, '../../');
+  let tmpWorkspace;
+
+  beforeEach(() => {
+    tmpWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-agent-disp-'));
+  });
+
+  afterEach(() => {
+    try {
+      fs.rmSync(tmpWorkspace, { recursive: true, force: true });
+    } catch (_) {}
+  });
 
   describe('DAG Validation & Cycle Detection', () => {
     test('computes parallel waves for independent and dependent tasks', () => {
@@ -90,7 +103,7 @@ describe('Stage 2: AgentDispatcher DAG Orchestration', () => {
         },
       });
 
-      const runtime = new AgentRuntime({ repoRoot, provider });
+      const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace, provider });
       const dispatcher = new AgentDispatcher({ runtime });
 
       const tasks = [
@@ -135,7 +148,7 @@ describe('Stage 2: AgentDispatcher DAG Orchestration', () => {
         },
       });
 
-      const runtime = new AgentRuntime({ repoRoot, provider });
+      const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace, provider });
       const dispatcher = new AgentDispatcher({ runtime });
 
       const tasks = [
@@ -207,7 +220,7 @@ describe('Stage 2: AgentDispatcher DAG Orchestration', () => {
         },
       });
 
-      const runtime = new AgentRuntime({ repoRoot, provider });
+      const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace, provider });
       const dispatcher = new AgentDispatcher({ runtime });
 
       const tasks = [

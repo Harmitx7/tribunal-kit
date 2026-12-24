@@ -11,10 +11,10 @@ describe('ResolutionCertificate', () => {
     const params = {
       runId: 'run-1',
       findingFingerprint: 'f-123',
-      originalRepositoryFingerprint: 'repo-hash-1',
-      correctedRepositoryFingerprint: 'repo-hash-2',
+      originalRepositoryFingerprint: 'a'.repeat(64),
+      correctedRepositoryFingerprint: 'b'.repeat(64),
       proposalHash: 'prop-1',
-      reviewHash: 'rev-1',
+      reviewHash: 'c'.repeat(64),
       transactionHash: 'tx-1',
       aggregator,
       diff: {},
@@ -38,6 +38,19 @@ describe('ResolutionCertificate', () => {
     };
 
     const cert = ResolutionCertificate.generate(params);
+    expect(cert.status).toBe('PROVENANCE_INVALID');
+  });
+
+  it('rejects placeholder provenance for a resolved certificate', () => {
+    const cert = ResolutionCertificate.generate({
+      proposalHash: 'proposal',
+      transactionHash: 'transaction',
+      finalVerdict: 'RESOLVED',
+      originalRepositoryFingerprint: 'mock-repo-hash',
+      correctedRepositoryFingerprint: 'mock-repo-hash',
+      reviewHash: 'review',
+      aggregator: new EvidenceAggregator(),
+    });
     expect(cert.status).toBe('PROVENANCE_INVALID');
   });
 });

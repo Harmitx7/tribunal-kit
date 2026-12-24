@@ -23,6 +23,60 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const {
+  computeRepositoryId,
+  canonicalJsonStringify,
+} = require('../../src/system1/repository_cache_contract');
+
+// Unforgeable internal provenance & verification seals (cannot be forged via JSON/DTO properties)
+const INTERNAL_SEED_SYMBOL = Symbol('TRIBUNAL_INTERNAL_CURATED_SEED');
+const INTERNAL_CURATED_SEED_RECORDS = new WeakSet();
+const INTERNAL_CURATED_SEED_IDS = new Set();
+const SEALED_VERIFIED_RECORDS = new WeakMap();
+
+const TRUST_TIERS = {
+  TRUSTED_CURATED_SEED: 'TRUSTED_CURATED_SEED',
+  VERIFIED_AUTHORITATIVE: 'VERIFIED_AUTHORITATIVE',
+  UNVERIFIED_ADVISORY: 'UNVERIFIED_ADVISORY',
+};
+
+const DISALLOWED_VERIFIER_ROLES = new Set([
+  'agent',
+  'llm',
+  'model',
+  'model_inference',
+  'assistant',
+  'self',
+  'autonomous_agent',
+  'subagent',
+]);
+
+const ALLOWED_VERIFIER_ROLES = new Set([
+  'ci_runner',
+  'test_runner',
+  'benchmark_harness',
+  'human_auditor',
+  'security_auditor',
+  'deterministic_verifier',
+]);
+
+const ALLOWED_VERIFICATION_MODES = new Set([
+  'DETERMINISTIC_CI_GATE',
+  'INDEPENDENT_TEST_RUNNER',
+  'BENCHMARK_HARNESS',
+  'HUMAN_SIGNED_AUDIT',
+  'PRODUCTION_TELEMETRY',
+]);
+
+const DISALLOWED_VERIFICATION_MODES = new Set([
+  'MOCK_SIMULATED',
+  'LOCAL_TRANSPORT',
+  'DRY_RUN',
+  'FIXTURE_REPLAY',
+  'HEURISTIC_FALLBACK',
+  'UNCONFIGURED',
+  'SANDBOX_EVALUATION',
+]);
 
 // ============================================================================
 // 1. CONSTANTS, ENUMS & TAXONOMIES (SECTIONS 2, 4, 5, 22)
@@ -140,7 +194,442 @@ function sanitizeContentAndEvidence(text) {
  * @param {Object} memoryRecord
  * @returns {{ valid: boolean, sanitizedRecord: Object, reason: string|null }}
  */
-function validateMemoryAdmission(memoryRecord) {
+function resolveMemoryWorkspaceId(workspaceInput = null) {
+  if (typeof workspaceInput === 'string' && workspaceInput.trim()) {
+    const trimmed = workspaceInput.trim();
+    if (/^[0-9a-f]{64}$/i.test(trimmed)) {
+      return trimmed.toLowerCase();
+    }
+    return computeRepositoryId(path.resolve(trimmed));
+  }
+  if (workspaceInput && typeof workspaceInput === 'object') {
+    if (
+      typeof workspaceInput.workspaceId === 'string' &&
+      /^[0-9a-f]{64}$/i.test(workspaceInput.workspaceId.trim())
+    ) {
+      return workspaceInput.workspaceId.trim().toLowerCase();
+    }
+    if (
+      typeof workspaceInput.workspace_id === 'string' &&
+      /^[0-9a-f]{64}$/i.test(workspaceInput.workspace_id.trim())
+    ) {
+      return workspaceInput.workspace_id.trim().toLowerCase();
+    }
+    const candidateRoot =
+      workspaceInput.workspaceRoot ||
+      workspaceInput.workspacePath ||
+      workspaceInput.projectRoot ||
+      workspaceInput.cwd ||
+      process.cwd();
+    return computeRepositoryId(path.resolve(String(candidateRoot)));
+  }
+  return computeRepositoryId(path.resolve(process.cwd()));
+}
+
+function computeMemoryContentDigest(record = {}) {
+  const canonical = canonicalJsonStringify({
+    type: String(record.type || MEMORY_TYPES.PATTERN),
+    title: sanitizeContentAndEvidence(String(record.title || '')),
+    content: sanitizeContentAndEvidence(String(record.content || '')),
+    provenance: String(record.provenance || PROVENANCE_TYPES.MODEL_INFERENCE),
+  });
+  return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
+}
+
+function normalizeAuthorizedVerifiers(verifiers) {
+  if (!verifiers) return null;
+  if (verifiers instanceof Set) {
+    return new Set(Array.from(verifiers).map(v => String(v).trim().toLowerCase()).filter(Boolean));
+  }
+  if (Array.isArray(verifiers)) {
+    return new Set(verifiers.map(v => String(v).trim().toLowerCase()).filter(Boolean));
+  }
+  if (typeof verifiers === 'string') {
+    return new Set(
+      verifiers
+        .split(',')
+        .map(v => v.trim().toLowerCase())
+        .filter(Boolean),
+    );
+  }
+  return null;
+}
+
+function buildMemoryVerificationPayload(record, verifierId, options = {}) {
+  const issuedAtMs = Number.isFinite(Number(options.issuedAtMs))
+    ? Number(options.issuedAtMs)
+    : Date.parse(options.issuedAt);
+  const expiresAtMs = Number.isFinite(Number(options.expiresAtMs))
+    ? Number(options.expiresAtMs)
+    : Date.parse(options.expiresAt);
+  const canonical = canonicalJsonStringify({
+    schema: 'MEM_VERIFY_V2',
+    verificationId: String(options.verificationId || '').trim(),
+    recordId: String(options.recordId !== undefined ? options.recordId : record?.id || '').trim(),
+    contentDigest: computeMemoryContentDigest(record),
+    verifierId: String(verifierId || '').trim(),
+    verifierRole: String(options.verifierRole || 'ci_runner').trim().toLowerCase(),
+    verificationMode: String(options.verificationMode || 'DETERMINISTIC_CI_GATE')
+      .trim()
+      .toUpperCase(),
+    workspaceId: resolveMemoryWorkspaceId(
+      options.workspaceId ||
+        options.workspaceRoot ||
+        record?.context?.workspace_id ||
+        process.cwd(),
+    ),
+    projectId: options.projectId !== undefined ? options.projectId : record?.context?.project_id || null,
+    issuedAtMs,
+    expiresAtMs,
+  });
+  return Buffer.from(canonical, 'utf8');
+}
+
+const EMPIRICAL_PROVENANCE_SET = new Set([
+  PROVENANCE_TYPES.AUTOMATED_TEST,
+  PROVENANCE_TYPES.BENCHMARK,
+  PROVENANCE_TYPES.VERIFIED_IMPLEMENTATION,
+  PROVENANCE_TYPES.PRODUCTION_INCIDENT,
+  PROVENANCE_TYPES.STATIC_ANALYSIS,
+  PROVENANCE_TYPES.HUMAN_DECISION,
+]);
+
+function verifyDeterministicMemoryProof(memoryRecord, verificationInput = null, options = {}) {
+  if (!memoryRecord || typeof memoryRecord !== 'object') {
+    return { verified: false, reason: 'Memory record must be an object', metadata: null };
+  }
+
+  const provenance = memoryRecord.provenance || PROVENANCE_TYPES.MODEL_INFERENCE;
+  if (provenance === PROVENANCE_TYPES.MODEL_INFERENCE || !EMPIRICAL_PROVENANCE_SET.has(provenance)) {
+    return {
+      verified: false,
+      reason: `Provenance "${provenance}" cannot self-certify verified memory without empirical provenance.`,
+      metadata: null,
+    };
+  }
+
+  const rawEvidence = Array.isArray(memoryRecord.evidence) ? memoryRecord.evidence : [];
+  if (
+    rawEvidence.some(
+      e =>
+        e &&
+        typeof e === 'object' &&
+        (e.agentGenerated === true ||
+          e.selfAttested === true ||
+          (e.executionMode && DISALLOWED_VERIFICATION_MODES.has(String(e.executionMode).toUpperCase()))),
+    )
+  ) {
+    return {
+      verified: false,
+      reason: 'Agent-generated or non-deterministic mock evidence cannot verify memory.',
+      metadata: null,
+    };
+  }
+
+  const proof = verificationInput || memoryRecord.verificationProof || memoryRecord.verification;
+  if (!proof || typeof proof !== 'object' || Array.isArray(proof)) {
+    return {
+      verified: false,
+      reason: 'Cryptographically verifiable non-agent verificationProof is required.',
+      metadata: null,
+    };
+  }
+
+  if (proof.agentGenerated === true || proof.selfAttested === true) {
+    return {
+      verified: false,
+      reason: 'Agent-attested or self-attested memory verification is forbidden.',
+      metadata: null,
+    };
+  }
+
+  const verifierRole = String(proof.verifierRole || proof.verifier_role || '')
+    .trim()
+    .toLowerCase();
+  const verifierId = String(proof.verifierId || proof.verifier_id || proof.verifier || '').trim();
+  if (!verifierId) {
+    return { verified: false, reason: 'Verification proof requires non-empty verifierId.', metadata: null };
+  }
+  if (
+    DISALLOWED_VERIFIER_ROLES.has(verifierRole) ||
+    /^(agent|llm|model|assistant|bot|subagent)/i.test(verifierId)
+  ) {
+    return {
+      verified: false,
+      reason: `Agent or LLM verifier "${verifierId}" (${verifierRole || 'unspecified'}) cannot verify memory.`,
+      metadata: null,
+    };
+  }
+  if (!ALLOWED_VERIFIER_ROLES.has(verifierRole)) {
+    return {
+      verified: false,
+      reason: `Unsupported or non-deterministic verifierRole "${verifierRole || 'missing'}".`,
+      metadata: null,
+    };
+  }
+
+  const verificationMode = String(
+    proof.verificationMode || proof.verification_mode || proof.executionMode || '',
+  )
+    .trim()
+    .toUpperCase();
+  if (
+    !verificationMode ||
+    DISALLOWED_VERIFICATION_MODES.has(verificationMode) ||
+    !ALLOWED_VERIFICATION_MODES.has(verificationMode)
+  ) {
+    return {
+      verified: false,
+      reason: `Disallowed or unverified verificationMode "${verificationMode || 'missing'}".`,
+      metadata: null,
+    };
+  }
+
+  const verificationId = String(proof.verificationId || '').trim();
+  if (!verificationId) {
+    return { verified: false, reason: 'Verification proof requires non-empty verificationId.', metadata: null };
+  }
+  if (
+    options.consumedVerificationIds instanceof Set &&
+    options.consumedVerificationIds.has(verificationId)
+  ) {
+    return {
+      verified: false,
+      reason: `Verification ID "${verificationId}" has already been consumed (replay rejected).`,
+      metadata: null,
+    };
+  }
+
+  if (proof.recordId && memoryRecord.id && String(proof.recordId).trim() !== String(memoryRecord.id).trim()) {
+    return {
+      verified: false,
+      reason: `Verification recordId "${proof.recordId}" does not match record "${memoryRecord.id}".`,
+      metadata: null,
+    };
+  }
+
+  const expectedContentDigest = computeMemoryContentDigest(memoryRecord);
+  if (proof.contentDigest && String(proof.contentDigest).trim() !== expectedContentDigest) {
+    return {
+      verified: false,
+      reason: 'Verification contentDigest does not match memory content.',
+      metadata: null,
+    };
+  }
+
+  const expectedWorkspaceId = resolveMemoryWorkspaceId(
+    options.workspaceId || options.workspaceRoot || memoryRecord?.context?.workspace_id || process.cwd(),
+  );
+  const proofWorkspaceRaw = proof.workspaceId || proof.workspace_id || proof.workspaceRoot;
+  if (!proofWorkspaceRaw) {
+    return {
+      verified: false,
+      reason: 'Verification proof must bind explicitly to workspaceId.',
+      metadata: null,
+    };
+  }
+  const proofWorkspaceId = resolveMemoryWorkspaceId(proofWorkspaceRaw);
+  if (proofWorkspaceId !== expectedWorkspaceId) {
+    return {
+      verified: false,
+      reason: `Workspace binding mismatch (expected ${expectedWorkspaceId.slice(0, 12)}, got ${proofWorkspaceId.slice(0, 12)}).`,
+      metadata: null,
+    };
+  }
+
+  const expectedProjectId =
+    options.projectId !== undefined ? options.projectId : memoryRecord?.context?.project_id || null;
+  if (expectedProjectId && proof.projectId !== expectedProjectId) {
+    return {
+      verified: false,
+      reason: `Project binding mismatch (expected "${expectedProjectId}", got "${proof.projectId || 'none'}").`,
+      metadata: null,
+    };
+  }
+
+  const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
+  const issuedAtMs = Number.isFinite(Number(proof.issuedAtMs))
+    ? Number(proof.issuedAtMs)
+    : Date.parse(proof.issuedAt);
+  const expiresAtMs = Number.isFinite(Number(proof.expiresAtMs))
+    ? Number(proof.expiresAtMs)
+    : Date.parse(proof.expiresAt);
+
+  if (!Number.isFinite(issuedAtMs) || !Number.isFinite(expiresAtMs)) {
+    return {
+      verified: false,
+      reason: 'Verification proof requires finite issuedAt and expiresAt timestamps.',
+      metadata: null,
+    };
+  }
+  if (issuedAtMs > nowMs + 60000) {
+    return {
+      verified: false,
+      reason: 'Verification proof issuedAt timestamp is unreasonably in the future.',
+      metadata: null,
+    };
+  }
+  if (expiresAtMs <= nowMs) {
+    return {
+      verified: false,
+      reason: 'Verification proof has expired.',
+      metadata: null,
+    };
+  }
+  const maxAgeMs =
+    Number(options.maxProofAgeMs) ||
+    Number(memoryRecord.staleness_threshold_days || 180) * 24 * 60 * 60 * 1000;
+  if (nowMs - issuedAtMs > maxAgeMs) {
+    return {
+      verified: false,
+      reason: 'Verification proof is stale beyond freshness threshold.',
+      metadata: null,
+    };
+  }
+
+  const verificationPublicKey =
+    options.verificationPublicKey ||
+    options.approvalPublicKey ||
+    process.env.TRIBUNAL_MEMORY_VERIFY_PUBLIC_KEY ||
+    process.env.TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY ||
+    null;
+  const verificationSecret =
+    options.verificationSecret || process.env.TRIBUNAL_MEMORY_VERIFY_SECRET || null;
+  const authorizedVerifiers = normalizeAuthorizedVerifiers(
+    options.authorizedVerifiers || process.env.TRIBUNAL_MEMORY_VERIFIERS,
+  );
+
+  if (!verificationPublicKey && !verificationSecret) {
+    return {
+      verified: false,
+      reason: 'Memory verification authority unavailable: no public key or HMAC secret configured.',
+      metadata: null,
+    };
+  }
+
+  if (authorizedVerifiers && !authorizedVerifiers.has(verifierId.toLowerCase())) {
+    return {
+      verified: false,
+      reason: `Verifier "${verifierId}" is not in authorizedVerifiers allowlist.`,
+      metadata: null,
+    };
+  }
+
+  const signature = typeof proof.signature === 'string' ? proof.signature.trim() : '';
+  if (!signature) {
+    return {
+      verified: false,
+      reason: 'Verification proof requires cryptographic signature.',
+      metadata: null,
+    };
+  }
+
+  const payloadBuf = buildMemoryVerificationPayload(memoryRecord, verifierId, {
+    verificationId,
+    recordId: proof.recordId !== undefined ? proof.recordId : memoryRecord.id || '',
+    verifierRole,
+    verificationMode,
+    workspaceId: proofWorkspaceId,
+    projectId: proof.projectId !== undefined ? proof.projectId : expectedProjectId,
+    issuedAtMs,
+    expiresAtMs,
+  });
+
+  let sigValid = false;
+  if (verificationPublicKey) {
+    try {
+      const sigBuf = Buffer.from(signature, 'base64');
+      sigValid = crypto.verify(null, payloadBuf, verificationPublicKey, sigBuf);
+    } catch (_) {
+      sigValid = false;
+    }
+  } else if (verificationSecret) {
+    try {
+      const expectedHex = crypto
+        .createHmac('sha256', verificationSecret)
+        .update(payloadBuf)
+        .digest('hex');
+      if (signature.length === expectedHex.length) {
+        sigValid = crypto.timingSafeEqual(
+          Buffer.from(signature, 'utf8'),
+          Buffer.from(expectedHex, 'utf8'),
+        );
+      }
+    } catch (_) {
+      sigValid = false;
+    }
+  }
+
+  if (!sigValid) {
+    return {
+      verified: false,
+      reason: 'Verification proof cryptographic signature invalid.',
+      metadata: null,
+    };
+  }
+
+  return {
+    verified: true,
+    reason: null,
+    metadata: {
+      verificationId,
+      contentDigest: expectedContentDigest,
+      workspaceId: proofWorkspaceId,
+      projectId: proof.projectId !== undefined ? proof.projectId : expectedProjectId,
+      verifierId,
+      verifierRole,
+      verificationMode,
+      issuedAt: new Date(issuedAtMs).toISOString(),
+      expiresAt: new Date(expiresAtMs).toISOString(),
+      verifiedAtMs: nowMs,
+    },
+  };
+}
+
+function sealVerifiedRecord(record, metadata = null, isCuratedSeed = false) {
+  if (!record || typeof record !== 'object') return;
+  SEALED_VERIFIED_RECORDS.set(record, {
+    contentDigest: computeMemoryContentDigest(record),
+    status: record.status,
+    workspaceId: metadata?.workspaceId || record?.context?.workspace_id || null,
+    expiresAtMs: metadata?.expiresAt ? Date.parse(metadata.expiresAt) : null,
+    verificationId: metadata?.verificationId || null,
+    isCuratedSeed,
+  });
+  if (isCuratedSeed) {
+    INTERNAL_CURATED_SEED_RECORDS.add(record);
+    if (record.id) INTERNAL_CURATED_SEED_IDS.add(record.id);
+  }
+}
+
+function isRecordCryptographicallyVerified(record, context = {}) {
+  if (!record || typeof record !== 'object') return false;
+  const seal = SEALED_VERIFIED_RECORDS.get(record);
+  if (!seal) return false;
+  if (seal.contentDigest !== computeMemoryContentDigest(record)) return false;
+  if (
+    record.status !== TRUST_STATES.VERIFIED &&
+    record.status !== TRUST_STATES.REPEATEDLY_VERIFIED
+  ) {
+    return false;
+  }
+  if (seal.isCuratedSeed && INTERNAL_CURATED_SEED_RECORDS.has(record)) {
+    return !evaluateMemoryStaleness(record, context).isStale;
+  }
+  const nowMs = Number.isFinite(Number(context.nowMs)) ? Number(context.nowMs) : Date.now();
+  if (seal.expiresAtMs && seal.expiresAtMs <= nowMs) {
+    return false;
+  }
+  if (context.workspaceId || context.workspaceRoot) {
+    const reqWs = resolveMemoryWorkspaceId(context.workspaceId || context.workspaceRoot);
+    if (!seal.workspaceId || seal.workspaceId !== reqWs) {
+      return false;
+    }
+  }
+  return !evaluateMemoryStaleness(record, context).isStale;
+}
+
+function validateMemoryAdmission(memoryRecord, options = {}) {
   if (!memoryRecord || typeof memoryRecord !== 'object') {
     return { valid: false, sanitizedRecord: null, reason: 'Memory record must be an object' };
   }
@@ -162,49 +651,115 @@ function validateMemoryAdmission(memoryRecord) {
     }
   }
 
-  // Provenance & Evidence Gating (Section 4 & 21)
-  // An unverified model inference cannot enter as VERIFIED or REPEATEDLY_VERIFIED
+  const isInternalCuratedSeed =
+    options._internalSeedToken === INTERNAL_SEED_SYMBOL &&
+    memoryRecord[INTERNAL_SEED_SYMBOL] === true;
+
+  // Provenance & Cryptographic Evidence Gating (Stage 2.1 Workstream B)
+  // An unverified model inference or forged evidence object cannot enter or escalate into VERIFIED / REPEATEDLY_VERIFIED
   const provenance = memoryRecord.provenance || PROVENANCE_TYPES.MODEL_INFERENCE;
   let status = memoryRecord.status || TRUST_STATES.UNVERIFIED;
+  const requestsVerified =
+    status === TRUST_STATES.VERIFIED || status === TRUST_STATES.REPEATEDLY_VERIFIED;
 
-  const isEmpiricalProvenance = [
-    PROVENANCE_TYPES.AUTOMATED_TEST,
-    PROVENANCE_TYPES.BENCHMARK,
-    PROVENANCE_TYPES.VERIFIED_IMPLEMENTATION,
-  ].includes(provenance);
-  const hasEmpiricalEvidence =
-    (Array.isArray(memoryRecord.evidence) &&
-      memoryRecord.evidence.length > 0 &&
-      memoryRecord.evidence.some(e =>
-        [
-          PROVENANCE_TYPES.AUTOMATED_TEST,
-          PROVENANCE_TYPES.BENCHMARK,
-          PROVENANCE_TYPES.VERIFIED_IMPLEMENTATION,
-        ].includes(e.type || provenance),
-      )) ||
-    (isEmpiricalProvenance && (!memoryRecord.evidence || memoryRecord.evidence.length === 0));
+  let proofResult = { verified: false, reason: null, metadata: null };
+  if (isInternalCuratedSeed) {
+    proofResult = { verified: true, reason: null, metadata: null };
+  } else if (requestsVerified) {
+    proofResult = verifyDeterministicMemoryProof(
+      memoryRecord,
+      options.verificationProof || memoryRecord.verificationProof || memoryRecord.verification,
+      options,
+    );
+  }
 
-  if (
-    !hasEmpiricalEvidence &&
-    (status === TRUST_STATES.VERIFIED || status === TRUST_STATES.REPEATEDLY_VERIFIED)
-  ) {
-    // Downgrade to UNVERIFIED or OBSERVED
+  let verifiedClaimRejected = false;
+  if (requestsVerified && !proofResult.verified) {
+    verifiedClaimRejected = true;
+    if (options.strict === true) {
+      return {
+        valid: false,
+        sanitizedRecord: null,
+        verifiedClaimRejected: true,
+        reason: `Memory admission rejected for ${status} status: ${proofResult.reason}`,
+      };
+    }
     status = TRUST_STATES.OBSERVED;
   }
 
-  // Sanitize content and evidence
+  const authoritative =
+    (status === TRUST_STATES.VERIFIED || status === TRUST_STATES.REPEATEDLY_VERIFIED) &&
+    proofResult.verified;
+  const trustTier = isInternalCuratedSeed
+    ? TRUST_TIERS.TRUSTED_CURATED_SEED
+    : authoritative
+      ? TRUST_TIERS.VERIFIED_AUTHORITATIVE
+      : TRUST_TIERS.UNVERIFIED_ADVISORY;
+
+  const baseContext =
+    memoryRecord.context && typeof memoryRecord.context === 'object'
+      ? { ...memoryRecord.context }
+      : {};
+  if (proofResult.metadata?.workspaceId) {
+    baseContext.workspace_id = proofResult.metadata.workspaceId;
+  }
+
   const sanitizedRecord = {
     ...memoryRecord,
     title: sanitizeContentAndEvidence(memoryRecord.title),
     content: sanitizeContentAndEvidence(memoryRecord.content),
+    provenance,
     status,
+    confidence:
+      verifiedClaimRejected && memoryRecord.confidence === 'HIGH'
+        ? 'MEDIUM'
+        : memoryRecord.confidence || (authoritative ? 'HIGH' : 'LOW'),
+    last_verified_at: isInternalCuratedSeed
+      ? memoryRecord.last_verified_at || new Date().toISOString()
+      : authoritative
+        ? proofResult.metadata.issuedAt
+        : null,
+    context: baseContext,
+    authoritative,
+    trust_tier: trustTier,
+    verification: isInternalCuratedSeed
+      ? memoryRecord.verification || null
+      : authoritative
+        ? {
+            verificationId: proofResult.metadata.verificationId,
+            verifierId: proofResult.metadata.verifierId,
+            verifierRole: proofResult.metadata.verifierRole,
+            verificationMode: proofResult.metadata.verificationMode,
+            workspaceId: proofResult.metadata.workspaceId,
+            contentDigest: proofResult.metadata.contentDigest,
+            issuedAt: proofResult.metadata.issuedAt,
+            expiresAt: proofResult.metadata.expiresAt,
+          }
+        : null,
     evidence: (memoryRecord.evidence || []).map(e => ({
-      ...e,
-      source: sanitizeContentAndEvidence(typeof e === 'string' ? e : e.source || e.detail || ''),
+      ...(typeof e === 'object' && e !== null ? e : { type: provenance }),
+      source: sanitizeContentAndEvidence(
+        typeof e === 'string' ? e : e?.source || e?.detail || '',
+      ),
     })),
   };
+  delete sanitizedRecord._curatedSeed;
+  delete sanitizedRecord.verificationProof;
+  delete sanitizedRecord[INTERNAL_SEED_SYMBOL];
 
-  return { valid: true, sanitizedRecord, reason: null };
+  if (authoritative) {
+    sealVerifiedRecord(sanitizedRecord, proofResult.metadata, isInternalCuratedSeed);
+  }
+
+  return {
+    valid: true,
+    sanitizedRecord,
+    verifiedClaimRejected,
+    verificationMetadata: proofResult.metadata,
+    reason: verifiedClaimRejected
+      ? `Downgraded unverified claim from VERIFIED to OBSERVED: ${proofResult.reason}`
+      : null,
+  };
 }
 
 // ============================================================================
@@ -215,13 +770,22 @@ function validateMemoryAdmission(memoryRecord) {
  * Creates a normalized memory record conforming to the canonical schema.
  *
  * @param {Object} params
+ * @param {Object} options
  * @returns {Object} Canonical memory record
  */
-function createMemoryRecord(params = {}) {
+function createMemoryRecord(params = {}, options = {}) {
   const now = new Date().toISOString();
   const idSeed = `${params.type || 'mem'}_${params.title || ''}_${now}_${Math.random()}`;
   const id =
     params.id || `mem_${crypto.createHash('sha256').update(idSeed).digest('hex').slice(0, 12)}`;
+
+  const requestedStatus = params.status || TRUST_STATES.UNVERIFIED;
+  const isVerifiedStatus =
+    requestedStatus === TRUST_STATES.VERIFIED ||
+    requestedStatus === TRUST_STATES.REPEATEDLY_VERIFIED;
+  const isInternalCuratedSeed =
+    options._internalSeedToken === INTERNAL_SEED_SYMBOL &&
+    params[INTERNAL_SEED_SYMBOL] === true;
 
   const record = {
     id,
@@ -237,19 +801,16 @@ function createMemoryRecord(params = {}) {
       workload: params.context?.workload || 'balanced',
       scope: params.context?.scope || MEMORY_SCOPES.GLOBAL,
       project_id: params.context?.project_id || null,
+      workspace_id: params.context?.workspace_id || null,
       ...(params.context || {}),
     },
     evidence: Array.isArray(params.evidence) ? params.evidence : [],
     source_task: params.source_task || 'system_initialization',
     source_skill: params.source_skill || 'generic',
-    provenance: params.provenance || PROVENANCE_TYPES.VERIFIED_IMPLEMENTATION,
-    verification: {
-      strategy: params.verification?.strategy || 'Functional verification',
-      assertion: params.verification?.assertion || 'test_passes == true',
-      verified_at: params.verification?.verified_at || now,
-      ...(params.verification || {}),
-    },
-    confidence: params.confidence || 'HIGH', // HIGH, MEDIUM, LOW
+    provenance: params.provenance || PROVENANCE_TYPES.MODEL_INFERENCE,
+    verification: params.verification ? { ...params.verification } : null,
+    verificationProof: params.verificationProof || null,
+    confidence: params.confidence || (isVerifiedStatus ? 'HIGH' : 'LOW'),
     applicability: {
       applicable_when: Array.isArray(params.applicability?.applicable_when)
         ? params.applicability.applicable_when
@@ -266,16 +827,25 @@ function createMemoryRecord(params = {}) {
     },
     constraints: Array.isArray(params.constraints) ? params.constraints : [],
     created_at: params.created_at || now,
-    last_verified_at: params.last_verified_at || now,
+    last_verified_at:
+      params.last_verified_at !== undefined
+        ? params.last_verified_at
+        : isInternalCuratedSeed && isVerifiedStatus
+          ? now
+          : null,
     staleness_threshold_days: params.staleness_threshold_days || 180,
     usage_count: params.usage_count || 0,
     successful_usage_count: params.successful_usage_count || 0,
     failed_usage_count: params.failed_usage_count || 0,
-    status: params.status || TRUST_STATES.VERIFIED,
+    status: requestedStatus,
     conflicts: Array.isArray(params.conflicts) ? params.conflicts : [],
+    ...(isInternalCuratedSeed ? { [INTERNAL_SEED_SYMBOL]: true } : {}),
   };
 
-  const validation = validateMemoryAdmission(record);
+  const validation = validateMemoryAdmission(record, {
+    ...options,
+    strict: options.strict === true || params._strict === true,
+  });
   if (!validation.valid) {
     throw new Error(`Invalid memory record: ${validation.reason}`);
   }
@@ -302,7 +872,23 @@ function validateApplicability(memoryRecord, currentContext = {}) {
     return { applicable: true, score: 0.5, reasons: ['Default applicability (unconstrained)'] };
   }
 
-  // 1. Cross-Project Isolation Check (Section 22 & Benchmark 8)
+  // 1. Cross-Project & Cross-Workspace Isolation Check (Section 22, Benchmark 8 & Stage 2.1 Workstream B)
+  const memWorkspaceId = memoryRecord.context?.workspace_id || null;
+  const reqWorkspaceRaw =
+    currentContext.workspace_id || currentContext.workspaceId || currentContext.workspaceRoot || null;
+  if (memWorkspaceId && reqWorkspaceRaw) {
+    const reqWorkspaceId = resolveMemoryWorkspaceId(reqWorkspaceRaw);
+    if (resolveMemoryWorkspaceId(memWorkspaceId) !== reqWorkspaceId) {
+      return {
+        applicable: false,
+        score: 0.0,
+        reasons: [
+          `Cross-workspace isolation boundary: Memory belongs to workspace '${memWorkspaceId.slice(0, 12)}', current is '${reqWorkspaceId.slice(0, 12)}'`,
+        ],
+      };
+    }
+  }
+
   const memScope = memoryRecord.context?.scope || MEMORY_SCOPES.GLOBAL;
   if (memScope === MEMORY_SCOPES.PROJECT || memScope === MEMORY_SCOPES.REPOSITORY) {
     const memProjectId = memoryRecord.context?.project_id;
@@ -501,7 +1087,7 @@ function evaluateMemoryStaleness(memoryRecord, envContext = {}) {
 function evaluateMemoryHypothesisWithCurrentEvidence(
   memoryRecord,
   currentEvidence = {},
-  _currentContext = {},
+  currentContext = {},
 ) {
   if (!memoryRecord) throw new Error('Memory record required');
 
@@ -526,9 +1112,12 @@ function evaluateMemoryHypothesisWithCurrentEvidence(
   if (hasFailedTest || hasRegression || currentEvidence.contradiction_detected) {
     // Current evidence refutes historical memory!
     memoryRecord.status = TRUST_STATES.CONTRADICTED;
+    memoryRecord.authoritative = false;
+    memoryRecord.trust_tier = TRUST_TIERS.UNVERIFIED_ADVISORY;
+    SEALED_VERIFIED_RECORDS.delete(memoryRecord);
     memoryRecord.failed_usage_count = (memoryRecord.failed_usage_count || 0) + 1;
     memoryRecord.usage_count = (memoryRecord.usage_count || 0) + 1;
-    memoryRecord.last_verified_at = now;
+    memoryRecord.last_verified_at = null;
 
     if (!Array.isArray(memoryRecord.evidence)) memoryRecord.evidence = [];
     memoryRecord.evidence.push({
@@ -544,18 +1133,84 @@ function evaluateMemoryHypothesisWithCurrentEvidence(
     return evaluation;
   }
 
-  // Current evidence confirms memory!
-  memoryRecord.successful_usage_count = (memoryRecord.successful_usage_count || 0) + 1;
+  // Positive promotion requires verifiable non-agent cryptographic verification proof
+  const proof =
+    currentEvidence.verificationProof ||
+    currentEvidence.verification ||
+    currentContext.verificationProof ||
+    null;
+
+  const candidateForProof = {
+    ...memoryRecord,
+    provenance:
+      currentEvidence.provenance ||
+      (memoryRecord.provenance === PROVENANCE_TYPES.MODEL_INFERENCE
+        ? PROVENANCE_TYPES.AUTOMATED_TEST
+        : memoryRecord.provenance),
+  };
+  const proofResult = proof
+    ? verifyDeterministicMemoryProof(candidateForProof, proof, {
+        ...currentContext,
+        workspaceId:
+          currentContext.workspaceId ||
+          currentContext.workspaceRoot ||
+          memoryRecord?.context?.workspace_id,
+      })
+    : {
+        verified: false,
+        reason: 'Missing independent signed non-agent verification proof',
+        metadata: null,
+      };
+
   memoryRecord.usage_count = (memoryRecord.usage_count || 0) + 1;
-  memoryRecord.last_verified_at = now;
+
+  if (!proofResult.verified) {
+    memoryRecord.authoritative = false;
+    memoryRecord.trust_tier = TRUST_TIERS.UNVERIFIED_ADVISORY;
+    evaluation.verified = false;
+    evaluation.contradicted = false;
+    evaluation.decision = 'RETAIN_UNVERIFIED_ADVISORY';
+    evaluation.rationale = `Memory '${memoryRecord.title}' retained as advisory only: ${proofResult.reason}`;
+    return evaluation;
+  }
+
+  // Cryptographically verified by independent non-agent runner!
+  memoryRecord.provenance = candidateForProof.provenance;
+  memoryRecord.successful_usage_count = (memoryRecord.successful_usage_count || 0) + 1;
+  memoryRecord.last_verified_at = proofResult.metadata.issuedAt;
+  memoryRecord.context = {
+    ...(memoryRecord.context || {}),
+    workspace_id: proofResult.metadata.workspaceId,
+  };
+  memoryRecord.verification = {
+    verificationId: proofResult.metadata.verificationId,
+    verifierId: proofResult.metadata.verifierId,
+    verifierRole: proofResult.metadata.verifierRole,
+    verificationMode: proofResult.metadata.verificationMode,
+    workspaceId: proofResult.metadata.workspaceId,
+    contentDigest: proofResult.metadata.contentDigest,
+    issuedAt: proofResult.metadata.issuedAt,
+    expiresAt: proofResult.metadata.expiresAt,
+  };
 
   if (memoryRecord.successful_usage_count >= 3 && memoryRecord.status === TRUST_STATES.VERIFIED) {
     memoryRecord.status = TRUST_STATES.REPEATEDLY_VERIFIED;
   } else if (
     memoryRecord.status === TRUST_STATES.OBSERVED ||
-    memoryRecord.status === TRUST_STATES.UNVERIFIED
+    memoryRecord.status === TRUST_STATES.UNVERIFIED ||
+    memoryRecord.status === TRUST_STATES.TESTED
   ) {
     memoryRecord.status = TRUST_STATES.VERIFIED;
+  }
+  memoryRecord.authoritative =
+    memoryRecord.status === TRUST_STATES.VERIFIED ||
+    memoryRecord.status === TRUST_STATES.REPEATEDLY_VERIFIED;
+  memoryRecord.trust_tier = memoryRecord.authoritative
+    ? TRUST_TIERS.VERIFIED_AUTHORITATIVE
+    : TRUST_TIERS.UNVERIFIED_ADVISORY;
+
+  if (memoryRecord.authoritative) {
+    sealVerifiedRecord(memoryRecord, proofResult.metadata, false);
   }
 
   evaluation.verified = true;
@@ -591,6 +1246,12 @@ function recordConflictResolution(store, memoryA, memoryB, resolutionExplanation
     differentiator: resolutionExplanation || 'Contrasting workload or infrastructure requirements',
     recorded_at: new Date().toISOString(),
   };
+
+  if (store && typeof store.appendConflictRecord === 'function') {
+    store.appendConflictRecord(memoryA.id, conflictRecordA);
+    store.appendConflictRecord(memoryB.id, conflictRecordB);
+    return;
+  }
 
   memoryA.conflicts = memoryA.conflicts || [];
   memoryA.conflicts.push(conflictRecordA);
@@ -995,6 +1656,13 @@ const SEED_PATTERN_MEMORIES = [
 class EngineeringMemoryStore {
   constructor(options = {}) {
     this.storagePath = options.storagePath || null;
+    this.workspaceId = resolveMemoryWorkspaceId(
+      options.workspaceId || options.workspaceRoot || process.cwd(),
+    );
+    this.verificationPublicKey = options.verificationPublicKey || options.approvalPublicKey || null;
+    this.verificationSecret = options.verificationSecret || null;
+    this.authorizedVerifiers = options.authorizedVerifiers || null;
+    this.consumedVerificationIds = new Set();
     this.memories = new Map(); // id -> record
     this.graph = new MemoryGraph();
     this.initSeeds();
@@ -1008,7 +1676,25 @@ class EngineeringMemoryStore {
     ];
 
     for (const s of allSeeds) {
-      const rec = createMemoryRecord(s);
+      const seededEvidence =
+        Array.isArray(s.evidence) && s.evidence.length > 0
+          ? s.evidence
+          : [
+              {
+                type:
+                  s.provenance === PROVENANCE_TYPES.AUTOMATED_TEST ||
+                  s.provenance === PROVENANCE_TYPES.BENCHMARK ||
+                  s.provenance === PROVENANCE_TYPES.VERIFIED_IMPLEMENTATION ||
+                  s.provenance === PROVENANCE_TYPES.PRODUCTION_INCIDENT
+                    ? s.provenance
+                    : PROVENANCE_TYPES.BENCHMARK,
+                source: `Curated architectural seed corpus: ${s.id}`,
+              },
+            ];
+      const rec = createMemoryRecord(
+        { ...s, evidence: seededEvidence, [INTERNAL_SEED_SYMBOL]: true },
+        { _internalSeedToken: INTERNAL_SEED_SYMBOL },
+      );
       this.memories.set(rec.id, rec);
       this.graph.addNode(rec.id, rec.type, rec.title, rec);
 
@@ -1020,8 +1706,39 @@ class EngineeringMemoryStore {
     }
   }
 
-  add(record) {
-    const canonical = createMemoryRecord(record);
+  add(record, options = {}) {
+    if (record && typeof record === 'object' && record.id) {
+      if (INTERNAL_CURATED_SEED_IDS.has(record.id) || this.memories.has(record.id)) {
+        throw new Error(
+          `Memory ID collision rejected: Cannot overwrite existing or curated seed memory "${record.id}"`,
+        );
+      }
+    }
+
+    const admissionOptions = {
+      workspaceId: options.workspaceId || this.workspaceId,
+      verificationPublicKey: options.verificationPublicKey || this.verificationPublicKey,
+      verificationSecret: options.verificationSecret || this.verificationSecret,
+      authorizedVerifiers: options.authorizedVerifiers || this.authorizedVerifiers,
+      consumedVerificationIds: this.consumedVerificationIds,
+      verificationProof: options.verificationProof,
+      nowMs: options.nowMs,
+      maxProofAgeMs: options.maxProofAgeMs,
+      strict: options.strict === true,
+    };
+
+    const canonical = createMemoryRecord(
+      {
+        ...record,
+        ...(options.strict ? { _strict: true } : {}),
+      },
+      admissionOptions,
+    );
+
+    if (canonical.verification && canonical.verification.verificationId) {
+      this.consumedVerificationIds.add(canonical.verification.verificationId);
+    }
+
     this.memories.set(canonical.id, canonical);
     this.graph.addNode(canonical.id, canonical.type, canonical.title, canonical);
 
@@ -1032,10 +1749,172 @@ class EngineeringMemoryStore {
     return canonical;
   }
 
-  update(record) {
+  promote(id, targetStatus, evidencePayload = null, options = {}) {
+    const existing = this.memories.get(id);
+    if (!existing) {
+      throw new Error(`Memory record not found: ${id}`);
+    }
+    if (INTERNAL_CURATED_SEED_IDS.has(id) || INTERNAL_CURATED_SEED_RECORDS.has(existing)) {
+      throw new Error(`Forbidden trust promotion: Curated seed "${id}" is immutable.`);
+    }
+
+    const promotingToVerified =
+      targetStatus === TRUST_STATES.VERIFIED || targetStatus === TRUST_STATES.REPEATEDLY_VERIFIED;
+    if (promotingToVerified) {
+      if (
+        targetStatus === TRUST_STATES.REPEATEDLY_VERIFIED &&
+        existing.status !== TRUST_STATES.VERIFIED &&
+        existing.status !== TRUST_STATES.REPEATEDLY_VERIFIED &&
+        (existing.successful_usage_count || 0) < 2
+      ) {
+        throw new Error(
+          `Forbidden trust promotion for "${id}": REPEATEDLY_VERIFIED requires prior verified history.`,
+        );
+      }
+
+      const proof =
+        options.verificationProof ||
+        (evidencePayload &&
+        !Array.isArray(evidencePayload) &&
+        typeof evidencePayload === 'object' &&
+        (evidencePayload.signature ||
+          evidencePayload.verificationProof ||
+          evidencePayload.verifierId)
+          ? evidencePayload.verificationProof || evidencePayload
+          : null) ||
+        options.verification ||
+        null;
+
+      const mergedEvidence = Array.isArray(evidencePayload)
+        ? [...(existing.evidence || []), ...evidencePayload]
+        : evidencePayload && typeof evidencePayload === 'object'
+          ? [...(existing.evidence || []), evidencePayload]
+          : [...(existing.evidence || [])];
+
+      const check = validateMemoryAdmission(
+        {
+          ...existing,
+          provenance: options.provenance || existing.provenance,
+          evidence: mergedEvidence,
+          status: targetStatus,
+          verificationProof: proof,
+        },
+        {
+          strict: true,
+          verificationProof: proof,
+          workspaceId: options.workspaceId || this.workspaceId,
+          projectId: options.projectId !== undefined ? options.projectId : existing.context?.project_id,
+          verificationPublicKey: options.verificationPublicKey || this.verificationPublicKey,
+          verificationSecret: options.verificationSecret || this.verificationSecret,
+          authorizedVerifiers: options.authorizedVerifiers || this.authorizedVerifiers,
+          consumedVerificationIds: this.consumedVerificationIds,
+          nowMs: options.nowMs,
+          maxProofAgeMs: options.maxProofAgeMs,
+        },
+      );
+      if (!check.valid) {
+        throw new Error(
+          `Forbidden trust promotion for "${id}": ${check.reason || 'Verifiable non-agent empirical verification proof is required.'}`,
+        );
+      }
+
+      if (check.verificationMetadata?.verificationId) {
+        this.consumedVerificationIds.add(check.verificationMetadata.verificationId);
+      }
+      existing.provenance = check.sanitizedRecord.provenance;
+      existing.evidence = check.sanitizedRecord.evidence;
+      existing.verification = check.sanitizedRecord.verification;
+      existing.context = check.sanitizedRecord.context;
+      existing.authoritative = true;
+      existing.trust_tier = TRUST_TIERS.VERIFIED_AUTHORITATIVE;
+      existing.last_verified_at = check.sanitizedRecord.last_verified_at;
+      existing.successful_usage_count = (existing.successful_usage_count || 0) + 1;
+      existing.status = targetStatus;
+      sealVerifiedRecord(existing, check.verificationMetadata, false);
+      this.memories.set(id, existing);
+      this.graph.addNode(id, existing.type, existing.title, existing);
+      return existing;
+    }
+
+    existing.status = targetStatus;
+    if (
+      targetStatus === TRUST_STATES.CONTRADICTED ||
+      targetStatus === TRUST_STATES.STALE ||
+      targetStatus === TRUST_STATES.RETIRED
+    ) {
+      existing.authoritative = false;
+      existing.trust_tier = TRUST_TIERS.UNVERIFIED_ADVISORY;
+      SEALED_VERIFIED_RECORDS.delete(existing);
+    }
+    this.memories.set(id, existing);
+    this.graph.addNode(id, existing.type, existing.title, existing);
+    return existing;
+  }
+
+  appendConflictRecord(id, conflictEntry) {
+    const existing = this.memories.get(id);
+    if (!existing || !conflictEntry) return null;
+    existing.conflicts = Array.isArray(existing.conflicts) ? existing.conflicts : [];
+    existing.conflicts.push({
+      conflicting_memory_id: conflictEntry.conflicting_memory_id,
+      conflicting_title: sanitizeContentAndEvidence(String(conflictEntry.conflicting_title || '')),
+      differentiator: sanitizeContentAndEvidence(String(conflictEntry.differentiator || '')),
+      recorded_at: conflictEntry.recorded_at || new Date().toISOString(),
+    });
+    this.memories.set(id, existing);
+    this.graph.addNode(id, existing.type, existing.title, existing);
+    return existing;
+  }
+
+  update(record, options = {}) {
     if (!record || !record.id) return;
-    this.memories.set(record.id, record);
-    this.graph.addNode(record.id, record.type, record.title, record);
+    const prev = this.memories.get(record.id);
+    if (INTERNAL_CURATED_SEED_IDS.has(record.id) || (prev && INTERNAL_CURATED_SEED_RECORDS.has(prev))) {
+      throw new Error(`Forbidden memory update for "${record.id}": Curated seed records are immutable.`);
+    }
+    const prevWasVerified =
+      prev &&
+      (SEALED_VERIFIED_RECORDS.has(prev) ||
+        prev.status === TRUST_STATES.VERIFIED ||
+        prev.status === TRUST_STATES.REPEATEDLY_VERIFIED);
+
+    const reqVerified =
+      record.status === TRUST_STATES.VERIFIED ||
+      record.status === TRUST_STATES.REPEATEDLY_VERIFIED;
+
+    if (prevWasVerified && !options.verificationProof) {
+      throw new Error(
+        `Forbidden memory update for "${record.id}": Existing verified memory cannot be overwritten without fresh signed verification.`,
+      );
+    }
+
+    const check = validateMemoryAdmission(record, {
+      strict: reqVerified,
+      verificationProof: options.verificationProof || record.verificationProof || record.verification,
+      workspaceId: options.workspaceId || this.workspaceId,
+      verificationPublicKey: options.verificationPublicKey || this.verificationPublicKey,
+      verificationSecret: options.verificationSecret || this.verificationSecret,
+      authorizedVerifiers: options.authorizedVerifiers || this.authorizedVerifiers,
+      consumedVerificationIds: this.consumedVerificationIds,
+      nowMs: options.nowMs,
+      maxProofAgeMs: options.maxProofAgeMs,
+    });
+    if (!check.valid) {
+      throw new Error(`Forbidden memory update for "${record.id}": ${check.reason}`);
+    }
+    if (check.verificationMetadata?.verificationId) {
+      this.consumedVerificationIds.add(check.verificationMetadata.verificationId);
+    }
+    const updated = prev ? { ...prev, ...check.sanitizedRecord } : check.sanitizedRecord;
+    if (
+      (updated.status === TRUST_STATES.VERIFIED ||
+        updated.status === TRUST_STATES.REPEATEDLY_VERIFIED) &&
+      check.sanitizedRecord.authoritative
+    ) {
+      sealVerifiedRecord(updated, check.verificationMetadata, false);
+    }
+    this.memories.set(record.id, updated);
+    this.graph.addNode(record.id, updated.type, updated.title, updated);
   }
 
   get(id) {
@@ -1145,32 +2024,57 @@ function retrieveRelevantMemories(taskQuery, context = {}, store = null, options
     // C. Applicability Multiplier (weight: 0.15)
     score += applicability.score * 15;
 
-    // D. Trust Rank (weight: 0.15)
-    const trustRank = TRUST_RANKS[mem.status] || 1;
+    // D. Trust Rank (weight: 0.15) — verified rank requires intact cryptographic/seed seal
+    const sealedVerified = isRecordCryptographicallyVerified(mem, {
+      workspaceId:
+        context.workspace_id || context.workspaceId || context.workspaceRoot || memStore.workspaceId,
+      currentDate: context.currentDate,
+      nowMs: context.nowMs,
+    });
+    const effectiveAuthoritative =
+      sealedVerified &&
+      (mem.status === TRUST_STATES.VERIFIED || mem.status === TRUST_STATES.REPEATEDLY_VERIFIED);
+    const effectiveTrustTier = effectiveAuthoritative
+      ? INTERNAL_CURATED_SEED_RECORDS.has(mem)
+        ? TRUST_TIERS.TRUSTED_CURATED_SEED
+        : TRUST_TIERS.VERIFIED_AUTHORITATIVE
+      : TRUST_TIERS.UNVERIFIED_ADVISORY;
+    const effectiveStatus =
+      (mem.status === TRUST_STATES.VERIFIED || mem.status === TRUST_STATES.REPEATEDLY_VERIFIED) &&
+      !sealedVerified
+        ? TRUST_STATES.OBSERVED
+        : mem.status;
+
+    const trustRank = TRUST_RANKS[effectiveStatus] || 1;
     score += (trustRank / 6.0) * 15;
 
     // E. Evidence Strength & Successful Reuse (weight: 0.15)
-    const empiricalCount = (mem.evidence || []).filter(e =>
-      [
-        PROVENANCE_TYPES.AUTOMATED_TEST,
-        PROVENANCE_TYPES.BENCHMARK,
-        PROVENANCE_TYPES.VERIFIED_IMPLEMENTATION,
-      ].includes(e.type),
-    ).length;
+    const empiricalCount = effectiveAuthoritative
+      ? (mem.evidence || []).filter(e =>
+          [
+            PROVENANCE_TYPES.AUTOMATED_TEST,
+            PROVENANCE_TYPES.BENCHMARK,
+            PROVENANCE_TYPES.VERIFIED_IMPLEMENTATION,
+          ].includes(e.type),
+        ).length
+      : 0;
     score += Math.min(empiricalCount * 3, 10);
     score += Math.min((mem.successful_usage_count || 0) * 2, 10);
 
     // F. Penalties
-    if (mem.status === TRUST_STATES.CONTRADICTED) {
+    if (effectiveStatus === TRUST_STATES.CONTRADICTED) {
       score -= 50; // Heavy penalty for contradicted memory
     }
-    if (mem.status === TRUST_STATES.STALE) {
+    if (effectiveStatus === TRUST_STATES.STALE) {
       score -= 20; // Staleness penalty
     }
 
     if (score >= (options.minScore || 15)) {
       ranked.push({
         memory: mem,
+        effectiveStatus,
+        effectiveAuthoritative,
+        effectiveTrustTier,
         score: Math.round(score * 10) / 10,
         applicability_reasons: applicability.reasons,
         is_stale: staleness.isStale,
@@ -1183,6 +2087,9 @@ function retrieveRelevantMemories(taskQuery, context = {}, store = null, options
   ranked.sort((a, b) => b.score - a.score);
   return ranked.map(r => ({
     ...r.memory,
+    status: r.effectiveStatus,
+    authoritative: r.effectiveAuthoritative,
+    trust_tier: r.effectiveTrustTier,
     retrieval_score: r.score,
     applicability_reasons: r.applicability_reasons,
     is_stale: r.is_stale,
@@ -1212,6 +2119,7 @@ function extractEngineeringMemory(
   const store = options.store || getEngineeringMemoryStore();
   const extracted = [];
   const now = new Date().toISOString();
+  const hasSignedProof = Boolean(outcomeAudit && outcomeAudit.verificationProof);
 
   // If outcome was verified and complete
   if (outcomeAudit.complete || outcomeAudit.verified) {
@@ -1221,29 +2129,36 @@ function extractEngineeringMemory(
         mc.category === 'concurrency' ||
         mc.title.toLowerCase().includes('idempotenc')
       ) {
-        const item = store.add({
-          type: MEMORY_TYPES.PATTERN,
-          title: `Verified Pattern: ${mc.title}`,
-          content: `${mc.rationale} Verified under task: ${taskQuery}`,
-          concepts: [mc.category, 'verification-verified'],
-          domains: outcomeContract.quality_dimensions
-            ? Object.keys(outcomeContract.quality_dimensions)
-            : ['backend'],
-          context: {
-            scope: options.scope || MEMORY_SCOPES.GLOBAL,
-            project_id: options.project_id || null,
-          },
-          evidence: [
-            {
-              type: PROVENANCE_TYPES.AUTOMATED_TEST,
-              source: `Outcome audit confirmed 100% material consideration coverage and passing verification.`,
-              recorded_at: now,
+        const item = store.add(
+          {
+            type: MEMORY_TYPES.PATTERN,
+            title: `Verified Pattern: ${mc.title}`,
+            content: `${mc.rationale} Verified under task: ${taskQuery}`,
+            concepts: [mc.category, 'verification-verified'],
+            domains: outcomeContract.quality_dimensions
+              ? Object.keys(outcomeContract.quality_dimensions)
+              : ['backend'],
+            context: {
+              scope: options.scope || MEMORY_SCOPES.GLOBAL,
+              project_id: options.project_id || null,
             },
-          ],
-          source_task: taskQuery,
-          status: TRUST_STATES.VERIFIED,
-          confidence: 'HIGH',
-        });
+            provenance: hasSignedProof
+              ? PROVENANCE_TYPES.AUTOMATED_TEST
+              : PROVENANCE_TYPES.REPOSITORY_EVIDENCE,
+            evidence: [
+              {
+                type: PROVENANCE_TYPES.AUTOMATED_TEST,
+                source: `Outcome audit confirmed 100% material consideration coverage and passing verification.`,
+                recorded_at: now,
+              },
+            ],
+            verificationProof: outcomeAudit.verificationProof || null,
+            source_task: taskQuery,
+            status: hasSignedProof ? TRUST_STATES.VERIFIED : TRUST_STATES.OBSERVED,
+            confidence: hasSignedProof ? 'HIGH' : 'MEDIUM',
+          },
+          options,
+        );
         extracted.push(item);
       }
     }
@@ -1252,32 +2167,39 @@ function extractEngineeringMemory(
   // Extract observed failure mode if tests failed or regressions occurred
   if (outcomeAudit.failures && outcomeAudit.failures.length > 0) {
     for (const f of outcomeAudit.failures) {
-      const failItem = store.add({
-        type: MEMORY_TYPES.FAILURE,
-        title: `Observed Failure: ${f.title || f.name || 'Task Failure'}`,
-        content: f.detail || f.error || 'Execution failure detected',
-        concepts: f.concepts || ['execution-failure'],
-        domains: ['reliability'],
-        failure: {
-          cause: f.cause || 'Unknown race or schema violation',
-          detection_method: f.detection_method || 'Unit / Integration test',
-          impact: f.impact || 'Task incompletion',
-          affected_concepts: f.concepts || [],
-          fix: f.fix || 'Apply atomic constraints and error bounds',
-          verification: f.verification || 'Passing test verification',
-          regression_risk: 'Medium',
-        },
-        evidence: [
-          {
-            type: PROVENANCE_TYPES.AUTOMATED_TEST,
-            source: f.error || 'Test suite reported failure',
-            recorded_at: now,
+      const failItem = store.add(
+        {
+          type: MEMORY_TYPES.FAILURE,
+          title: `Observed Failure: ${f.title || f.name || 'Task Failure'}`,
+          content: f.detail || f.error || 'Execution failure detected',
+          concepts: f.concepts || ['execution-failure'],
+          domains: ['reliability'],
+          failure: {
+            cause: f.cause || 'Unknown race or schema violation',
+            detection_method: f.detection_method || 'Unit / Integration test',
+            impact: f.impact || 'Task incompletion',
+            affected_concepts: f.concepts || [],
+            fix: f.fix || 'Apply atomic constraints and error bounds',
+            verification: f.verification || 'Passing test verification',
+            regression_risk: 'Medium',
           },
-        ],
-        source_task: taskQuery,
-        status: TRUST_STATES.VERIFIED,
-        confidence: 'HIGH',
-      });
+          provenance: hasSignedProof
+            ? PROVENANCE_TYPES.AUTOMATED_TEST
+            : PROVENANCE_TYPES.REPOSITORY_EVIDENCE,
+          evidence: [
+            {
+              type: PROVENANCE_TYPES.AUTOMATED_TEST,
+              source: f.error || 'Test suite reported failure',
+              recorded_at: now,
+            },
+          ],
+          verificationProof: outcomeAudit.verificationProof || null,
+          source_task: taskQuery,
+          status: hasSignedProof ? TRUST_STATES.VERIFIED : TRUST_STATES.OBSERVED,
+          confidence: hasSignedProof ? 'HIGH' : 'MEDIUM',
+        },
+        options,
+      );
       extracted.push(failItem);
     }
   }
@@ -1306,32 +2228,78 @@ class ExecutionStateStore {
   }
 
   load() {
-    try {
-      if (fs.existsSync(this.storePath)) {
-        const raw = fs.readFileSync(this.storePath, 'utf8');
+    if (fs.existsSync(this.storePath)) {
+      const raw = fs.readFileSync(this.storePath, 'utf8');
+      try {
         const parsed = JSON.parse(raw);
         for (const [taskId, state] of Object.entries(parsed)) {
           this.states.set(taskId, state);
         }
+      } catch (e) {
+        // Preserve corrupt store file cleanly instead of silently wiping state on next save
+        this.corruptedLoadError = e.message;
+        console.warn('ExecutionStateStore preserved corrupt state (refusing silent reset):', e.message);
       }
-    } catch (e) {
-      console.warn('Failed to load ExecutionStateStore:', e.message);
     }
   }
 
   save() {
+    if (this.corruptedLoadError) {
+      throw new Error(
+        `ExecutionStateStore refuses overwrite after corrupt load: ${this.corruptedLoadError}`,
+      );
+    }
+    const dir = path.dirname(this.storePath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const serialized = Object.fromEntries(this.states.entries());
+    const payload = JSON.stringify(serialized, null, 2);
+
+    let ownershipLock = null;
     try {
-      const dir = path.dirname(this.storePath);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      const serialized = Object.fromEntries(this.states.entries());
-      fs.writeFileSync(this.storePath, JSON.stringify(serialized, null, 2), 'utf8');
-    } catch (e) {
-      console.warn('Failed to save ExecutionStateStore:', e.message);
+      ownershipLock = require('../../src/utils/ownership_lock');
+    } catch (_) {
+      ownershipLock = null;
+    }
+
+    if (ownershipLock) {
+      const lockPath = `${this.storePath}.lock`;
+      const handle = ownershipLock.acquireOwnershipLock(lockPath, {
+        ttlMs: 10000,
+        waitTimeoutMs: 5000,
+        runtime: 'node',
+        operation: 'execution-state-save',
+        containmentRoot: dir,
+      });
+      try {
+        ownershipLock.writeFileAtomic(this.storePath, payload, {
+          lockHandle: handle,
+          containmentRoot: dir,
+          mode: 0o644,
+        });
+      } finally {
+        ownershipLock.releaseOwnershipLock(handle);
+      }
+    } else {
+      const tmp = `${this.storePath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+      fs.writeFileSync(tmp, payload, 'utf8');
+      fs.renameSync(tmp, this.storePath);
     }
   }
 
   checkpoint(taskId, executionStep, context, artifacts = []) {
-    const existing = this.states.get(taskId) || {
+    const prior = this.states.get(taskId);
+    if (
+      prior &&
+      (prior.status === STATE_STATUS.COMPLETED ||
+        prior.status === STATE_STATUS.FAILED ||
+        prior.status === STATE_STATUS.ROLLED_BACK)
+    ) {
+      throw new Error(
+        `Cannot checkpoint task '${taskId}': task is in terminal state '${prior.status}'.`,
+      );
+    }
+
+    const existing = prior || {
       task_id: taskId,
       history: [],
       created_at: new Date().toISOString(),
@@ -1364,11 +2332,34 @@ class ExecutionStateStore {
     return state;
   }
 
+  fail(taskId, reason = 'Execution failed') {
+    const state = this.states.get(taskId);
+    if (!state) throw new Error(`Cannot fail: Task ${taskId} not found.`);
+    if (
+      state.status === STATE_STATUS.COMPLETED ||
+      state.status === STATE_STATUS.ROLLED_BACK
+    ) {
+      throw new Error(
+        `Cannot fail task '${taskId}': already in terminal state '${state.status}'.`,
+      );
+    }
+    state.status = STATE_STATUS.FAILED;
+    state.failure_reason = reason;
+    state.last_updated = new Date().toISOString();
+    this.save();
+    return state;
+  }
+
   resume(taskId) {
     const state = this.states.get(taskId);
     if (!state) throw new Error(`Cannot resume: Task ${taskId} not found.`);
     if (state.status === STATE_STATUS.COMPLETED)
       throw new Error(`Cannot resume: Task ${taskId} is already completed.`);
+    if (state.status !== STATE_STATUS.PAUSED) {
+      throw new Error(
+        `Cannot resume: Task ${taskId} must be PAUSED before resuming (current status: '${state.status}').`,
+      );
+    }
 
     state.status = STATE_STATUS.RUNNING;
     state.last_updated = new Date().toISOString();
@@ -1419,9 +2410,15 @@ module.exports = {
   MEMORY_TYPES,
   PROVENANCE_TYPES,
   TRUST_STATES,
+  TRUST_TIERS,
   TRUST_RANKS,
   MEMORY_SCOPES,
   sanitizeContentAndEvidence,
+  resolveMemoryWorkspaceId,
+  computeMemoryContentDigest,
+  buildMemoryVerificationPayload,
+  verifyDeterministicMemoryProof,
+  isRecordCryptographicallyVerified,
   validateMemoryAdmission,
   createMemoryRecord,
   validateApplicability,

@@ -4,14 +4,14 @@
 /**
  * worktree_sandbox.js — Phase 1: Ephemeral Git Worktree Sandbox
  * ==============================================================
- * Provides isolated, disposable Git worktrees for candidate mutation,
- * independent test execution, and safe evaluation.
+ * Provides disposable Git worktrees for trusted candidate evaluation.
+ * A worktree is not a security sandbox: code retains host filesystem and network access.
  *
  * Enforces:
  * 1. Filesystem containment via assertWithinRoot.
  * 2. Dedicated ephemeral git branches (rsie/<uuid>).
  * 3. Execution time limits and automatic cleanup.
- * 4. Zero pollution of the host working tree.
+ * 4. Working-tree separation, not host isolation.
  */
 
 const fs = require('fs');
@@ -32,6 +32,7 @@ class WorktreeSandbox {
     this.repoRoot = options.repoRoot || this._findRepoRoot();
     this.sandboxBase = options.sandboxBase || path.join(this.repoRoot, '.tribunal', 'worktrees');
     this.timeoutMs = options.timeoutMs || 60000;
+    this.trustedCode = options.trustedCode === true;
     this.baseCommit = options.baseCommit || 'HEAD';
 
     this.sandboxId = null;
@@ -77,6 +78,7 @@ class WorktreeSandbox {
     validateResourceId(this.sandboxId);
     this.branch = `rsie/${this.sandboxId}`;
 
+    this.sandboxBase = assertWithinRoot(this.repoRoot, this.sandboxBase);
     fs.mkdirSync(this.sandboxBase, { recursive: true });
 
     // Protect sandboxBase with .gitignore if not present
@@ -98,6 +100,8 @@ class WorktreeSandbox {
         cwd: this.repoRoot,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        timeout: 15000,
       });
     } catch (err) {
       throw new Error(`Failed to create git worktree: ${err.stderr || err.message}`);
@@ -133,6 +137,11 @@ class WorktreeSandbox {
    * @returns {Promise<{ exitCode: number, stdout: string, stderr: string, durationMs: number, timedOut: boolean, success: boolean }>}
    */
   async runCommand(command, args = [], options = {}) {
+    if (!this.trustedCode) {
+      throw new Error(
+        'Worktree commands require trustedCode: true; Git worktrees do not isolate untrusted code.',
+      );
+    }
     if (!this.worktreePath || this.destroyed) {
       throw new Error('Cannot execute command: Sandbox is not active.');
     }
@@ -141,7 +150,11 @@ class WorktreeSandbox {
     const start = Date.now();
 
     const env = {
-      ...process.env,
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(([key]) =>
+          /^(PATH|SYSTEMROOT|WINDIR|PATHEXT|TEMP|TMP)$/i.test(key),
+        ),
+      ),
       TRIBUNAL_SANDBOX: '1',
       TRIBUNAL_SANDBOX_ID: this.sandboxId,
       TRIBUNAL_SANDBOX_PATH: this.worktreePath,
@@ -154,6 +167,7 @@ class WorktreeSandbox {
       timeout,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     });
 
     const durationMs = Date.now() - start;
@@ -181,12 +195,28 @@ class WorktreeSandbox {
 
     // Remove node_modules junction/symlink first to prevent git worktree remove issues
     const worktreeNodeModules = path.join(this.worktreePath, 'node_modules');
-    if (fs.existsSync(worktreeNodeModules)) {
-      try {
-        fs.unlinkSync(worktreeNodeModules);
-      } catch (_) {
+    let nmStat = null;
+    try {
+      nmStat = fs.lstatSync(worktreeNodeModules);
+    } catch (_) {
+      nmStat = null;
+    }
+    if (nmStat) {
+      const removers =
+        process.platform === 'win32'
+          ? [
+              () => fs.rmdirSync(worktreeNodeModules),
+              () => fs.unlinkSync(worktreeNodeModules),
+              () => fs.rmSync(worktreeNodeModules, { recursive: true, force: true }),
+            ]
+          : [
+              () => fs.unlinkSync(worktreeNodeModules),
+              () => fs.rmSync(worktreeNodeModules, { recursive: true, force: true }),
+            ];
+      for (const removeFn of removers) {
         try {
-          fs.rmSync(worktreeNodeModules, { recursive: true, force: true });
+          removeFn();
+          break;
         } catch (_) {}
       }
     }
@@ -201,6 +231,8 @@ class WorktreeSandbox {
         cwd: this.repoRoot,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        timeout: 15000,
       });
     } catch (_) {}
 
@@ -211,12 +243,15 @@ class WorktreeSandbox {
         fs.rmSync(this.worktreePath, {
           recursive: true,
           force: true,
-          maxRetries: 10,
-          retryDelay: 100,
+          maxRetries: 5,
+          retryDelay: 50,
         });
       } catch (_) {}
       if (fs.existsSync(this.worktreePath)) {
-        await new Promise(r => setTimeout(r, 100));
+        await new Promise(r => {
+          const timer = setTimeout(r, 50);
+          if (typeof timer.unref === 'function') timer.unref();
+        });
       }
     }
 
@@ -226,6 +261,8 @@ class WorktreeSandbox {
         cwd: this.repoRoot,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        timeout: 15000,
       });
     } catch (_) {}
 
@@ -236,6 +273,8 @@ class WorktreeSandbox {
           cwd: this.repoRoot,
           encoding: 'utf8',
           stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
+          timeout: 15000,
         });
       } catch (_) {}
     }

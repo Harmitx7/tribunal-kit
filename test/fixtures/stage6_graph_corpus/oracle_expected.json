@@ -1,0 +1,502 @@
+{
+  "schema_version": "1.0.0",
+  "oracle_provenance": "Independent human-verified ground truth derived directly from fixture source files",
+  "clean": {
+    "excluded_paths": [
+      ".agent/internal.js",
+      ".gitignore",
+      "apps/web/tsconfig.json",
+      "dist/bundle.js",
+      "go.mod",
+      "ignored_dir/skip.ts",
+      "node_modules/pkg/index.js",
+      "src/skip.gen.ts",
+      "target/out.js",
+      "tsconfig.base.json",
+      "tsconfig.json"
+    ],
+    "cycles": [
+      ["src/cycle_a.js", "src/cycle_b.js", "src/cycle_a.js"],
+      ["src/cycle_a.js", "src/cycle_b.js", "src/cycle_c.js", "src/cycle_a.js"]
+    ],
+    "nodes": [
+      {
+        "file_path": "apps/web/src/web_entry.ts",
+        "language": "typescript",
+        "imports": ["@core/token"],
+        "exports": ["webToken"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": "@core/token", "target": "packages/core/token.ts", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "index.ts",
+        "language": "typescript",
+        "imports": [],
+        "exports": ["rootIndexValue"],
+        "functions": [],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "packages/core/token.ts",
+        "language": "typescript",
+        "imports": [],
+        "exports": ["coreToken"],
+        "functions": [],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "root_caller.js",
+        "language": "javascript",
+        "imports": ["."],
+        "exports": ["viaDot"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": ".", "target": "index.ts", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/barrel.ts",
+        "language": "typescript",
+        "imports": ["./shared/alpha", "./shared/index"],
+        "exports": ["*", "A", "localOnly", "renamedA"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": "./shared/alpha", "target": "src/shared/alpha.ts", "status": "resolved" },
+          { "specifier": "./shared/index", "target": "src/shared/index.ts", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/button.jsx",
+        "language": "javascript",
+        "imports": [],
+        "exports": ["JsxButton"],
+        "functions": ["JsxButton"],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/cjs_all.cjs",
+        "language": "javascript",
+        "imports": ["./helper", "./shared/alpha", "./side-effect", "./sub/card"],
+        "exports": ["a", "alpha", "beta", "gamma", "nested"],
+        "functions": ["betaImpl", "internalFn"],
+        "resolved_imports": [
+          { "specifier": "./helper", "target": "src/helper.js", "status": "resolved" },
+          { "specifier": "./shared/alpha", "target": "src/shared/alpha.ts", "status": "resolved" },
+          { "specifier": "./side-effect", "target": null, "status": "unresolved" },
+          { "specifier": "./sub/card", "target": "src/sub/card.tsx", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/cjs_mod.cjs",
+        "language": "javascript",
+        "imports": ["./helper"],
+        "exports": ["runCjs"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": "./helper", "target": "src/helper.js", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/components.ts",
+        "language": "typescript",
+        "imports": [],
+        "exports": ["MainApp", "Service", "legacyVal", "mutableFlag", "publicArrow"],
+        "functions": ["localArrow", "publicArrow"],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/cts_entry.cts",
+        "language": "typescript",
+        "imports": ["./helper"],
+        "exports": ["ctsValue"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": "./helper", "target": "src/helper.js", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/cycle_a.js",
+        "language": "javascript",
+        "imports": ["./cycle_b.js"],
+        "exports": ["cycleA"],
+        "functions": ["cycleA"],
+        "resolved_imports": [
+          { "specifier": "./cycle_b.js", "target": "src/cycle_b.js", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/cycle_b.js",
+        "language": "javascript",
+        "imports": ["./cycle_a.js", "./cycle_c.js"],
+        "exports": ["b", "cycleB"],
+        "functions": ["cycleB"],
+        "resolved_imports": [
+          { "specifier": "./cycle_a.js", "target": "src/cycle_a.js", "status": "resolved" },
+          { "specifier": "./cycle_c.js", "target": "src/cycle_c.js", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/cycle_c.js",
+        "language": "javascript",
+        "imports": ["./cycle_a.js"],
+        "exports": ["c"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": "./cycle_a.js", "target": "src/cycle_a.js", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/d1_cjs_edge.cjs",
+        "language": "javascript",
+        "imports": ["./helper"],
+        "exports": ["asyncGenExport", "fetchExport", "genExport", "litKey", "prop"],
+        "functions": ["asyncWorker", "namedAsync"],
+        "resolved_imports": [
+          { "specifier": "./helper", "target": "src/helper.js", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/d1_export_assign.cts",
+        "language": "typescript",
+        "imports": ["./helper"],
+        "exports": ["default"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": "./helper", "target": "src/helper.js", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/d1_rust_const.rs",
+        "language": "rust",
+        "imports": [],
+        "exports": ["GLOBAL_MUT", "const_safe_calc", "const_unsafe_calc", "normal_rust_fn"],
+        "functions": ["const_safe_calc", "const_unsafe_calc", "normal_rust_fn"],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/d1_ts_edge.ts",
+        "language": "typescript",
+        "imports": ["./cjs_mod.cjs"],
+        "exports": ["DecoratedExported", "InnerCjs", "nestedGeneric", "overloaded", "ratio", "reservedNameAlias"],
+        "functions": ["nestedGeneric", "overloaded", "sealed"],
+        "resolved_imports": [
+          { "specifier": "./cjs_mod.cjs", "target": "src/cjs_mod.cjs", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/d1_tsx_generic.tsx",
+        "language": "typescript",
+        "imports": ["react"],
+        "exports": ["PanelCard", "genericExtends", "identityBox"],
+        "functions": ["PanelCard", "genericExtends", "identityBox"],
+        "resolved_imports": [
+          { "specifier": "react", "target": null, "status": "external" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/empty.ts",
+        "language": "typescript",
+        "imports": [],
+        "exports": [],
+        "functions": [],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/esm_mod.mjs",
+        "language": "javascript",
+        "imports": ["./helper.js"],
+        "exports": ["runMjs"],
+        "functions": ["runMjs"],
+        "resolved_imports": [
+          { "specifier": "./helper.js", "target": "src/helper.js", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/gopkg/pkg.go",
+        "language": "go",
+        "imports": [],
+        "exports": ["ExportedConst", "PublicValue"],
+        "functions": ["PublicValue"],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/gopkg_d1/grouped.go",
+        "language": "go",
+        "imports": [],
+        "exports": ["ExportedAfterMap", "ExportedFirst", "ExportedMap", "ExportedRune", "ExportedSecond", "ExportedType"],
+        "functions": [],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/helper.js",
+        "language": "javascript",
+        "imports": [],
+        "exports": ["helper"],
+        "functions": ["helper"],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/lib.rs",
+        "language": "rust",
+        "imports": ["crate::rs_sub::RsHelper", "mod::rs_sub", "serde::Serialize"],
+        "exports": ["AppState", "rs_sub", "start_rust_app"],
+        "functions": ["start_rust_app"],
+        "resolved_imports": [
+          { "specifier": "crate::rs_sub::RsHelper", "target": "src/rs_sub.rs", "status": "resolved" },
+          { "specifier": "mod::rs_sub", "target": "src/rs_sub.rs", "status": "resolved" },
+          { "specifier": "serde::Serialize", "target": null, "status": "external" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/loader.ts",
+        "language": "typescript",
+        "imports": ["./shared/alpha", "./sub/card"],
+        "exports": ["loadPlugin"],
+        "functions": ["loadPlugin"],
+        "resolved_imports": [
+          { "specifier": "./shared/alpha", "target": "src/shared/alpha.ts", "status": "resolved" },
+          { "specifier": "./sub/card", "target": "src/sub/card.tsx", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/main.go",
+        "language": "go",
+        "imports": ["example.com/stage6corpus/src/gopkg", "fmt"],
+        "exports": ["RunMain"],
+        "functions": ["RunMain", "helperLocal"],
+        "resolved_imports": [
+          { "specifier": "example.com/stage6corpus/src/gopkg", "target": "src/gopkg/pkg.go", "status": "resolved" },
+          { "specifier": "fmt", "target": null, "status": "external" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/mts_entry.mts",
+        "language": "typescript",
+        "imports": ["./cjs_mod.cjs", "@helper", "@shared/alpha"],
+        "exports": ["AlphaAlias", "EntryConfig", "Mode", "useMts"],
+        "functions": ["useMts"],
+        "resolved_imports": [
+          { "specifier": "./cjs_mod.cjs", "target": "src/cjs_mod.cjs", "status": "resolved" },
+          { "specifier": "@helper", "target": "src/helper.js", "status": "resolved" },
+          { "specifier": "@shared/alpha", "target": "src/shared/alpha.ts", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/py_app.py",
+        "language": "python",
+        "imports": [".py_util", "os"],
+        "exports": ["run_pipeline"],
+        "functions": ["run_pipeline"],
+        "resolved_imports": [
+          { "specifier": ".py_util", "target": "src/py_util.py", "status": "resolved" },
+          { "specifier": "os", "target": null, "status": "external" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/py_pkg/__init__.py",
+        "language": "python",
+        "imports": [],
+        "exports": [],
+        "functions": [],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/py_pkg/app.py",
+        "language": "python",
+        "imports": [".sib", ".sib_multi"],
+        "exports": ["call_sibs"],
+        "functions": ["call_sibs"],
+        "resolved_imports": [
+          { "specifier": ".sib", "target": "src/py_pkg/sib.py", "status": "resolved" },
+          { "specifier": ".sib_multi", "target": "src/py_pkg/sib_multi.py", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/py_pkg/sib.py",
+        "language": "python",
+        "imports": [],
+        "exports": ["sib_fn"],
+        "functions": ["sib_fn"],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/py_pkg/sib_multi.py",
+        "language": "python",
+        "imports": [],
+        "exports": ["multi_fn"],
+        "functions": ["multi_fn"],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/py_util.py",
+        "language": "python",
+        "imports": [],
+        "exports": ["compute_value"],
+        "functions": ["_private_helper", "compute_value"],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/rs_nested.rs",
+        "language": "rust",
+        "imports": ["super::rs_sub::assist_rust"],
+        "exports": ["use_parent_sibling"],
+        "functions": ["use_parent_sibling"],
+        "resolved_imports": [
+          { "specifier": "super::rs_sub::assist_rust", "target": "src/rs_sub.rs", "status": "resolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/rs_sub.rs",
+        "language": "rust",
+        "imports": [],
+        "exports": ["RsHelper", "assist_rust"],
+        "functions": ["assist_rust"],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/shared/alpha.ts",
+        "language": "typescript",
+        "imports": [],
+        "exports": ["A"],
+        "functions": [],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/shared/index.ts",
+        "language": "typescript",
+        "imports": [],
+        "exports": ["B"],
+        "functions": [],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/strings.js",
+        "language": "javascript",
+        "imports": [],
+        "exports": ["doc", "tmpl", "url"],
+        "functions": [],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/sub/card.tsx",
+        "language": "typescript",
+        "imports": [],
+        "exports": ["C"],
+        "functions": [],
+        "resolved_imports": [],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/sub/entry.ts",
+        "language": "typescript",
+        "imports": ["../shared", "../shared/alpha", "./card", "./does_not_exist"],
+        "exports": ["entryTuple"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": "../shared", "target": "src/shared/index.ts", "status": "resolved" },
+          { "specifier": "../shared/alpha", "target": "src/shared/alpha.ts", "status": "resolved" },
+          { "specifier": "./card", "target": "src/sub/card.tsx", "status": "resolved" },
+          { "specifier": "./does_not_exist", "target": null, "status": "unresolved" }
+        ],
+        "parse_errors": []
+      },
+      {
+        "file_path": "src/view.tsx",
+        "language": "typescript",
+        "imports": ["react"],
+        "exports": ["Widget"],
+        "functions": ["Widget"],
+        "resolved_imports": [
+          { "specifier": "react", "target": null, "status": "external" }
+        ],
+        "parse_errors": []
+      }
+    ]
+  },
+  "malformed": {
+    "nodes": [
+      {
+        "file_path": "src/broken.ts",
+        "language": "typescript",
+        "imports": ["./ok"],
+        "exports": ["broken"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": "./ok", "target": "src/ok.ts", "status": "resolved" }
+        ],
+        "min_parse_errors": 1
+      },
+      {
+        "file_path": "src/malformed_recovery.js",
+        "language": "javascript",
+        "imports": ["./ok"],
+        "forbidden_imports": ["./fake-comment", "./fake-tpl"],
+        "exports": ["brokenRecovery", "realExport"],
+        "forbidden_exports": ["fakeTplFn"],
+        "functions": [],
+        "resolved_imports": [
+          { "specifier": "./ok", "target": "src/ok.ts", "status": "resolved" }
+        ],
+        "min_parse_errors": 1
+      },
+      {
+        "file_path": "src/ok.ts",
+        "language": "typescript",
+        "imports": [],
+        "exports": ["ok"],
+        "functions": [],
+        "resolved_imports": [],
+        "min_parse_errors": 0
+      },
+      {
+        "file_path": "src/strings.js",
+        "language": "javascript",
+        "imports": [],
+        "exports": ["doc", "url"],
+        "functions": [],
+        "resolved_imports": [],
+        "min_parse_errors": 0
+      }
+    ]
+  }
+}

@@ -32,10 +32,9 @@ const {
 const {
   createEvolutionProposal,
   saveEvolutionProposal,
-  approveEvolutionProposal,
   FORBIDDEN_TARGETS,
 } = require('./engine');
-const { WalTransactionManager } = require('./wal_transaction_manager');
+const TransactionManager = require('../execution/transaction_manager');
 const { PropertyInvariantEngine } = require('../evaluation/property_invariant_engine');
 
 function isForbiddenTarget(target) {
@@ -110,7 +109,7 @@ class CoEvolutionOrchestrator {
     this.harnessCmd = options.harnessCmd || 'node -e "process.exit(0)"';
     this.mutator = new AdversarialMutator();
     this.verifier = new InvariantVerifier();
-    this.wal = new WalTransactionManager({ agentDir: path.join(this.repoRoot, '.agent') });
+    this.wal = new TransactionManager({ agentDir: path.join(this.repoRoot, '.agent') });
     this.invariantEngine = new PropertyInvariantEngine();
   }
 
@@ -166,19 +165,12 @@ class CoEvolutionOrchestrator {
     let converged = false;
     let roundsExecuted = 0;
 
+    const isDryRun = this.harnessCmd === 'SIMULATED_DRY_RUN';
+
     try {
       for (let round = 1; round <= this.maxRounds; round++) {
         roundsExecuted = round;
         const priorSkillText = currentSkillText;
-
-        // ── WAL Transaction Journaling ────────────────────────────────────
-        const walTx = this.wal.beginTransaction(this.targetSkill, {
-          round,
-          targetSkill: this.targetSkill,
-        });
-        if (fs.existsSync(skillPath)) {
-          this.wal.checkpointFile(walTx.txId, skillPath);
-        }
 
         // ── WAVE A: Adversarial Red-Team Fuzzing (EvalOpt) ──────────────────
         const redTeamResult = await this._executeRedTeamWave(round, runDir);
@@ -187,26 +179,50 @@ class CoEvolutionOrchestrator {
         }
         currentResilience = redTeamResult.resilienceRate;
 
+        if (isDryRun) {
+          // Dry-run: compute simulated candidate strictly in memory (zero WAL / negative memory / disk writes)
+          const hardeningResult = await this._executeHardeningWave(round, runDir, this.harnessCmd, {
+            dryRun: true,
+            currentSkillText,
+          });
+          currentSkillText = hardeningResult.currentSkillText;
+          roundTelemetry.push({
+            round,
+            baselinePassed: null,
+            action: 'SIMULATED_DRY_RUN',
+            simulated: true,
+            dryRun: true,
+            simulatedSkillText: currentSkillText,
+          });
+          continue;
+        }
+
+        // ── WAL Transaction Journaling (non-dry-run only) ──────────────────
+        const walTx = this.wal.beginTransaction(this.targetSkill, {
+          round,
+          targetSkill: this.targetSkill,
+        });
+        const activeSkillTarget = this.sandbox ? runSkillPath : skillPath;
+        if (fs.existsSync(activeSkillTarget)) {
+          this.wal.checkpointFile(walTx.txId, activeSkillTarget);
+        }
+
         // Ingest newly discovered vulnerabilities into Negative CBR Memory
         for (const v of redTeamResult.vulnerabilities) {
           recordAdversarialFinding(agentDest, this.targetSkill, v);
         }
 
         // ── WAVE B: Procedural Hardening (SkillOpt v2) ──────────────────────
-        const hardeningResult = await this._executeHardeningWave(round, runDir, this.harnessCmd);
+        const hardeningResult = await this._executeHardeningWave(round, runDir, this.harnessCmd, {
+          dryRun: false,
+          currentSkillText,
+        });
         currentSkillText = hardeningResult.currentSkillText;
+        if (fs.existsSync(activeSkillTarget)) {
+          this.wal.recordPostState(walTx.txId, activeSkillTarget);
+        }
 
         // ── WAVE C: Cross-Evaluation & Baseline Regression Check ────────────
-        if (this.harnessCmd === 'SIMULATED_DRY_RUN') {
-          roundTelemetry.push({
-            round,
-            baselinePassed: null,
-            action: 'SIMULATED_DRY_RUN',
-            simulated: true,
-            simulatedSkillText: currentSkillText,
-          });
-          continue;
-        }
 
         let baselinePassed = true;
         try {
@@ -277,10 +293,8 @@ class CoEvolutionOrchestrator {
         saveEvolutionProposal(proposal, agentDest, { throwOnDuplicate: false });
         stagedProposals.push(proposal.proposal_id);
 
-        if (this.autoPromote) {
-          approveEvolutionProposal(proposal.proposal_id, 'AutoPromote CoEvolution Gate', agentDest);
-          fs.writeFileSync(skillPath, currentSkillText, 'utf8');
-        }
+        // Human Gate invariant: never bypass with unattended AutoPromote or direct live skill overwrite
+        const stagedAction = this.autoPromote ? 'EVAL_PASSED_AWAITING_HUMAN' : 'STAGED';
 
         this.wal.prepareTransaction(walTx.txId, {
           round,
@@ -296,7 +310,7 @@ class CoEvolutionOrchestrator {
           finalResilience: currentResilience,
           resilienceGain,
           proposalId: proposal.proposal_id,
-          action: this.autoPromote ? 'PROMOTED' : 'STAGED',
+          action: stagedAction,
           walTxId: walTx.txId,
         });
 
@@ -308,10 +322,14 @@ class CoEvolutionOrchestrator {
     } finally {
       if (sandbox) {
         await sandbox.destroy();
+      } else if (!isDryRun && initialSkillText !== undefined && fs.existsSync(skillPath)) {
+        // Restore host SKILL.md so direct evaluation trials never bypass Human Gate pre-approval
+        fs.writeFileSync(skillPath, initialSkillText, 'utf8');
       }
     }
 
     return {
+      dryRun: isDryRun,
       targetSkill: this.targetSkill,
       roundsExecuted,
       initialResilience: initialResilience !== null ? initialResilience : 100.0,
@@ -439,10 +457,15 @@ class CoEvolutionOrchestrator {
    * @param {string} _harnessCmd
    * @returns {Promise<object>}
    */
-  async _executeHardeningWave(round, runDir, _harnessCmd) {
+  async _executeHardeningWave(round, runDir, _harnessCmd, options = {}) {
     const agentDest = path.join(runDir, '.agent');
     const runSkillPath = path.join(agentDest, 'skills', this.targetSkill, 'SKILL.md');
-    let currentContent = fs.existsSync(runSkillPath) ? fs.readFileSync(runSkillPath, 'utf8') : '';
+    let currentContent =
+      typeof options.currentSkillText === 'string'
+        ? options.currentSkillText
+        : fs.existsSync(runSkillPath)
+          ? fs.readFileSync(runSkillPath, 'utf8')
+          : '';
 
     const rejections = loadRejections(agentDest, this.targetSkill);
     const _negativeConstraints = formatNegativeConstraints(rejections, 3);
@@ -464,7 +487,9 @@ class CoEvolutionOrchestrator {
 
     if (!currentContent.includes(ruleToAdd.trim())) {
       currentContent += ruleToAdd;
-      fs.writeFileSync(runSkillPath, currentContent, 'utf8');
+      if (!options.dryRun) {
+        fs.writeFileSync(runSkillPath, currentContent, 'utf8');
+      }
     }
 
     return {

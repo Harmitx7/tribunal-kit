@@ -137,6 +137,8 @@ export const ROUTING_NAMES: Record<number, string>;
 
 // Capability 2.1: Decision Plan
 export function buildDecisionPlan(options?: any): any;
+export function buildDecisionPlanAsync(options?: any): Promise<any>;
+export function classifyLayaTierAsync(options?: any): Promise<{ layaTier: number | null; fallbackReason: string | null }>;
 export function validateDecisionPlan(plan: any): any;
 
 // Capability 2.2: Dynamic Reviewer Selection

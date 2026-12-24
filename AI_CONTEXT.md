@@ -27,17 +27,17 @@ When verifying any claim or inspecting repository state, always inspect these ca
 
 | Area of Concern                     | Canonical File Path                                                                                                                                   | Why It Is Authoritative                                                  |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
-| **Package Identity & Dependencies** | [package.json](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/package.json)                                                     | Declares version 9.5.0, single runtime dep `zod`, scripts, and binaries. |
-| **Rust Native Workspace**           | [crates/core/Cargo.toml](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/crates/core/Cargo.toml)                                 | Declares native core dependencies (`oxc_parser`, `tokio`, `clap`).       |
-| **CLI Dispatch Entry Point**        | [bin/wrapper.js](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/bin/wrapper.js)                                                 | Decides whether to route to native Rust core or Node.js runtime.         |
-| **JavaScript Command Router**       | [src/cli.js](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/cli.js)                                                         | Defines all 37 lazy-loaded subcommands and programmatic APIs.            |
-| **TypeScript Public Contract**      | [src/index.d.ts](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/index.d.ts)                                                 | Definitive interface types and exported function signatures.             |
-| **MCP Server Registration**         | [bin/mcp-server.js](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/bin/mcp-server.js)                                           | Exact definitions of all 34 tools exposed via Model Context Protocol.    |
-| **Master Behavioral Rules**         | [.agent/rules/GEMINI.md](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.agent/rules/GEMINI.md)                                 | Universal P0 rules, Fabel protocol, and activity format standards.       |
-| **Specialist Registry**             | [.agent/config/specialist-registry.json](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.agent/config/specialist-registry.json) | Canonical inventory of 64 specialist agents and 28 reviewers.            |
-| **Skill Topic Routing Map**         | [.agent/skill_topic_map.json](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.agent/skill_topic_map.json)                       | 2-tier lazy resolution mapping 398 skills to keywords.                   |
-| **28-Reviewer Audit Procedure**     | [.agent/workflows/tribunal-full.md](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.agent/workflows/tribunal-full.md)           | Partitioned 3-wave reviewer execution protocol.                          |
-| **Security Containment**            | [src/security/boundary.js](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/security/boundary.js)                             | Filesystem containment, SSRF prevention, and secret scrubbers.           |
+| **Package Identity & Dependencies** | [package.json](package.json)                                                     | Declares version 9.5.0, single runtime dep `zod`, scripts, and binaries. |
+| **Rust Native Workspace**           | [crates/core/Cargo.toml](crates/core/Cargo.toml)                                 | Declares native core dependencies (`oxc_parser`, `tokio`, `clap`).       |
+| **CLI Dispatch Entry Point**        | [bin/wrapper.js](bin/wrapper.js)                                                 | Decides whether to route to native Rust core or Node.js runtime.         |
+| **JavaScript Command Router**       | [src/cli.js](src/cli.js)                                                         | Defines all 37 lazy-loaded subcommands and programmatic APIs.            |
+| **TypeScript Public Contract**      | [src/index.d.ts](src/index.d.ts)                                                 | Definitive interface types and exported function signatures.             |
+| **MCP Server Registration**         | [bin/mcp-server.js](bin/mcp-server.js)                                           | Exact definitions of all 34 tools exposed via Model Context Protocol.    |
+| **Master Behavioral Rules**         | [.agent/rules/GEMINI.md](.agent/rules/GEMINI.md)                                 | Universal P0 rules, Fabel protocol, and activity format standards.       |
+| **Specialist Registry**             | [.agent/config/specialist-registry.json](.agent/config/specialist-registry.json) | Canonical inventory of 64 specialist agents and 28 reviewers.            |
+| **Skill Topic Routing Map**         | [.agent/skill_topic_map.json](.agent/skill_topic_map.json)                       | 2-tier lazy resolution mapping 403 skills to keywords.                   |
+| **28-Reviewer Audit Procedure**     | [.agent/workflows/tribunal-full.md](.agent/workflows/tribunal-full.md)           | Partitioned 3-wave reviewer execution protocol.                          |
+| **Security Containment**            | [src/security/boundary.js](src/security/boundary.js)                             | Filesystem containment, SSRF prevention, and secret scrubbers.           |
 
 ---
 

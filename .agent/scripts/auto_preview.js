@@ -13,14 +13,20 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const crypto = require('crypto');
+const { spawn, execFileSync } = require('child_process');
 const net = require('net');
 
 const PID_FILE = '.preview.pid';
 const DEFAULT_PORT = 3000;
 const TIMEOUT_SECONDS = 30;
 
-const { GREEN, RED, YELLOW, BOLD, RESET } = require('./colors.js');
+let GREEN = '', RED = '', YELLOW = '', BOLD = '', RESET = '';
+try {
+  ({ GREEN, RED, YELLOW, BOLD, RESET } = require('./_colors.js'));
+} catch {
+  // Fallback when running standalone without colors helper
+}
 
 function findStartCommand() {
   const pkgPath = path.resolve('package.json');
@@ -72,23 +78,114 @@ function isPortOpen(port) {
   });
 }
 
+function resolvePidPath() {
+  return path.resolve(process.cwd(), PID_FILE);
+}
+
 function readPid() {
-  if (fs.existsSync(PID_FILE)) {
+  const pidPath = resolvePidPath();
+  if (fs.existsSync(pidPath)) {
     try {
-      return parseInt(fs.readFileSync(PID_FILE, 'utf8').trim(), 10);
+      const parsed = parseInt(fs.readFileSync(pidPath, 'utf8').trim(), 10);
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
     } catch {}
   }
   return null;
 }
 
 function writePid(pid) {
-  fs.writeFileSync(PID_FILE, String(pid), 'utf8');
+  const num = Number(pid);
+  if (!Number.isSafeInteger(num) || num <= 0) {
+    throw new Error(`Invalid preview server PID: ${pid}`);
+  }
+  const pidPath = resolvePidPath();
+  const dir = path.dirname(pidPath);
+  const tmpPath = path.join(dir, `${path.basename(pidPath)}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`);
+  fs.mkdirSync(dir, { recursive: true });
+  try {
+    fs.writeFileSync(tmpPath, String(num), { encoding: 'utf8', flag: 'wx' });
+    fs.renameSync(tmpPath, pidPath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+    throw err;
+  }
 }
 
 function clearPid() {
-  if (fs.existsSync(PID_FILE)) {
-    fs.unlinkSync(PID_FILE);
+  const pidPath = resolvePidPath();
+  if (fs.existsSync(pidPath)) {
+    fs.unlinkSync(pidPath);
   }
+}
+
+function terminatePidTree(pid, platform = process.platform, deps = {}) {
+  const num = Number(pid);
+  if (!Number.isSafeInteger(num) || num <= 0) {
+    throw new Error(`Invalid PID for termination: ${pid}`);
+  }
+  const execFileSyncFn = deps.execFileSync || execFileSync;
+  const killFn = deps.kill || process.kill.bind(process);
+
+  if (platform === 'win32') {
+    try {
+      execFileSyncFn('taskkill', ['/F', '/T', '/PID', String(num)], {
+        shell: false,
+        stdio: 'pipe',
+      });
+      return { terminated: true, treeKilled: true, notFound: false, error: null };
+    } catch (err) {
+      const stderr = String(err && err.stderr ? err.stderr : '').toLowerCase();
+      const stdout = String(err && err.stdout ? err.stdout : '').toLowerCase();
+      const combined = `${stderr} ${stdout} ${err && err.message ? err.message : ''}`.toLowerCase();
+      if (err && err.status === 128 || combined.includes('not found') || combined.includes('no running instance')) {
+        return { terminated: false, treeKilled: false, notFound: true, error: null };
+      }
+      // Restricted sandbox tokens may block taskkill tree walk; fall back to direct process termination
+      try {
+        killFn(num, 'SIGKILL');
+        return {
+          terminated: true,
+          treeKilled: false,
+          degradedTreeKill: true,
+          notFound: false,
+          error: null,
+        };
+      } catch (killErr) {
+        if (killErr && killErr.code === 'ESRCH') {
+          return { terminated: false, treeKilled: false, notFound: true, error: null };
+        }
+        return {
+          terminated: false,
+          treeKilled: false,
+          notFound: false,
+          error: killErr && killErr.message ? killErr.message : combined.trim(),
+        };
+      }
+    }
+  }
+
+  try {
+    killFn(num, 'SIGTERM');
+    return { terminated: true, notFound: false, error: null };
+  } catch (err) {
+    if (err && err.code === 'ESRCH') {
+      return { terminated: false, notFound: true, error: null };
+    }
+    return { terminated: false, notFound: false, error: err && err.message ? err.message : String(err) };
+  }
+}
+
+async function waitForPortClosed(port, timeoutMs = 10000, pollIntervalMs = 50, checkFn = isPortOpen) {
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  while (Date.now() <= deadline) {
+    if (!(await checkFn(port))) {
+      return true;
+    }
+    await new Promise(r => setTimeout(r, pollIntervalMs));
+  }
+  return !(await checkFn(port));
 }
 
 async function startServer() {
@@ -143,7 +240,7 @@ async function startServer() {
 
   console.log(`\n${RED}❌ Server did not start within ${TIMEOUT_SECONDS}s${RESET}`);
   try {
-    process.kill(proc.pid, 'SIGTERM');
+    if (proc.pid) terminatePidTree(proc.pid);
   } catch {}
   clearPid();
 }
@@ -152,16 +249,21 @@ function stopServer() {
   const pid = readPid();
   if (!pid) {
     console.log(`${YELLOW}⚠️  No stored server PID found${RESET}`);
-    return;
+    return { stopped: false, reason: 'NO_PID' };
   }
-  try {
-    process.kill(pid, 'SIGTERM');
+  const res = terminatePidTree(pid);
+  if (res.terminated) {
     console.log(`${GREEN}✅ Server stopped (PID ${pid})${RESET}`);
-  } catch {
-    console.log(`${YELLOW}Process ${pid} was not running${RESET}`);
-  } finally {
     clearPid();
+    return { stopped: true, pid };
   }
+  if (res.notFound) {
+    console.log(`${YELLOW}Process ${pid} was not running${RESET}`);
+    clearPid();
+    return { stopped: false, pid, reason: 'NOT_RUNNING' };
+  }
+  console.error(`${RED}❌ Failed to terminate preview server PID ${pid}: ${res.error}${RESET}`);
+  return { stopped: false, pid, error: res.error };
 }
 
 async function showStatus() {
@@ -192,11 +294,27 @@ async function main() {
   } else if (action === 'status') {
     await showStatus();
   } else if (action === 'restart') {
+    const port = getPortFromEnv();
     stopServer();
-    await new Promise(r => setTimeout(r, 1000));
+    const closed = await waitForPortClosed(port);
+    if (!closed) {
+      console.error(`${RED}❌ Port ${port} remained in use after stop; aborting restart.${RESET}`);
+      process.exit(1);
+    }
     await startServer();
   }
 }
+
+module.exports = {
+  readPid,
+  writePid,
+  clearPid,
+  terminatePidTree,
+  waitForPortClosed,
+  stopServer,
+  startServer,
+  isPortOpen,
+};
 
 if (require.main === module) {
   main();

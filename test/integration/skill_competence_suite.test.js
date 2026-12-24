@@ -1,8 +1,8 @@
 /**
- * skill_competence_suite.test.js — Exhaustive Competence & Structure Audit across all 398 Skills
+ * skill_competence_suite.test.js — Exhaustive Competence & Structure Audit across all 403 Skills
  *
  * Verifies:
- * 1. 398 distinct skills are present in .agent/skills/.
+ * 1. 403 distinct skills are present in .agent/skills/.
  * 2. Every skill contains a SKILL.md file with valid YAML frontmatter.
  * 3. Frontmatter name strictly matches directory name.
  * 4. Description is actionable and non-trivial (>= 20 characters).
@@ -22,7 +22,7 @@ const MIRROR_SKILLS = path.join(ROOT, 'skills');
 const AGENTS_SKILLS = path.join(ROOT, '.agents', 'skills');
 const TOPIC_MAP_PATH = path.join(ROOT, '.agent', 'skill_topic_map.json');
 
-describe('Universal Skill Competence & Structure Suite (All 398 Skills)', () => {
+describe('Universal Skill Competence & Structure Suite (All 403 Skills)', () => {
   const skillDirs = fs
     .readdirSync(CANONICAL_SKILLS)
     .filter(d => fs.statSync(path.join(CANONICAL_SKILLS, d)).isDirectory());
@@ -33,8 +33,8 @@ describe('Universal Skill Competence & Structure Suite (All 398 Skills)', () => 
     if (Array.isArray(list)) list.forEach(s => mappedSkills.add(s));
   }
 
-  it('verifies that exactly 398 skills exist in canonical repository', () => {
-    expect(skillDirs.length).toBe(398);
+  it('verifies that exactly 403 skills exist in canonical repository', () => {
+    expect(skillDirs.length).toBe(403);
   });
 
   describe.each(skillDirs)('Skill: %s', skill => {

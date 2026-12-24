@@ -13,6 +13,7 @@
  */
 
 const crypto = require('crypto');
+const { TribunalLedger } = require('../evidence/ledger');
 
 const VALID_EVIDENCE_TYPES = Object.freeze(
   new Set(['FINDING', 'ARTIFACT', 'METRIC', 'OBSERVATION']),
@@ -121,20 +122,56 @@ class EvidenceSession {
     return this.bus.recordObservation(this.sessionId, task, observation);
   }
 
+  subscribe(listener) {
+    return this.bus.subscribe(this.sessionId, listener);
+  }
+
+  admitToLedger(eventIdOrItem, admissionOptions = {}) {
+    return this.bus.admitGovernedEvidence(this.sessionId, eventIdOrItem, admissionOptions);
+  }
+
+  markTaskFailure(taskId, reason = 'Task execution failed') {
+    return this.bus.markTaskFailure(this.sessionId, taskId, reason);
+  }
+
+  invalidateStaleCandidates(activeCandidateDigest) {
+    return this.bus.invalidateStaleCandidates(this.sessionId, activeCandidateDigest);
+  }
+
+  cancel(reason = 'Session cancelled') {
+    return this.bus.cancelSession(this.sessionId, reason);
+  }
+
+  dispose() {
+    return this.bus.disposeSession(this.sessionId);
+  }
+
+  getState() {
+    return this.bus.getSessionState(this.sessionId);
+  }
+
   query(filters = {}) {
     return this.bus.query({ ...filters, sessionId: this.sessionId });
   }
 
-  getFindings() {
-    return this.bus.getFindings(this.sessionId);
+  getFindings(options = {}) {
+    return this.bus.getFindings(this.sessionId, options);
   }
 
-  getArtifacts() {
-    return this.bus.getArtifacts(this.sessionId);
+  getArtifacts(options = {}) {
+    return this.bus.getArtifacts(this.sessionId, options);
   }
 
-  getMetrics() {
-    return this.bus.getMetrics(this.sessionId);
+  getMetrics(options = {}) {
+    return this.bus.getMetrics(this.sessionId, options);
+  }
+
+  getEphemeralObservations(options = {}) {
+    return this.bus.getEphemeralObservations(this.sessionId, options);
+  }
+
+  getAdmittedEvidence() {
+    return this.bus.getAdmittedEvidence(this.sessionId);
   }
 
   clear() {
@@ -143,9 +180,99 @@ class EvidenceSession {
 }
 
 class EvidenceBus {
-  constructor() {
+  constructor(options = {}) {
     /** @type {Map<string, Array<Object>>} sessionId -> event list */
     this._sessions = new Map();
+    /** @type {Map<string, { byType: Map<string, Array<Object>>, byTaskId: Map<string, Array<Object>> }>} */
+    this._indexes = new Map();
+    /** @type {Map<string, { state: string, reason: string|null, updatedAt: number }>} */
+    this._sessionStates = new Map();
+    /** @type {Map<string, Set<Function>>} */
+    this._subscribers = new Map();
+    /** @type {Set<Function>} */
+    this._globalSubscribers = new Set();
+    /** @type {Map<string, Set<string>>} sessionId -> Set<taskId> */
+    this._failedTasks = new Map();
+    /** @type {Set<string>} */
+    this._staleCandidateDigests = new Set();
+    /** @type {Map<string, Map<string, Object>>} sessionId -> (eventId -> admitted record) */
+    this._admittedEvidence = new Map();
+
+    this.workspaceRoot = options.workspaceRoot || null;
+    this.ledger =
+      options.ledger ||
+      (!options.disableLedger && options.workspaceRoot
+        ? new TribunalLedger({ workspaceRoot: options.workspaceRoot, ledgerDir: options.ledgerDir })
+        : null);
+    this.strictLedger = options.strictLedger === true;
+    this.lastLedgerError = null;
+  }
+
+  attachLedger(ledger) {
+    this.ledger = ledger;
+    return this;
+  }
+
+  _ensureSessionState(sessionId, { allowCancelled = false } = {}) {
+    const existing = this._sessionStates.get(sessionId);
+    if (existing) {
+      if (existing.state === 'DISPOSED') {
+        throw new Error(`EVIDENCE_BUS_ERROR: Session "${sessionId}" has already been disposed.`);
+      }
+      if (!allowCancelled && existing.state === 'CANCELLED') {
+        throw new Error(
+          `EVIDENCE_BUS_ERROR: Session "${sessionId}" was cancelled (${existing.reason || 'aborted'}); refusing new evidence.`,
+        );
+      }
+      return existing;
+    }
+    const created = { state: 'ACTIVE', reason: null, updatedAt: Date.now() };
+    this._sessionStates.set(sessionId, created);
+    return created;
+  }
+
+  _ensureSessionBuckets(sessionId) {
+    if (!this._sessions.has(sessionId)) {
+      this._sessions.set(sessionId, []);
+    }
+    if (!this._indexes.has(sessionId)) {
+      this._indexes.set(sessionId, { byType: new Map(), byTaskId: new Map() });
+    }
+    return {
+      list: this._sessions.get(sessionId),
+      idx: this._indexes.get(sessionId),
+    };
+  }
+
+  /**
+   * Subscribes to newly emitted events (optionally scoped to a specific sessionId).
+   * Returns an unsubscribe callback.
+   */
+  subscribe(sessionIdOrListener, maybeListener) {
+    const isGlobal = typeof sessionIdOrListener === 'function';
+    const listener = isGlobal ? sessionIdOrListener : maybeListener;
+    if (typeof listener !== 'function') {
+      throw new Error('EVIDENCE_BUS_ERROR: Subscriber listener must be a function.');
+    }
+    if (isGlobal) {
+      this._globalSubscribers.add(listener);
+      return () => this._globalSubscribers.delete(listener);
+    }
+    const sessionId = String(sessionIdOrListener || '');
+    if (!sessionId) {
+      throw new Error('EVIDENCE_BUS_ERROR: sessionId must be non-empty when subscribing.');
+    }
+    if (this._sessionStates.get(sessionId)?.state === 'DISPOSED') {
+      throw new Error(`EVIDENCE_BUS_ERROR: Cannot subscribe to disposed session "${sessionId}".`);
+    }
+    if (!this._subscribers.has(sessionId)) {
+      this._subscribers.set(sessionId, new Set());
+    }
+    this._subscribers.get(sessionId).add(listener);
+    return () => {
+      const set = this._subscribers.get(sessionId);
+      if (set) set.delete(listener);
+    };
   }
 
   /**
@@ -155,14 +282,82 @@ class EvidenceBus {
    */
   createSession(sessionId) {
     const id = sessionId || `sess_${crypto.randomBytes(8).toString('hex')}`;
-    if (!this._sessions.has(id)) {
-      this._sessions.set(id, []);
-    }
+    this._ensureSessionState(id, { allowCancelled: true });
+    this._ensureSessionBuckets(id);
     return new EvidenceSession(id, this);
   }
 
+  getSessionState(sessionId) {
+    return this._sessionStates.get(sessionId)?.state || (this._sessions.has(sessionId) ? 'ACTIVE' : 'UNKNOWN');
+  }
+
+  markTaskFailure(sessionId, taskId, reason = 'Task execution failed') {
+    if (!sessionId || !taskId) return false;
+    if (!this._failedTasks.has(sessionId)) {
+      this._failedTasks.set(sessionId, new Map());
+    }
+    this._failedTasks.get(sessionId).set(taskId, reason);
+    return true;
+  }
+
+  invalidateCandidate(candidateDigest) {
+    if (typeof candidateDigest === 'string' && candidateDigest.trim()) {
+      this._staleCandidateDigests.add(candidateDigest.trim());
+    }
+  }
+
+  invalidateStaleCandidates(sessionId, activeCandidateDigest) {
+    const events = this._sessions.get(sessionId) || [];
+    let staleCount = 0;
+    for (const ev of events) {
+      if (
+        ev.candidateDigest &&
+        activeCandidateDigest &&
+        ev.candidateDigest !== activeCandidateDigest
+      ) {
+        this._staleCandidateDigests.add(ev.candidateDigest);
+        staleCount++;
+      }
+    }
+    return staleCount;
+  }
+
+  cancelSession(sessionId, reason = 'Session cancelled') {
+    if (!sessionId || typeof sessionId !== 'string') {
+      throw new Error('EVIDENCE_BUS_ERROR: sessionId must be a non-empty string.');
+    }
+    const cur = this._sessionStates.get(sessionId);
+    if (cur && cur.state === 'DISPOSED') {
+      throw new Error(`EVIDENCE_BUS_ERROR: Cannot cancel disposed session "${sessionId}".`);
+    }
+    this._sessionStates.set(sessionId, {
+      state: 'CANCELLED',
+      reason: String(reason || 'Session cancelled'),
+      updatedAt: Date.now(),
+    });
+    return true;
+  }
+
+  disposeSession(sessionId) {
+    if (!sessionId || typeof sessionId !== 'string') return false;
+    this._sessions.delete(sessionId);
+    this._indexes.delete(sessionId);
+    this._subscribers.delete(sessionId);
+    this._failedTasks.delete(sessionId);
+    this._admittedEvidence.delete(sessionId);
+    this._sessionStates.set(sessionId, {
+      state: 'DISPOSED',
+      reason: 'Session disposed',
+      updatedAt: Date.now(),
+    });
+    return true;
+  }
+
   /**
-   * Appends an immutable evidence item to a session.
+   * Appends an immutable observation item to a session.
+   * Ephemeral observations/metrics never block on disk ledger I/O and direct emit()
+   * NEVER produces `authoritative: true`; durable ledger admission via
+   * `admitGovernedEvidence()` is mandatory before any observation becomes authoritative.
    *
    * @param {string} sessionId
    * @param {Object} rawItem
@@ -175,11 +370,23 @@ class EvidenceBus {
     if (!rawItem || typeof rawItem !== 'object') {
       throw new Error('EVIDENCE_BUS_ERROR: Evidence item must be an object.');
     }
+    this._ensureSessionState(sessionId);
 
     const type =
       rawItem.type && VALID_EVIDENCE_TYPES.has(rawItem.type.toUpperCase())
         ? rawItem.type.toUpperCase()
         : 'OBSERVATION';
+    const isEphemeral =
+      type === 'METRIC' || type === 'OBSERVATION' || rawItem.ephemeral === true;
+    const candidateDigest =
+      typeof rawItem.candidateDigest === 'string' && rawItem.candidateDigest.trim()
+        ? rawItem.candidateDigest.trim()
+        : null;
+    if (candidateDigest && this._staleCandidateDigests.has(candidateDigest)) {
+      throw new Error(
+        `EVIDENCE_BUS_ERROR: Candidate "${candidateDigest}" has already been invalidated as stale.`,
+      );
+    }
 
     const timestamp = rawItem.timestamp || Date.now();
     const id = rawItem.id || `ev_${crypto.randomBytes(8).toString('hex')}`;
@@ -213,6 +420,14 @@ class EvidenceBus {
       clonedMetadata = {};
     }
 
+    // Do NOT fabricate confidence=1.0 or authoritative=true on in-memory emissions
+    const reportedConfidence =
+      typeof rawItem.confidence === 'number' && Number.isFinite(rawItem.confidence)
+        ? Math.max(0, Math.min(1, rawItem.confidence))
+        : null;
+    const verificationStatus = 'UNVERIFIED_ADVISORY';
+    const authoritative = false;
+
     const canonicalPayload = canonicalizeJson({
       sessionId,
       taskId,
@@ -220,8 +435,10 @@ class EvidenceBus {
       type,
       category: rawItem.category || 'OTHER',
       severity: rawItem.severity || 'INFO',
-      confidence:
-        typeof rawItem.confidence === 'number' ? Math.max(0, Math.min(1, rawItem.confidence)) : 1.0,
+      confidence: reportedConfidence !== null ? reportedConfidence : 0.0,
+      reportedConfidence,
+      verificationStatus,
+      authoritative,
       filePath,
       lineRange,
       content: clonedContent,
@@ -237,23 +454,232 @@ class EvidenceBus {
       taskId,
       agentId,
       type,
+      evidenceTier: isEphemeral ? 'EPHEMERAL' : 'CANDIDATE_OBSERVATION',
+      ephemeral: isEphemeral,
       category: rawItem.category || 'OTHER',
       severity: rawItem.severity || 'INFO',
       ...(filePath ? { filePath } : {}),
       ...(lineRange !== null ? { lineRange } : {}),
-      confidence:
-        typeof rawItem.confidence === 'number' ? Math.max(0, Math.min(1, rawItem.confidence)) : 1.0,
+      ...(candidateDigest ? { candidateDigest } : {}),
+      confidence: reportedConfidence !== null ? reportedConfidence : 0.0,
+      reportedConfidence,
+      verificationStatus,
+      authoritative,
+      admittedToLedger: false,
+      ledgerEventId: null,
       content: clonedContent,
       metadata: clonedMetadata,
       provenanceHash,
       timestamp,
     });
 
-    if (!this._sessions.has(sessionId)) {
-      this._sessions.set(sessionId, []);
+    const { list, idx } = this._ensureSessionBuckets(sessionId);
+    list.push(sealed);
+    if (!idx.byType.has(type)) idx.byType.set(type, []);
+    idx.byType.get(type).push(sealed);
+    if (!idx.byTaskId.has(taskId)) idx.byTaskId.set(taskId, []);
+    idx.byTaskId.get(taskId).push(sealed);
+
+    // Bridge non-ephemeral candidate findings/artifacts asynchronously/advisory to configured ledger
+    // while keeping ephemeral telemetry/metrics purely low-latency in-memory unless opted in.
+    const shouldMirrorToLedger =
+      this.ledger && (!isEphemeral || rawItem.persistEphemeralToLedger === true);
+    if (shouldMirrorToLedger) {
+      try {
+        const isTelemetry = isEphemeral;
+        this.ledger.appendEvent(
+          {
+            evidenceClass: isTelemetry ? 'TELEMETRY' : 'GOVERNED',
+            domain: isTelemetry ? 'TELEMETRY' : 'EXECUTION',
+            evidenceType: `BUS_${type}`,
+            idempotencyKey: `bus:${sessionId}:${id}`,
+            workspace: { workspaceId: this.ledger.workspaceId },
+            context: { sessionId, taskId },
+            execution: {
+              executionMode: rawItem.executionMode || 'UNCONFIGURED',
+              executionEnvironment: 'LOCAL_DEV',
+              executionMethod: 'HEURISTIC',
+              authoritative: false,
+            },
+            producer: {
+              producerId: String(agentId || 'evidence-bus'),
+              producerKind: isTelemetry ? 'TELEMETRY' : 'RUNTIME',
+            },
+            verification: {
+              verificationStatus: 'UNVERIFIED_ADVISORY',
+              verificationMethod: 'NONE',
+              checkOutcome: 'NOT_APPLICABLE',
+              reportedConfidence,
+            },
+            payload: {
+              id,
+              type,
+              category: sealed.category,
+              severity: sealed.severity,
+              filePath: filePath || null,
+              lineRange,
+              content: clonedContent,
+              metadata: clonedMetadata,
+              provenanceHash,
+            },
+          },
+          { allowDowngradeAdvisory: true },
+        );
+      } catch (ledgerErr) {
+        this.lastLedgerError = ledgerErr ? ledgerErr.message : String(ledgerErr);
+        const code = ledgerErr && ledgerErr.code;
+        const fatal =
+          this.strictLedger ||
+          code === 'ERR_MANIFEST_CORRUPT' ||
+          code === 'ERR_CORRUPT_LEDGER' ||
+          code === 'ERR_SEGMENT_CORRUPT' ||
+          code === 'ERR_EQUIVOCATION' ||
+          code === 'ERR_CROSS_WORKSPACE_POLLUTION' ||
+          code === 'ERR_LEDGER_QUOTA_EXCEEDED';
+        if (fatal) {
+          throw ledgerErr;
+        }
+        console.warn(`[evidence_bus] Advisory ledger mirror failed: ${this.lastLedgerError}`);
+      }
     }
-    this._sessions.get(sessionId).push(sealed);
+
+    const sessionSubs = this._subscribers.get(sessionId);
+    if (sessionSubs && sessionSubs.size > 0) {
+      for (const listener of sessionSubs) {
+        try {
+          listener(sealed);
+        } catch (_) {}
+      }
+    }
+    if (this._globalSubscribers.size > 0) {
+      for (const listener of this._globalSubscribers) {
+        try {
+          listener(sealed);
+        } catch (_) {}
+      }
+    }
+
     return sealed;
+  }
+
+  /**
+   * Explicitly admits a non-stale, non-cancelled candidate observation into the durable
+   * TribunalLedger as governed authoritative evidence. Throws fail-closed if no ledger is
+   * attached, the session is cancelled/disposed, the task failed, candidate is stale, or
+   * TribunalLedger rejects the authoritative proof.
+   */
+  admitGovernedEvidence(sessionId, eventIdOrItem, admissionOptions = {}) {
+    if (!this.ledger) {
+      throw new Error(
+        'EVIDENCE_BUS_ERROR: Authoritative evidence promotion requires an attached durable TribunalLedger.',
+      );
+    }
+    const sessState = this._sessionStates.get(sessionId);
+    if (sessState && (sessState.state === 'DISPOSED' || sessState.state === 'CANCELLED')) {
+      throw new Error(
+        `EVIDENCE_BUS_ERROR: Cannot admit evidence from ${sessState.state.toLowerCase()} session "${sessionId}".`,
+      );
+    }
+    const events = this._sessions.get(sessionId) || [];
+    const item =
+      typeof eventIdOrItem === 'string'
+        ? events.find(e => e.id === eventIdOrItem)
+        : eventIdOrItem;
+    if (!item || typeof item !== 'object') {
+      throw new Error('EVIDENCE_BUS_ERROR: Candidate evidence item not found in session.');
+    }
+    if (item.ephemeral) {
+      throw new Error(
+        'EVIDENCE_BUS_ERROR: Ephemeral telemetry/observations cannot be directly promoted without governed finding/check framing.',
+      );
+    }
+    const failedMap = this._failedTasks.get(sessionId);
+    if (failedMap && failedMap.has(item.taskId)) {
+      throw new Error(
+        `EVIDENCE_BUS_ERROR: Cannot admit evidence from failed/partial task "${item.taskId}".`,
+      );
+    }
+    if (item.candidateDigest && this._staleCandidateDigests.has(item.candidateDigest)) {
+      throw new Error(
+        `EVIDENCE_BUS_ERROR: Stale candidate observation (${item.candidateDigest}) cannot be admitted.`,
+      );
+    }
+    if (
+      admissionOptions.expectedCandidateDigest &&
+      item.candidateDigest &&
+      item.candidateDigest !== admissionOptions.expectedCandidateDigest
+    ) {
+      throw new Error(
+        `EVIDENCE_BUS_ERROR: Candidate digest mismatch (${item.candidateDigest} != ${admissionOptions.expectedCandidateDigest}).`,
+      );
+    }
+
+    const execution = admissionOptions.execution || {
+      executionMode: 'DETERMINISTIC_LOCAL',
+      executionEnvironment: 'PRODUCTION_WORKSPACE',
+      executionMethod: 'DETERMINISTIC_TOOL',
+      authoritative: true,
+    };
+    const verification = admissionOptions.verification || {
+      verificationStatus: 'VERIFIED',
+      verificationMethod: 'DETERMINISTIC_CHECK',
+      checkOutcome: 'PASSED',
+      oracleDigest: admissionOptions.oracleDigest || item.provenanceHash,
+    };
+
+    const res = this.ledger.appendEvent(
+      {
+        evidenceClass: 'GOVERNED',
+        domain: admissionOptions.domain || 'REVIEW',
+        evidenceType: admissionOptions.evidenceType || `GOVERNED_${item.type}`,
+        idempotencyKey: admissionOptions.idempotencyKey || `bus:admit:${sessionId}:${item.id}`,
+        workspace: { workspaceId: this.ledger.workspaceId },
+        context: {
+          sessionId,
+          taskId: item.taskId,
+          ...(admissionOptions.reviewRunId ? { reviewRunId: admissionOptions.reviewRunId } : {}),
+        },
+        execution,
+        producer: admissionOptions.producer || {
+          producerId: String(item.agentId || 'evidence-bus'),
+          producerKind: 'REVIEWER',
+        },
+        verification,
+        payload: {
+          sourceEventId: item.id,
+          type: item.type,
+          category: item.category,
+          severity: item.severity,
+          filePath: item.filePath || null,
+          lineRange: item.lineRange || null,
+          candidateDigest: item.candidateDigest || null,
+          provenanceHash: item.provenanceHash,
+          content: item.content,
+        },
+      },
+      {
+        trustedHandles: admissionOptions.trustedHandles,
+      },
+    );
+
+    if (!res?.envelope?.execution?.authoritative) {
+      throw new Error('EVIDENCE_BUS_ERROR: Durable ledger did not grant authoritative admission.');
+    }
+
+    const admittedRecord = deepFreeze({
+      ...item,
+      evidenceTier: 'GOVERNED_ADMITTED',
+      verificationStatus: res.envelope.verification.verificationStatus,
+      authoritative: true,
+      admittedToLedger: true,
+      ledgerEventId: res.eventId,
+      ledgerDigest: res.eventDigest,
+    });
+    if (!this._admittedEvidence.has(sessionId)) {
+      this._admittedEvidence.set(sessionId, new Map());
+    }
+    this._admittedEvidence.get(sessionId).set(item.id, admittedRecord);
+    return admittedRecord;
   }
 
   /**
@@ -355,20 +781,44 @@ class EvidenceBus {
    */
   query(filters = {}) {
     let pool = [];
+    const upperType = filters.type ? filters.type.toUpperCase() : null;
     if (filters.sessionId) {
-      pool = this._sessions.get(filters.sessionId) || [];
+      const idx = this._indexes.get(filters.sessionId);
+      if (idx && upperType && idx.byType.has(upperType)) {
+        pool = idx.byType.get(upperType);
+      } else if (idx && filters.taskId && idx.byTaskId.has(filters.taskId)) {
+        pool = idx.byTaskId.get(filters.taskId);
+      } else {
+        pool = this._sessions.get(filters.sessionId) || [];
+      }
+    } else if (upperType) {
+      for (const idx of this._indexes.values()) {
+        const subset = idx.byType.get(upperType);
+        if (subset) pool.push(...subset);
+      }
     } else {
       for (const sessionEvents of this._sessions.values()) {
         pool.push(...sessionEvents);
       }
     }
 
+    const includeStale = filters.includeStale === true;
+    const includeFailed = filters.includeFailed === true;
+
     return pool.filter(item => {
       if (filters.agentId && item.agentId !== filters.agentId) return false;
       if (filters.taskId && item.taskId !== filters.taskId) return false;
-      if (filters.type && item.type !== filters.type.toUpperCase()) return false;
+      if (upperType && item.type !== upperType) return false;
       if (filters.category && item.category !== filters.category.toUpperCase()) return false;
       if (filters.severity && item.severity !== filters.severity.toUpperCase()) return false;
+      if (filters.ephemeralOnly && !item.ephemeral) return false;
+      if (filters.excludeEphemeral && item.ephemeral) return false;
+      if (!includeStale && item.candidateDigest && this._staleCandidateDigests.has(item.candidateDigest)) {
+        return false;
+      }
+      if (!includeFailed && !item.ephemeral && this._failedTasks.get(item.sessionId)?.has(item.taskId)) {
+        return false;
+      }
       if (filters.filePath) {
         const norm = filters.filePath.replace(/\\/g, '/');
         if (!item.filePath || item.filePath.toLowerCase() !== norm.toLowerCase()) return false;
@@ -380,24 +830,51 @@ class EvidenceBus {
     });
   }
 
-  getFindings(sessionId) {
-    return this.query({ sessionId, type: 'FINDING' });
+  getFindings(sessionId, options = {}) {
+    return this.query({ ...options, sessionId, type: 'FINDING' });
   }
 
-  getArtifacts(sessionId) {
-    return this.query({ sessionId, type: 'ARTIFACT' });
+  getArtifacts(sessionId, options = {}) {
+    return this.query({ ...options, sessionId, type: 'ARTIFACT' });
   }
 
-  getMetrics(sessionId) {
-    return this.query({ sessionId, type: 'METRIC' });
+  getMetrics(sessionId, options = {}) {
+    return this.query({ ...options, sessionId, type: 'METRIC' });
+  }
+
+  getEphemeralObservations(sessionId, options = {}) {
+    return this.query({ ...options, sessionId, ephemeralOnly: true });
+  }
+
+  getAdmittedEvidence(sessionId) {
+    if (sessionId) {
+      const m = this._admittedEvidence.get(sessionId);
+      return m ? Array.from(m.values()) : [];
+    }
+    const all = [];
+    for (const m of this._admittedEvidence.values()) {
+      all.push(...m.values());
+    }
+    return all;
   }
 
   clearSession(sessionId) {
     this._sessions.delete(sessionId);
+    this._indexes.delete(sessionId);
+    this._failedTasks.delete(sessionId);
+    this._admittedEvidence.delete(sessionId);
+    this._sessionStates.delete(sessionId);
   }
 
   clearAll() {
     this._sessions.clear();
+    this._indexes.clear();
+    this._sessionStates.clear();
+    this._subscribers.clear();
+    this._globalSubscribers.clear();
+    this._failedTasks.clear();
+    this._staleCandidateDigests.clear();
+    this._admittedEvidence.clear();
   }
 }
 

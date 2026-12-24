@@ -1,10 +1,9 @@
 ---
 name: compact-landing
-description: 'Use when building, styling, optimizing, and auditing compact landing components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Designs restrained, single-screen-pitch landing pages limited to four focused sections for developer tools, CLI utilities, and lightweight product launches.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
-  - landing-page
   - quieter
   - baseline-ui
 tools: Read, Grep, Glob, Bash, Edit, Write
@@ -12,121 +11,104 @@ scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
 inputs:
-  task: 'string'
+  product_summary: 'string'
   target_file: 'string'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  page_spec_or_code: 'string'
+  verification_status: 'string'
 trigger:
-  - 'compact'
-  - 'landing'
+  - 'compact landing'
+  - 'minimal landing page'
+  - 'single-viewport pitch'
+  - 'waitlist page'
+  - 'launch microsite'
 ---
 
-# Compact Landing — Premium Minimalist Landing Pages
+# Compact Landing — Restrained Launch Pages
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `compact-landing` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Build quiet, fast-scanning launch pages that earn action within one screen height and stay within a strict four-section ceiling. Favor clear product evidence and sharp typography over spectacle.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when building, styling, optimizing, and auditing compact landing components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `compact-landing` domain or is managed by a different dedicated specialist agent.
+- **Activate for:** Early-access waitlists, CLI/SDK launch sites, single-feature microsites, open-source project homepages, and focused announcement pages where the entire pitch fits cleanly in four sections.
+- **DO NOT activate for:** Authenticated dense enterprise dashboards, multi-role admin consoles, CRUD workspaces, multi-product marketing hubs requiring 6+ sections (use `landing-page` instead), or pricing comparison matrices (use `pricing-page`).
 
-## 🔁 Multi-Pass Execution Protocol
+## Design Rules
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+### 1. Single-Viewport Value Pitch
 
----
+Within the initial desktop (`1440×900` / `1280×800`) and first mobile (`375×812`) fold, answer three questions without forcing a scroll:
 
-## 🛠️ Technical Architecture & Reference Recipes
-
----
-
-## 4 Compact Landing Rules
-
-### 1. The Single Viewport Value Pitch
-
-- Above-the-fold content must answer 3 questions instantly within 1 single screen viewport:
-  1. _What is it?_ (Clear, un-hypey headline + subhead)
-  2. _What does it look like?_ (Crisp UI screenshot or interactive preview component)
-  3. _How do I get it?_ (Unambiguous primary CTA input/button)
+1. **What is it?** Concrete headline (6–9 words) naming the category and outcome, paired with a 1–2 line subhead.
+2. **What does it look like?** Real UI preview, terminal transcript, code snippet, or crisp screenshot with explicit `aspect-ratio` or `width`/`height` attributes to prevent CLS.
+3. **How do I try it?** One unmistakable primary CTA (e.g., `Install CLI`, `Join Waitlist`, `Open Sandbox`) plus at most one quiet secondary link.
 
 ### 2. Quiet Typographic Hierarchy
 
-- Use subdued monochrome typography (`oklch(0.95 0.005 240)` background with `oklch(0.20 0.01 240)` body copy).
-- Keep display font sizes restrained (`clamp(1.75rem, 4vw, 2.75rem)`) rather than giant 5rem text blocks.
+- Use a calm monochrome or near-neutral palette (for example, `oklch(0.97 0.005 240)` light canvas with `oklch(0.20 0.01 240)` ink, or inverted dark neutrals). Ensure body text meets WCAG AA contrast (`>= 4.5:1`).
+- Keep display sizing measured: `font-size: clamp(1.75rem, 3.6vw, 2.75rem)` with `text-wrap: balance` and tight tracking (`-0.025em`). Avoid oversized 5rem banners that push the preview below the fold.
+- Limit body measure to `45ch–65ch` for fast vertical scanning.
 
-### 3. Tight Spatial Grid
+### 3. Four-Section Ceiling
 
-- Limit total page section count to max 4 sections:
-  1. Hero + Primary CTA + Product Preview
-  2. Social Proof / Logo Bar
-  3. Feature Grid (3 core benefits max)
-  4. Conversion Footer Card
+Do not add filler carousels, fake testimonial walls, or repeating CTA bands. Stop at four sections maximum:
 
-### 4. Zero Unnecessary Visual Noise
+| Slot | Section | Purpose |
+| :--- | :--- | :--- |
+| 1 | Hero + Preview + Primary CTA | Complete above-the-fold pitch and immediate action path. |
+| 2 | Trust Strip (optional) | Quiet monochromatic logo bar or real install/star metric only if verified. |
+| 3 | Core Capabilities (max 3) | Three scannable columns describing concrete behaviors, not adjectives. |
+| 4 | Closing Action & Compact Footer | Repeated primary CTA with honest links (docs, source, license, status). |
 
-- Omit decorative background shapes, floating 3D spheres, and rainbow gradients. Let contrast and typography drive visual quality.
+### 4. Visual Restraint
 
-## 🚨 Edge-Case & Failure Mode Matrix
+Skip floating 3D blobs, mesh-gradient halos, infinite background particles, and speculative metrics. Depth comes from alignment, crisp 1px hairline borders (`color-mix` or low-opacity OKLCH), and balanced whitespace.
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+## Implementation Blueprint
 
-## 🤖 LLM-Specific Traps Table
+```css
+.compact-hero {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: clamp(2.5rem, 6vw, 4.5rem) 1.25rem 3rem;
+}
 
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
+.compact-hero h1 {
+  font-size: clamp(1.75rem, 3.6vw, 2.75rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  max-width: 22ch;
+}
 
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
+.compact-preview {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
 ```
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+## Form & Interaction Hygiene
 
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
+If the compact landing includes an email waitlist or command-copy control:
 
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- Validate email input on submit and display inline error copy via `aria-describedby` + `role="alert"`.
+- Disable duplicate submits during in-flight requests and attach an `AbortController` timeout.
+- Confirm copy-to-clipboard actions cleanly via `aria-live="polite"` text change rather than intrusive toast spam.
+- Respect `prefers-reduced-motion: reduce` on any hover or reveal transitions.
+
+## Failure Handling & Honest Fallbacks
+
+- **Missing product screenshot or copy:** Do not invent fake customer counts, fabricated benchmarks, or Latin filler. Use explicit labelled preview frames describing the exact asset required and realistic domain sample data.
+- **No browser/Playwright runtime available:** Run static checks (typecheck, lint, build) and inspect CSS/layout rules. Report `STATUS: UNVERIFIED_NO_BROWSER` for viewport fold checks rather than claiming pixel-level confirmation.
+- **Overflow on narrow viewports (`375px`):** Convert horizontal preview/CTA rows to vertical stacks with `min-width: 0` on grid/flex children and `overflow-x: clip` only after fixing the overflowing element.
+
+## Verification Checklist
+
+- Confirm headline, preview frame, and primary CTA fit within the initial desktop fold when a browser is available.
+- Verify section count is `<= 4` and zero placeholder copy or fabricated social proof remains.
+- Verify accessible landmarks (`<header>`, `<main>`, `<footer>`), single `<h1>`, keyboard focus visibility, and contrast (`references/domains/frontend/accessibility-apg.md`).
+- Run project lint/build scripts (`.agent/scripts/lint_runner.js` or repo equivalent) and cite actual output.

@@ -37,6 +37,7 @@ const { ProviderAdapter } = require('../../src/execution/provider_adapter');
 const { EvidenceBus } = require('../../src/execution/evidence_bus');
 const { ConflictResolver } = require('../../src/execution/conflict_resolver');
 const { ControlledWriteService, ReviewExecutor } = require('../../src/execution');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 const {
   validateApiContractFinding,
   ApiContractFindingSchema: _ApiContractFindingSchema,
@@ -120,7 +121,7 @@ describe('Stage 3.2: API Contract Engineer Specialist Persona & Runtime Verifica
       },
     });
 
-    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, provider: mockProvider });
+    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, workspaceRoot: tmpWorkspace, provider: mockProvider });
     const result = await runtime.executeTask({
       taskId: 'TASK-API-001',
       agentId: 'api-contract-engineer',
@@ -468,6 +469,7 @@ describe('Stage 3.2: API Contract Engineer Specialist Persona & Runtime Verifica
 
     const runtime = new AgentRuntime({
       repoRoot: REPO_ROOT,
+      workspaceRoot: tmpWorkspace,
       provider: mockProvider,
       evidenceBus,
     });
@@ -536,7 +538,7 @@ describe('Stage 3.2: API Contract Engineer Specialist Persona & Runtime Verifica
       },
     });
 
-    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, provider: failingProvider });
+    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, workspaceRoot: tmpWorkspace, provider: failingProvider });
     const result = await runtime.executeTask({
       taskId: 'TASK-API-TIMEOUT-1',
       agentId: 'api-contract-engineer',
@@ -585,90 +587,91 @@ describe('Stage 3.2: API Contract Engineer Specialist Persona & Runtime Verifica
 
   // ── Area 15: Human Approval Boundaries, Allowlists & HMAC Signatures ───────
   test('15. Human approval boundaries: rejects AI self-approval, unauthorized approvers, invalid HMAC, and token replay', async () => {
-    const mockProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 0.99,
-        findings: [],
-      }),
-    });
+    const reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 0.99,
+      findings: [],
+    }));
+    try {
+      const reviewExecutor = new ReviewExecutor({
+        provider: reviewServer.createProvider(),
+        repoRoot: REPO_ROOT,
+      });
 
-    const reviewExecutor = new ReviewExecutor({
-      provider: mockProvider,
-      repoRoot: REPO_ROOT,
-    });
+      const APPROVAL_SECRET = 'super_secure_contract_audit_secret_key_99';
+      const writeService = new ControlledWriteService({
+        workspaceRoot: tmpWorkspace,
+        reviewExecutor,
+        approvalSecret: APPROVAL_SECRET,
+        authorizedApprovers: ['principal_architect_jane', 'lead_secops_bob'],
+      });
 
-    const APPROVAL_SECRET = 'super_secure_contract_audit_secret_key_99';
-    const writeService = new ControlledWriteService({
-      workspaceRoot: tmpWorkspace,
-      reviewExecutor,
-      approvalSecret: APPROVAL_SECRET,
-      authorizedApprovers: ['principal_architect_jane', 'lead_secops_bob'],
-    });
+      // 1. Request write proposal for an API schema patch
+      const writeReq = {
+        requestId: 'req_api_patch',
+        workspaceId: tmpWorkspace,
+        reason: 'Revert breaking change in OpenAPI schema',
+        requiresHumanApproval: true,
+        files: [
+          {
+            operation: 'CREATE',
+            path: 'spec/remediated_openapi.yaml',
+            content: 'openapi: 3.0.3\ninfo:\n  title: Fixed API\n  version: 2.0.1',
+          },
+        ],
+      };
 
-    // 1. Request write proposal for an API schema patch
-    const writeReq = {
-      requestId: 'req_api_patch',
-      workspaceId: tmpWorkspace,
-      reason: 'Revert breaking change in OpenAPI schema',
-      requiresHumanApproval: true,
-      files: [
-        {
-          operation: 'CREATE',
-          path: 'spec/remediated_openapi.yaml',
-          content: 'openapi: 3.0.3\ninfo:\n  title: Fixed API\n  version: 2.0.1',
-        },
-      ],
-    };
+      const outcome = await writeService.requestWrite(writeReq);
+      expect(outcome.status).toBe('HUMAN_APPROVAL_REQUIRED');
 
-    const outcome = await writeService.requestWrite(writeReq);
-    expect(outcome.status).toBe('HUMAN_APPROVAL_REQUIRED');
+      // 2. Reject self-approval by API Contract Engineer persona
+      expect(() =>
+        writeService.approveWrite(outcome.token, 'api-contract-engineer', 'sig_from_agent'),
+      ).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/);
 
-    // 2. Reject self-approval by API Contract Engineer persona
-    expect(() =>
-      writeService.approveWrite(outcome.token, 'api-contract-engineer', 'sig_from_agent'),
-    ).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/);
+      // 3. Reject unauthorized human approver not in allowlist
+      expect(() =>
+        writeService.approveWrite(outcome.token, 'rogue_developer_dan', 'some_sig'),
+      ).toThrow(/is not in the authorized approvers allowlist/);
 
-    // 3. Reject unauthorized human approver not in allowlist
-    expect(() =>
-      writeService.approveWrite(outcome.token, 'rogue_developer_dan', 'some_sig'),
-    ).toThrow(/is not in the authorized approvers allowlist/);
+      // 4. Reject authorized approver with forged/invalid HMAC signature
+      expect(() =>
+        writeService.approveWrite(
+          outcome.token,
+          'principal_architect_jane',
+          'invalid_hmac_signature',
+        ),
+      ).toThrow(/Cryptographic signature verification failed/);
 
-    // 4. Reject authorized approver with forged/invalid HMAC signature
-    expect(() =>
-      writeService.approveWrite(
+      // 5. Generate authentic cryptographic HMAC signature
+      const validSignature = writeService.generateApprovalSignature(
         outcome.token,
         'principal_architect_jane',
-        'invalid_hmac_signature',
-      ),
-    ).toThrow(/Cryptographic signature verification failed/);
+      );
+      expect(validSignature).toMatch(/^[a-f0-9]{64}$/);
 
-    // 5. Generate authentic cryptographic HMAC signature
-    const validSignature = writeService.generateApprovalSignature(
-      outcome.token,
-      'principal_architect_jane',
-    );
-    expect(validSignature).toMatch(/^[a-f0-9]{64}$/);
+      // 6. Legitimate approval succeeds
+      const approved = writeService.approveWrite(
+        outcome.token,
+        'principal_architect_jane',
+        validSignature,
+      );
+      expect(approved.status).toBe('PENDING_COMMIT');
 
-    // 6. Legitimate approval succeeds
-    const approved = writeService.approveWrite(
-      outcome.token,
-      'principal_architect_jane',
-      validSignature,
-    );
-    expect(approved.status).toBe('PENDING_COMMIT');
+      // 7. Commit write succeeds
+      const commitRes = await writeService.commitWrite(outcome.token);
+      expect(commitRes.status).toBe('COMMITTED');
+      expect(
+        fs.readFileSync(path.join(tmpWorkspace, 'spec', 'remediated_openapi.yaml'), 'utf8'),
+      ).toContain('Fixed API');
 
-    // 7. Commit write succeeds
-    const commitRes = await writeService.commitWrite(outcome.token);
-    expect(commitRes.status).toBe('COMMITTED');
-    expect(
-      fs.readFileSync(path.join(tmpWorkspace, 'spec', 'remediated_openapi.yaml'), 'utf8'),
-    ).toContain('Fixed API');
-
-    // 8. Token replay attack rejected (token purged upon commit)
-    await expect(writeService.commitWrite(outcome.token)).rejects.toThrow(
-      /Invalid or expired token/,
-    );
+      // 8. Token replay attack rejected (token purged upon commit)
+      await expect(writeService.commitWrite(outcome.token)).rejects.toThrow(
+        /Invalid or expired token/,
+      );
+    } finally {
+      await reviewServer.close();
+    }
   });
 
   // ── Realistic Scenario A: OpenAPI Breaking Change ───────────────────────────

@@ -1,8 +1,8 @@
 ---
 name: typescript-advanced
-description: 'Use when executing, coordinating, planning, or reviewing typescript advanced agent workflows, cognitive loops, and architecture standards.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: Design and refactor strict TypeScript architectures using constrained generics, discriminated unions, satisfies, branded nominal types, mapped/template-literal types, and compiler-friendly interfaces.
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - clean-code
   - data-validation-schemas
@@ -18,363 +18,134 @@ outputs:
   result: 'string'
   verification_status: 'boolean'
 trigger:
-  - 'typescript'
-  - 'advanced'
+  - 'typescript advanced'
+  - 'discriminated union'
+  - 'branded types'
+  - 'satisfies operator'
+  - 'type-level typescript'
 ---
 
-# Advanced TypeScript — Type-Level Mastery
+# Advanced TypeScript — Type Safety & Compiler Craft
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `typescript-advanced` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Builds expressive, maintainable TypeScript types that prevent invalid states at compile time without sacrificing compiler speed or leaking `any` / unsafe assertions across boundaries.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when executing, coordinating, planning, or reviewing typescript advanced agent workflows, cognitive loops, and architecture standards.
-- **DO NOT activate when:** The task falls outside the `typescript-advanced` domain or is managed by a different dedicated specialist agent.
+- **Activate when:** Designing generic APIs, discriminated union state machines, branded domain IDs, mapped/template-literal utilities, or resolving complex `tsc` type errors and compiler slowdowns.
+- **Do not activate when:** Writing plain JavaScript with no TypeScript, designing runtime Zod/Valibot schemas exclusively (`data-validation-schemas`), or tuning CSS/layout.
 
-## 🔁 Multi-Pass Execution Protocol
+## Mandatory Pre-Flight Context Inspection
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+1. **`tsconfig.json` compiler flags**: Check `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `isolatedDeclarations`, and `moduleResolution` before choosing patterns.
+2. **TypeScript version** (`package.json`): Verify whether TS 5.0+ (`const` type params), TS 4.9+ (`satisfies`), or TS 5.5+ (inferred type predicates) are supported by the project's installed compiler.
+3. **Boundary validation pairing**: Confirm external inputs (HTTP bodies, `JSON.parse`, `process.env`, DB rows) are validated at runtime (e.g., Zod) rather than cast with `as`.
 
----
+## Core Patterns
 
-## 🛠️ Technical Architecture & Reference Recipes
-
-## 2026 TypeScript Performance & Compiler Invariants
-
-1. **Explicit Return Types on Exports (`isolatedDeclarations`)**: Always add explicit return types to exported functions/methods for fast, parallel build compilation.
-2. **Interface Extension Over Deep Intersections**: Use `interface B extends A` instead of `type B = A & { ... }`. Interfaces are cached by TS compiler's internal type-checker, preventing quadratic build slowdowns.
-3. **Safe Indexed Access**: Handle `undefined` when reading objects/arrays under `noUncheckedIndexedAccess`.
-4. **Const Type Parameters**: Use `function parse<const T>(val: T)` to preserve literal types without requiring the caller to write `as const`.
-
-## Hallucination Traps (Read First)
-
-- ❌ Using `as any` to silence type errors -> ✅ Fix the type or use `unknown` + type guard; `as any` masks runtime errors
-- ❌ Using deep recursive conditional types that trigger `Type instantiation is excessively deep` -> ✅ Use iteration or flat lookup tables
-- ❌ Overusing `type X = A & B & C & D` -> ✅ Use `interface` extension to preserve compiler performance
-- ❌ Manual `x is T` when TS 5.5+ infers the predicate -> ✅ Write natural predicate functions without unnecessary type assertion casts
-
----
-
-## Generics with Constraints
+### 1. Discriminated Unions & Exhaustive `never` Checks
 
 ```typescript
-// ✅ Constrained generics — T must have an id
-function findById<T extends { id: string }>(items: T[], id: string): T | undefined {
-  return items.find(item => item.id === id);
+export type RequestState<T> =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'success'; data: T }
+  | { status: 'error'; error: Error };
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled discriminated case: ${JSON.stringify(value)}`);
 }
 
-// ✅ Multiple constraints
-function merge<T extends object, U extends object>(a: T, b: U): T & U {
-  return { ...a, ...b };
-}
-
-// ✅ keyof constraint — K must be a key of T
-function getProperty<T, K extends keyof T>(obj: T, key: K): T[K] {
-  return obj[key];
-}
-
-const user = { name: 'Alice', age: 30 };
-const name = getProperty(user, 'name'); // type: string
-const age = getProperty(user, 'age'); // type: number
-// getProperty(user, "email");           // ❌ Compile error — "email" not in keyof
-
-// ✅ Default generic parameters
-function createState<T = string>(initial: T): { value: T; set: (v: T) => void } {
-  let value = initial;
-  return {
-    value,
-    set: v => {
-      value = v;
-    },
-  };
-}
-```
-
----
-
-## Discriminated Unions (The Most Useful Pattern)
-
-```typescript
-// ✅ Tagged unions — TypeScript narrows automatically
-type Result<T, E = Error> =
-  | { success: true; data: T }
-  | { success: false; error: E };
-
-function divide(a: number, b: number): Result<number, string> {
-  if (b === 0) return { success: false, error: "Division by zero" };
-  return { success: true, data: a / b };
-}
-
-const result = divide(10, 3);
-if (result.success) {
-  console.log(result.data);   // TypeScript KNOWS data exists
-} else {
-  console.log(result.error);  // TypeScript KNOWS error exists
-}
-
-// ✅ State machines with discriminated unions
-type RequestState<T> =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "success"; data: T }
-  | { status: "error"; error: Error };
-
-function renderUser(state: RequestState<User>) {
+export function describeState<T>(state: RequestState<T>): string {
   switch (state.status) {
-    case "idle":    return <p>Click to load</p>;
-    case "loading": return <Spinner />;
-    case "success": return <UserCard user={state.data} />;
-    case "error":   return <ErrorBanner error={state.error} />;
+    case 'idle':
+      return 'Waiting';
+    case 'loading':
+      return 'Loading';
+    case 'success':
+      return `Loaded: ${String(state.data)}`;
+    case 'error':
+      return `Error: ${state.error.message}`;
+    default:
+      return assertNever(state);
   }
 }
-// ✅ TypeScript ensures ALL cases are handled (exhaustive checking)
 ```
 
----
-
-## Conditional Types
+### 2. Constrained Generics, `const` Type Params & `satisfies`
 
 ```typescript
-// ✅ Type-level if/else
-type IsString<T> = T extends string ? true : false;
-
-type A = IsString<'hello'>; // true
-type B = IsString<42>; // false
-
-// ✅ Extract return type of async functions
-type UnwrapPromise<T> = T extends Promise<infer U> ? U : T;
-
-type UserData = UnwrapPromise<Promise<{ name: string }>>;
-// → { name: string }
-
-// ✅ Practical: API response type extraction
-type ApiResponse<T> = T extends (...args: any[]) => Promise<infer R> ? R : never;
-
-declare function getUsers(): Promise<User[]>;
-type Users = ApiResponse<typeof getUsers>; // User[]
-
-// ✅ Distributive conditional types
-type NonNullable<T> = T extends null | undefined ? never : T;
-
-type Clean = NonNullable<string | null | undefined>; // string
-```
-
----
-
-## Mapped Types
-
-```typescript
-// ✅ Transform every property of a type
-type Readonly<T> = { readonly [K in keyof T]: T[K] };
-type Partial<T> = { [K in keyof T]?: T[K] };
-type Required<T> = { [K in keyof T]-?: T[K] };
-
-// ✅ Practical: Create a "form touched" state
-type TouchedFields<T> = { [K in keyof T]: boolean };
-
-interface LoginForm {
-  email: string;
-  password: string;
+// Preserve literal tuple/object inference while enforcing a constraint
+export function defineRoutes<const T extends Record<string, `/${string}`>>(routes: T): T {
+  return routes;
 }
 
-type LoginTouched = TouchedFields<LoginForm>;
-// → { email: boolean; password: boolean }
+// `satisfies` validates shape without widening member types
+type ColorMap = Record<string, readonly [number, number, number] | string>;
 
-// ✅ Key remapping with `as`
-type Getters<T> = {
+export const PALETTE = {
+  red: [255, 0, 0],
+  green: '#00ff00',
+} satisfies ColorMap;
+
+PALETTE.red.map((v) => v); // Inferred as readonly [255, 0, 0]
+PALETTE.green.toUpperCase(); // Inferred as '#00ff00'
+```
+
+### 3. Branded Nominal Types (Zero Runtime Cost)
+
+```typescript
+declare const brand: unique symbol;
+export type Brand<T, Name extends string> = T & { readonly [brand]: Name };
+
+export type UserId = Brand<string, 'UserId'>;
+export type OrderId = Brand<string, 'OrderId'>;
+
+export function toUserId(raw: string): UserId {
+  if (!raw.trim()) throw new Error('UserId cannot be empty');
+  return raw as UserId;
+}
+```
+
+### 4. Conditional, Mapped & Template-Literal Types
+
+```typescript
+// Conditional inference + distributive union filtering
+export type UnwrapPromise<T> = T extends Promise<infer U> ? U : T;
+export type NonNullableValue<T> = T extends null | undefined ? never : T;
+
+// Mapped key remapping with `as`
+export type Getters<T> = {
   [K in keyof T as `get${Capitalize<string & K>}`]: () => T[K];
 };
-
-type UserGetters = Getters<{ name: string; age: number }>;
-// → { getName: () => string; getAge: () => number }
-
-// ✅ Filter keys by value type
-type StringKeys<T> = {
+export type StringKeys<T> = {
   [K in keyof T as T[K] extends string ? K : never]: T[K];
 };
 
-type OnlyStrings = StringKeys<{ name: string; age: number; email: string }>;
-// → { name: string; email: string }
-```
-
----
-
-## Template Literal Types
-
-```typescript
-// ✅ Type-safe string patterns
-type HTTPMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
-type APIRoute = `/api/${string}`;
-type EventName = `on${Capitalize<string>}`;
-
-// ✅ Practical: CSS unit types
-type CSSUnit = 'px' | 'rem' | 'em' | 'vh' | 'vw' | '%';
-type CSSValue = `${number}${CSSUnit}`;
-
-const width: CSSValue = '100px'; // ✅
-// const bad: CSSValue = "100";     // ❌ Compile error
-
-// ✅ Route parameter extraction
-type ExtractParams<T extends string> = T extends `${string}:${infer Param}/${infer Rest}`
+// Template-literal route parameter extraction
+export type ExtractParams<T extends string> = T extends `${string}:${infer Param}/${infer Rest}`
   ? Param | ExtractParams<Rest>
   : T extends `${string}:${infer Param}`
     ? Param
     : never;
-
-type UserRouteParams = ExtractParams<'/users/:userId/posts/:postId'>;
-// → "userId" | "postId"
 ```
 
----
+Prefer built-in utility types (`Pick`, `Omit`, `Partial`, `Required`, `Readonly`, `Record`, `Extract`, `Exclude`, `NonNullable`, `ReturnType`, `Parameters`, `Awaited`) instead of reimplementing them.
 
-## The `satisfies` Operator (TS 5.0+)
+### 5. Compiler Performance & Cleanliness Rules
 
-```typescript
-// ✅ satisfies checks the type WITHOUT widening it
-type ColorMap = Record<string, [number, number, number] | string>;
+- **Prefer `interface B extends A`** over chaining deep object intersections (`A & B & C & D`) for public object contracts so `tsc` caches interface symbols.
+- **Explicit return types on exported functions** when `isolatedDeclarations` is enabled or in shared monorepo libraries.
+- **Avoid recursive conditional type depth bombs** (`Type instantiation is excessively deep`): cap recursion depth or switch to flat lookup maps.
+- **Handle `noUncheckedIndexedAccess`**: Guard `arr[i]` and `record[key]` against `undefined` instead of using non-null `!`.
+- **Ban silent escape hatches**: Never add `as any`, `// @ts-ignore`, or `!` to silence errors; prefer `unknown` + narrowing or `// @ts-expect-error -- <concrete reason>` when testing intentional type failures.
 
-// With `as` — loses specificity
-const colorsAs = {
-  red: [255, 0, 0],
-  green: '#00ff00',
-} as ColorMap;
-colorsAs.red.map(x => x); // ❌ Error: string | number[] has no .map
+## Capability-Aware Fallbacks & Failure Handling
 
-// With `satisfies` — keeps literal types
-const colors = {
-  red: [255, 0, 0],
-  green: '#00ff00',
-} satisfies ColorMap;
-colors.red.map(x => x); // ✅ TypeScript knows it's a tuple
-colors.green.toUpperCase(); // ✅ TypeScript knows it's a string
-```
+- **Older TypeScript (< 5.0 / < 5.5)**: Avoid `const` type parameters or assume inferred type predicates when `package.json` pins an older `typescript`; adapt to explicit type guards (`x is T`) if required by `tsc`.
+- **`tsc` binary unavailable or custom project refs**: Inspect `tsconfig.json` (`references` -> `tsc -b --noEmit`) before reporting compilation results.
 
----
+## Verification-Before-Completion
 
-## Branded / Nominal Types
-
-```typescript
-// ✅ Prevent accidental mixing of same-shaped types
-type UserId = string & { readonly __brand: "UserId" };
-type OrderId = string & { readonly __brand: "OrderId" };
-
-function createUserId(id: string): UserId { return id as UserId; }
-function createOrderId(id: string): OrderId { return id as OrderId; }
-
-function getUser(id: UserId): Promise<User> { ... }
-
-const userId = createUserId("user_123");
-const orderId = createOrderId("order_456");
-
-getUser(userId);   // ✅ Correct
-// getUser(orderId);  // ❌ Compile error — OrderId is not UserId
-
-// ✅ Branded number types
-type Cents = number & { readonly __brand: "Cents" };
-type Dollars = number & { readonly __brand: "Dollars" };
-
-function centsToDollars(cents: Cents): Dollars {
-  return (cents / 100) as Dollars;
-}
-```
-
----
-
-## Utility Types (Know the Built-ins)
-
-```typescript
-// Don't reimplement what TypeScript provides
-
-Pick<T, K>; // Select specific keys
-Omit<T, K>; // Remove specific keys
-Partial<T>; // All properties optional
-Required<T>; // All properties required
-Readonly<T>; // All properties readonly
-Record<K, V>; // Object with keys K and values V
-Extract<T, U>; // Members of T assignable to U
-Exclude<T, U>; // Members of T NOT assignable to U
-NonNullable<T>; // Remove null and undefined
-ReturnType<T>; // Return type of a function
-Parameters<T>; // Parameter types of a function as tuple
-Awaited<T>; // Unwrap Promise<T> recursively
-```
-
----
-
-## Anti-Patterns
-
-```
-❌ `as any` — hides runtime crashes. Fix the type or use `as unknown as T` with a comment.
-❌ `// @ts-ignore` — use `// @ts-expect-error` with a reason comment instead.
-❌ `interface` for unions — interfaces can't express `A | B`. Use `type`.
-❌ Overusing generics — if <T> is only used once, you probably don't need it.
-❌ `enum` for new code — use `as const` objects or union types instead.
-❌ Type assertions in tests — use proper type guards or schema validation.
-❌ `!` (non-null assertion) — it's a lie. Use optional chaining or narrowing.
-```
-
-```typescript
-// ❌ BAD: Non-null assertion
-const element = document.getElementById('app')!;
-
-// ✅ GOOD: Narrowing
-const element = document.getElementById('app');
-if (!element) throw new Error('Missing #app element');
-// element is now guaranteed non-null
-```
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `orchestrator` · `agent-organizer` · `logic-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Did I deconstruct the root objective before proposing architecture?
-✅ Did I identify dependencies, bottlenecks, and parallelizable sub-tasks?
-✅ Did I avoid over-engineering and select the simplest effective pattern?
-✅ Did I verify assumptions with concrete file reads instead of speculation?
-✅ Did I establish measurable verification criteria before completion?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Run `npx tsc --noEmit` (or `npx tsc -b --noEmit` for composite projects) after the final edit and confirm exit code `0`.
+2. Confirm no unexplained `any`, `as any`, `@ts-ignore`, or non-null `!` assertions were introduced.
+3. Verify runtime schema parsing backs any boundary types receiving external data.

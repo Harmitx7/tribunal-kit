@@ -1,0 +1,27 @@
+{
+  "caseId": "perf-0",
+  "timestamp": "2026-12-03T17:18:25.454Z",
+  "repositoryFingerprint": "UNKNOWN",
+  "changeFingerprint": null,
+  "findingFingerprint": null,
+  "impactTier": "UNKNOWN",
+  "policyDecision": {},
+  "selectedReviewers": [],
+  "reviewResults": [],
+  "correctionAttempts": [],
+  "validationResults": [],
+  "evidence": {},
+  "finalVerdict": "UNRESOLVED",
+  "resolutionCertificate": null,
+  "tokenUsage": {
+    "input": 0,
+    "output": 0
+  },
+  "latency": 0,
+  "failureModes": [],
+  "regressions": [],
+  "linkedParentCase": null,
+  "_recordHash": "accd2846688b4fd9f11ea5c4d3a32287f1cdc945bed4e8a2a4154b7e38ae4ae8",
+  "trustTier": "UNVERIFIED_ADVISORY",
+  "authoritative": false
+}

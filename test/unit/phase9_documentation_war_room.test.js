@@ -7,8 +7,8 @@
  * 1. Documentation Link Resolution: Asserts all relative file references in core docs resolve to real files.
  * 2. Documented CLI Surface: Proves all commands in README.md & GETTING_STARTED.md map to valid dispatchers.
  * 3. Programmatic API Code Examples: Asserts documented snippets execute and alignText behaves as specified.
- * 4. Package Metadata & Supply-Chain Claims: Verifies minimal dependencies (zod only) and engine constraints.
- * 5. Numerical Claim Accuracy: Proves documented agent (60), skill (398), and workflow (52) counts match filesystem reality.
+ * 4. Package Metadata & Supply-Chain Claims: Verifies minimal dependencies (zod, ws) and engine constraints.
+ * 5. Numerical Claim Accuracy: Proves documented agent (64), skill (403), and workflow (52) counts match filesystem reality.
  */
 
 const fs = require('fs');
@@ -182,7 +182,7 @@ describe('PHASE 9 DOCUMENTATION FORENSICS & DX WAR ROOM', () => {
 
       // Canonical numbers
       expect(agentsCount).toBe(summary.total);
-      expect(skillsCount).toBe(398);
+      expect(skillsCount).toBe(403);
       expect(workflowsCount).toBe(52);
     });
   });

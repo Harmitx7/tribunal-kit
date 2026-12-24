@@ -8,12 +8,16 @@ const crypto = require('crypto');
  */
 class FindingDiffEngine {
   _fingerprint(finding) {
-    // Stable fingerprint ignores LLM wording variations
+    // Stable fingerprint separates findings by category/type, severity, file, line, and description
+    const category = finding?.category || finding?.type || '';
+    const severity = finding?.severity || '';
+    const file = finding?.file || '';
+    const line =
+      finding?.line !== undefined && finding?.line !== null ? String(finding.line) : '';
+    const detail = finding?.issue || finding?.title || finding?.description || '';
     return crypto
       .createHash('sha256')
-      .update(
-        `${finding.category}:${finding.severity}:${finding.file || ''}:${finding.issue || ''}`,
-      )
+      .update(`${category}:${severity}:${file}:${line}:${detail}`)
       .digest('hex');
   }
 

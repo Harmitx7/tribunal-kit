@@ -8,8 +8,41 @@ const fs_1 = __importDefault(require('fs'));
 const path_1 = __importDefault(require('path'));
 const logger_1 = require('../utils/logger');
 const helpers_1 = require('../utils/helpers');
-async function cmdGraph(flags, quiet = false) {
-  const targetDir = flags.path ? path_1.default.resolve(flags.path) : process.cwd();
+const { buildSemanticGraph } = require('../mcp/semantic_graph');
+
+/**
+ * @param {Record<string, any>} [flags]
+ * @param {boolean} [quiet]
+ */
+async function cmdGraph(flags = {}, quiet = false) {
+  const safeFlags = flags && typeof flags === 'object' ? flags : {};
+  let targetArg = safeFlags.path;
+  if (!targetArg && Array.isArray(process.argv)) {
+    const positionals = (0, helpers_1.extractPositionalArgs)(process.argv, 'graph', ['--path']);
+    if (positionals.length > 0) {
+      targetArg = positionals[0];
+    }
+  }
+  const targetDir = targetArg ? path_1.default.resolve(targetArg) : process.cwd();
+
+  if (safeFlags.json || safeFlags.semantic) {
+    try {
+      const result = await buildSemanticGraph(targetDir);
+      if (safeFlags.json) {
+        console.log(JSON.stringify(result));
+      } else if (!quiet) {
+        (0, logger_1.log)(
+          `  ${(0, logger_1.c)('green', '✔')} Semantic graph written to ${result.graph_path} (${result.nodes} nodes, ${result.edges} edges)`,
+        );
+      }
+      return result;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      (0, logger_1.err)(`Graph generation failed: ${msg}`);
+      process.exit(1);
+    }
+  }
+
   const agentDest = path_1.default.join(targetDir, '.agent');
   if (!fs_1.default.existsSync(agentDest)) {
     (0, logger_1.err)('.agent/ not found. Run: npx tribunal-kit init');
@@ -28,19 +61,28 @@ async function cmdGraph(flags, quiet = false) {
       stdio: 'inherit',
       cwd: targetDir,
     });
-    (0, logger_1.log)(`  ${(0, logger_1.c)('cyan', '▸')} Opening visualizer in browser...`);
-    const child_process = require('child_process');
-    if (process.platform === 'win32') {
-      if (/[&|<>^%\r\n]/.test(htmlFile)) {
-        throw new Error('Security Violation: html path contains unsafe shell metacharacters.');
+    await buildSemanticGraph(targetDir);
+
+    const suppressBrowser =
+      quiet ||
+      Boolean(safeFlags.noOpen || safeFlags['no-open']) ||
+      process.env.CI === 'true' ||
+      process.env.NODE_ENV === 'test';
+    if (!suppressBrowser) {
+      (0, logger_1.log)(`  ${(0, logger_1.c)('cyan', '▸')} Opening visualizer in browser...`);
+      const child_process = require('child_process');
+      if (process.platform === 'win32') {
+        if (/[&|<>^%\r\n]/.test(htmlFile)) {
+          throw new Error('Security Violation: html path contains unsafe shell metacharacters.');
+        }
+        child_process
+          .spawn('cmd.exe', ['/c', 'start', '', htmlFile], { stdio: 'ignore', detached: true })
+          .unref();
+      } else if (process.platform === 'darwin') {
+        child_process.spawn('open', [htmlFile], { stdio: 'ignore', detached: true }).unref();
+      } else {
+        child_process.spawn('xdg-open', [htmlFile], { stdio: 'ignore', detached: true }).unref();
       }
-      child_process
-        .spawn('cmd.exe', ['/c', 'start', '', htmlFile], { stdio: 'ignore', detached: true })
-        .unref();
-    } else if (process.platform === 'darwin') {
-      child_process.spawn('open', [htmlFile], { stdio: 'ignore', detached: true }).unref();
-    } else {
-      child_process.spawn('xdg-open', [htmlFile], { stdio: 'ignore', detached: true }).unref();
     }
   } catch (e) {
     if (e instanceof Error) {

@@ -1,117 +1,78 @@
 ---
 name: preview
-description: Preview server start, stop, and status check. Local development server management. Uses auto_preview.js for automated lifecycle control. Shows current URL and hot-reload status.
-tools: Read, Grep, Glob, Bash, Edit, Write
-version: 3.0.0
-last-updated: 2026-07-30
+description: Manage local development server lifecycle (start, stop, restart, status) via .agent/scripts/auto_preview.js with port-conflict checks and cross-platform recovery.
+version: 1.0.0
+last-updated: 2026-12-21
 required-skills:
-  - bash-linux
   - nextjs-react-expert
   - devops-engineer
+tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/auto_preview.js
+trigger:
+  - '/preview'
+  - 'start dev server'
+  - 'restart dev server'
+  - 'preview server status'
+  - 'stop local server'
 ---
 
-# /preview — Local Development Server
+# Preview — Local Development Server Lifecycle
 
 $ARGUMENTS
 
----
+Controls the workspace dev server through `.agent/scripts/auto_preview.js` so preview URLs, PID tracking (`.preview.pid`), and port readiness are verified from real process state rather than assumed running.
+
+## Activation Boundaries
+
+- **Activate when:** Starting, stopping, restarting, or checking a local dev server after edits, config changes, or before live browser verification.
+- **Do not activate when:** Deploying to staging/production CI, auditing bundle size, or editing application code unrelated to server startup.
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before managing dev server lifecycle or starting preview servers, you MUST inspect:
+1. **`package.json` scripts**: Confirm a `dev` script (preferred) or `start` script exists — `auto_preview.js` checks `scripts.dev` first, then `scripts.start`.
+2. **`.env` port binding**: Check whether `PORT=<n>` is declared; otherwise `auto_preview.js` defaults to port `3000` on `localhost`.
+3. **Existing PID/port state**: Run status before starting a duplicate process so you do not orphan a server or collide on the port.
 
-1. Workspace Dev Script Configuration (`package.json`) → Verify `npm run dev` or equivalent start script and framework server port
-2. Environment Configuration (`.env`) → Check port bindings and dev server host configs
-3. Dev Server Lifecycle Script (`.agent/scripts/auto_preview.js`) → Use automated script for process management, port collision detection, and health checks
+## Lifecycle Commands
 
-4. Required Skills → Before executing, load and follow procedural rules from:
-   - `bash-linux` (.agent/skills/bash-linux/SKILL.md): Shell scripting patterns and command-line automation
-   - `nextjs-react-expert` (.agent/skills/nextjs-react-expert/SKILL.md): Next.js 15+ App Router, Server Components, Server Actions, PPR
-   - `devops-engineer` (.agent/skills/devops-engineer/SKILL.md): CI/CD pipeline management and infrastructure automation
+| Action | Slash Invocation | Script Command |
+| :--- | :--- | :--- |
+| Start | `/preview start` | `node .agent/scripts/auto_preview.js start` |
+| Stop | `/preview stop` | `node .agent/scripts/auto_preview.js stop` |
+| Restart | `/preview restart` | `node .agent/scripts/auto_preview.js restart` |
+| Status | `/preview status` | `node .agent/scripts/auto_preview.js status` |
 
----
+Use `restart` whenever framework config files (`next.config.*`, `vite.config.*`, `tsconfig.json`, `.env`) change, because HMR does not reload startup configuration.
 
-## Commands
+## Truthful Reporting & Verification
 
-```
-/preview start    → Start the local dev server
-/preview stop     → Stop the local dev server
-/preview restart  → Restart the dev server (after config changes)
-/preview status   → Show current server status and URL
-```
+Report only observed command output:
 
----
+- Record the exact command executed, exit code, PID status, and resolved `http://localhost:<port>` URL returned by `auto_preview.js`.
+- Never fabricate `Running`, `Hot reload enabled`, or `Type checking active` lines unless confirmed by the actual process output.
+- If the port times out after 30 seconds (`TIMEOUT_SECONDS = 30`), report `STATUS: SERVER_START_TIMEOUT` with the captured stderr/stdout snippet.
 
-## Execution
+## Capability-Aware Fallbacks
 
-```bash
-# Start
-node .agent/scripts/auto_preview.js start
+- **`.agent/scripts/auto_preview.js` unavailable or unsupported runner** (e.g., Python/FastAPI, Go, non-`package.json` repo): inspect the project manifest (`pyproject.toml`, `Makefile`, `docker-compose.yml`) and run its documented local dev command directly, explicitly noting the fallback.
+- **Sandboxed / ephemeral shell**: note when a background server is only reachable inside the spawning command session rather than from external browsers.
 
-# Stop
-node .agent/scripts/auto_preview.js stop
+## Failure Handling & Cross-Platform Recovery
 
-# Restart
-node .agent/scripts/auto_preview.js restart
+| Failure | Diagnosis | Recovery |
+| :--- | :--- | :--- |
+| Port already in use | Check listener PID before killing | Windows PowerShell: `Get-NetTCPConnection -LocalPort 3000` then `Stop-Process -Id <PID>`; macOS/Linux: `lsof -i :3000` then `kill -9 <PID>`; or run with an explicit alternate `PORT` |
+| Build or compile error on boot | Server exits before binding port | Run `npx tsc --noEmit` (or framework check), fix reported errors, then re-run `start` |
+| Missing `dev`/`start` script | `auto_preview.js` cannot locate start command | Inspect `package.json` scripts and ask the user or invoke the framework CLI explicitly |
+| Stale `.preview.pid` | Previous process crashed or was terminated externally | Run `node .agent/scripts/auto_preview.js status`, remove stale PID only after verifying the port is free, then restart |
 
-# Status
-node .agent/scripts/auto_preview.js status
-```
+After 3 failed start attempts, stop and report the exact error log and port state to the user.
 
----
+## Verification-Before-Completion
 
-## Server Start Output
+Before handing off a running preview URL:
 
-```
-━━━ Dev Server Starting ━━━━━━━━━━━━━━━━━━
-
-Command:   npm run dev
-URL:       http://localhost:3000
-Status:    ✅ Running
-
-Hot reload: ✅ Enabled
-TypeScript: ✅ Type checking active
-```
-
----
-
-## Common Issues
-
-```
-Port 3000 in use:
-  → Kill: taskkill /F /IM node.exe  (Windows)
-  → OR:   lsof -i:3000 && kill -9 [PID]  (Mac/Linux)
-  → OR:   Run on different port: PORT=3001 npm run dev
-
-Build error on start:
-  → Run: npx tsc --noEmit to see TypeScript errors
-  → Fix errors first, then /preview start
-
-Config change not reflected:
-  → /preview restart (hot reload doesn't pick up next.config.js changes)
-```
-
----
-
-## When to Use /preview
-
-| Use `/preview` when...                   |                             |
-| :--------------------------------------- | :-------------------------- |
-| After code generation to visually verify | Start: `/preview start`     |
-| Config file was changed                  | Restart: `/preview restart` |
-| Done working for the session             | Stop: `/preview stop`       |
-| Checking if server is active             | Status: `/preview status`   |
-
----
-
-## After /preview — Next Steps
-
-| Outcome               | Next Command                               |
-| :-------------------- | :----------------------------------------- |
-| Preview looks correct | → `/deploy` or commit code                 |
-| Preview shows errors  | → `/debug` to analyze console/network logs |
-| Changes not updating  | → `/preview restart` to bust cache         |
-
----
+1. `status` or a real HTTP probe confirms the port is listening and returning a response.
+2. No uncaught startup crash appears in the server output.
+3. Next-step handoff is clear: run live browser checks (`ui-browser-verification-engineer`) if Chromium is available, or stop the server with `/preview stop` when finished.

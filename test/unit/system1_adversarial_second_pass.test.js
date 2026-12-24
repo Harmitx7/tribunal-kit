@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 
 const {
   collectAndRankEvidence,
@@ -25,11 +26,34 @@ const {
   orchestrateReviewers,
   detectRequiredDomains,
   createCandidateFromOutcome,
+  buildCandidateApprovalPayload,
+  approveCandidate,
   saveCandidate,
   loadCandidate,
   promoteCandidate,
   rollbackCandidate,
 } = require('../../src/system1');
+
+function signHardeningApproval(candidate, approver, agentDir) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const approvalId = `apr_${crypto.randomBytes(6).toString('hex')}`;
+  const payload = buildCandidateApprovalPayload(candidate, approver, agentDir, {
+    approvalId,
+    issuedAt,
+    expiresAt,
+  });
+  const signature = crypto.sign(null, payload, privateKey).toString('base64');
+  return {
+    approvalId,
+    issuedAt,
+    expiresAt,
+    signature,
+    approvalPublicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    authorizedApprovers: [approver],
+  };
+}
 
 describe('System-1 Adversarial Second-Pass Audit & Vulnerability Tests', () => {
   let tempDir;
@@ -262,12 +286,18 @@ describe('System-1 Adversarial Second-Pass Audit & Vulnerability Tests', () => {
         evidence_type: 'VERIFIED_TEST_RESULT',
       };
 
-      const candidate = createCandidateFromOutcome(outcome, 'EVO-atomic-test-1');
-      candidate.status = 'APPROVED';
-      candidate.approval = { approved_by: 'Human Operator', approved_at: new Date().toISOString() };
+      let candidate = createCandidateFromOutcome(outcome, 'EVO-atomic-test-1');
+      candidate.status = 'VALIDATED';
+      candidate.validation_results = { valid: true, pass_rate: 1 };
 
       const filePath = saveCandidate(candidate, tempDir);
       expect(fs.existsSync(filePath)).toBe(true);
+      candidate = approveCandidate(
+        candidate,
+        'Human Operator',
+        tempDir,
+        signHardeningApproval(candidate, 'Human Operator', tempDir),
+      );
 
       const promotion = promoteCandidate(candidate, tempDir);
       expect(promotion.promoted).toBe(true);

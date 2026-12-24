@@ -9,6 +9,7 @@
 //! 6. Section Depth — average content depth per section
 
 use anyhow::{Context, Result};
+use chrono::Datelike;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -279,11 +280,15 @@ fn compute_recency(content: &str) -> f64 {
         let parts: Vec<&str> = last_updated.split('-').collect();
         if parts.len() >= 3 {
             if let (Ok(year), Ok(month)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
-                // Score based on how recent (2026 is current year, month 9)
-                let current_months = 2026u32 * 12 + 9;
-                let date_months = year.saturating_mul(12).saturating_add(month);
-                let age_months = current_months.saturating_sub(date_months);
-                return (1.0 - (age_months as f64 / 24.0)).clamp(0.0, 1.0);
+                if (1..=12).contains(&month) {
+                    let now = chrono::Utc::now();
+                    let current_months = (now.year().max(0) as u32)
+                        .saturating_mul(12)
+                        .saturating_add(now.month());
+                    let date_months = year.saturating_mul(12).saturating_add(month);
+                    let age_months = current_months.saturating_sub(date_months);
+                    return (1.0 - (age_months as f64 / 24.0)).clamp(0.0, 1.0);
+                }
             }
         }
     }
@@ -315,9 +320,18 @@ fn compute_section_depth(body: &str) -> f64 {
 // ── Main Scoring Functions ──────────────────────────────────────────────────
 
 pub fn score_skill(skill_path: &str) -> Result<String> {
-    let path = Path::new(skill_path);
+    let verified_path = crate::commands::security::contain_cli_path(skill_path)?;
+    score_skill_verified(&verified_path, skill_path)
+}
+
+pub fn score_skill_in_root(root: &Path, skill_path: &str) -> Result<String> {
+    let verified_path = crate::commands::security::contain_path_in_root(root, skill_path)?;
+    score_skill_verified(&verified_path, skill_path)
+}
+
+fn score_skill_verified(path: &Path, display_path: &str) -> Result<String> {
     let content = fs::read_to_string(path)
-        .with_context(|| format!("Failed to read skill file: {skill_path}"))?;
+        .with_context(|| format!("Failed to read skill file: {display_path}"))?;
 
     let skill_name = path
         .parent()
@@ -385,25 +399,52 @@ pub fn score_skill_content(skill_name: &str, content: &str) -> FitnessReport {
     }
 }
 
-pub fn score_all_skills(skills_dir: &str, repo_path: &str) -> Result<String> {
-    let skills_path = Path::new(skills_dir);
+/// Pure in-memory fitness evaluation over a contained skills directory (no disk writes).
+pub fn compute_fitness_summary(skills_dir: &str) -> Result<FitnessSummary> {
+    let verified_skills = crate::commands::security::contain_cli_path(skills_dir)?;
+    compute_fitness_summary_verified(&verified_skills, skills_dir)
+}
+
+/// Pure in-memory fitness evaluation within an explicit workspace root (no disk writes).
+pub fn compute_fitness_summary_in_root(root: &Path, skills_dir: &str) -> Result<FitnessSummary> {
+    let verified_skills = crate::commands::security::contain_path_in_root(root, skills_dir)?;
+    compute_fitness_summary_verified(&verified_skills, skills_dir)
+}
+
+fn compute_fitness_summary_verified(
+    skills_path: &Path,
+    display_dir: &str,
+) -> Result<FitnessSummary> {
     if !skills_path.exists() || !skills_path.is_dir() {
-        anyhow::bail!("Skills directory not found: {skills_dir}");
+        anyhow::bail!("Skills directory not found: {display_dir}");
     }
 
     let mut reports: Vec<FitnessReport> = Vec::new();
     let mut domain_contents: HashMap<String, Vec<(String, String)>> = HashMap::new();
 
-    // Phase 1: Read all skills and group by domain
+    // Phase 1: Read all non-symlink skills and group by domain
     let entries = fs::read_dir(skills_path)
-        .with_context(|| format!("Failed to read skills directory: {skills_dir}"))?;
+        .with_context(|| format!("Failed to read skills directory: {display_dir}"))?;
 
     for entry in entries.flatten() {
-        if !entry.path().is_dir() {
+        let entry_path = entry.path();
+        let is_non_symlink_dir = fs::symlink_metadata(&entry_path)
+            .map(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
+            .unwrap_or(false);
+        if !is_non_symlink_dir {
             continue;
         }
-        let skill_md = entry.path().join("SKILL.md");
-        if !skill_md.exists() {
+        if crate::commands::security::assert_within_root(skills_path, &entry_path).is_err() {
+            continue;
+        }
+        let skill_md = entry_path.join("SKILL.md");
+        let is_non_symlink_file = fs::symlink_metadata(&skill_md)
+            .map(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+            .unwrap_or(false);
+        if !is_non_symlink_file {
+            continue;
+        }
+        if crate::commands::security::assert_within_root(skills_path, &skill_md).is_err() {
             continue;
         }
         if let Ok(content) = fs::read_to_string(&skill_md) {
@@ -498,18 +539,7 @@ pub fn score_all_skills(skills_dir: &str, repo_path: &str) -> Result<String> {
     let top_skills: Vec<FitnessReport> = reports.iter().take(10).cloned().collect();
     let bottom_skills: Vec<FitnessReport> = reports.iter().rev().take(10).cloned().collect();
 
-    // Write individual fitness files
-    let fitness_dir = Path::new(repo_path).join(".tribunal").join("fitness");
-    fs::create_dir_all(&fitness_dir)
-        .with_context(|| "Failed to create .tribunal/fitness/ directory")?;
-
-    for report in &reports {
-        let report_path = fitness_dir.join(format!("{}.json", report.skill_name));
-        let json = serde_json::to_string_pretty(report)?;
-        fs::write(&report_path, json)?;
-    }
-
-    let summary = FitnessSummary {
+    Ok(FitnessSummary {
         success: true,
         total_skills,
         scored_skills: total_skills,
@@ -517,11 +547,94 @@ pub fn score_all_skills(skills_dir: &str, repo_path: &str) -> Result<String> {
         top_skills,
         bottom_skills,
         reports,
-    };
+    })
+}
 
-    // Write summary
+#[allow(dead_code)]
+pub fn score_all_skills(skills_dir: &str, repo_path: &str) -> Result<String> {
+    score_all_skills_with_write(skills_dir, repo_path, true)
+}
+
+pub fn score_all_skills_with_write(
+    skills_dir: &str,
+    repo_path: &str,
+    write: bool,
+) -> Result<String> {
+    let verified_skills = crate::commands::security::contain_cli_path(skills_dir)?;
+    let verified_repo = crate::commands::security::contain_cli_path(repo_path)?;
+    score_all_skills_verified(&verified_skills, skills_dir, &verified_repo, write)
+}
+
+pub fn score_all_skills_in_root(root: &Path, skills_dir: &str, repo_path: &str) -> Result<String> {
+    score_all_skills_in_root_with_write(root, skills_dir, repo_path, true)
+}
+
+pub fn score_all_skills_in_root_with_write(
+    root: &Path,
+    skills_dir: &str,
+    repo_path: &str,
+    write: bool,
+) -> Result<String> {
+    let verified_skills = crate::commands::security::contain_path_in_root(root, skills_dir)?;
+    let verified_repo = crate::commands::security::contain_path_in_root(root, repo_path)?;
+    score_all_skills_verified(&verified_skills, skills_dir, &verified_repo, write)
+}
+
+fn score_all_skills_verified(
+    verified_skills: &Path,
+    skills_display: &str,
+    verified_repo: &Path,
+    write: bool,
+) -> Result<String> {
+    let summary = compute_fitness_summary_verified(verified_skills, skills_display)?;
     let summary_json = serde_json::to_string_pretty(&summary)?;
-    fs::write(fitness_dir.join("fitness-summary.json"), &summary_json)?;
+
+    if !write {
+        return Ok(summary_json);
+    }
+
+    let tribunal_dir = verified_repo.join(".tribunal");
+    crate::commands::security::assert_no_symlink(&tribunal_dir)?;
+    let fitness_dir = tribunal_dir.join("fitness");
+    crate::commands::security::assert_no_symlink(&fitness_dir)?;
+    crate::commands::security::assert_within_root(verified_repo, &fitness_dir)?;
+
+    fs::create_dir_all(&fitness_dir)
+        .with_context(|| "Failed to create .tribunal/fitness/ directory")?;
+    crate::commands::security::assert_no_symlink(&fitness_dir)?;
+    crate::commands::security::assert_within_root(verified_repo, &fitness_dir)?;
+
+    let lock_path = fitness_dir.join(".fitness.lock");
+    crate::commands::security::assert_no_symlink(&lock_path)?;
+    let mut lock_guard = crate::commands::ownership_lock::acquire_ownership_lock(
+        &lock_path,
+        crate::commands::ownership_lock::DEFAULT_TTL_MS,
+        crate::commands::ownership_lock::DEFAULT_WAIT_TIMEOUT_MS,
+        "fitness",
+    )?;
+
+    for report in &summary.reports {
+        let safe_stem = crate::commands::security::sanitize_filename_stem(&report.skill_name)?;
+        let report_path = crate::commands::security::contain_path_in_root(
+            &fitness_dir,
+            &format!("{safe_stem}.json"),
+        )?;
+        let json = serde_json::to_string_pretty(report)?;
+        crate::commands::ownership_lock::write_file_atomic(
+            &report_path,
+            json.as_bytes(),
+            Some(&lock_guard),
+        )?;
+    }
+
+    let summary_path =
+        crate::commands::security::contain_path_in_root(&fitness_dir, "fitness-summary.json")?;
+    crate::commands::ownership_lock::write_file_atomic(
+        &summary_path,
+        summary_json.as_bytes(),
+        Some(&lock_guard),
+    )?;
+    lock_guard.release()?;
 
     Ok(summary_json)
 }
@@ -695,9 +808,8 @@ Some basic content without any structured sections.
     fn test_score_well_formed_skill() {
         let temp_dir = std::env::temp_dir().join(format!("fitness_test_wf_{}", std::process::id()));
         create_well_formed_skill(&temp_dir);
-        let skill_path = temp_dir.join("test-skill").join("SKILL.md");
 
-        let result = score_skill(skill_path.to_str().unwrap()).unwrap();
+        let result = score_skill_in_root(&temp_dir, "test-skill/SKILL.md").unwrap();
         let report: FitnessReport = serde_json::from_str(&result).unwrap();
 
         assert!(
@@ -719,9 +831,8 @@ Some basic content without any structured sections.
         let temp_dir =
             std::env::temp_dir().join(format!("fitness_test_min_{}", std::process::id()));
         create_minimal_skill(&temp_dir);
-        let skill_path = temp_dir.join("minimal-skill").join("SKILL.md");
 
-        let result = score_skill(skill_path.to_str().unwrap()).unwrap();
+        let result = score_skill_in_root(&temp_dir, "minimal-skill/SKILL.md").unwrap();
         let report: FitnessReport = serde_json::from_str(&result).unwrap();
 
         assert!(
@@ -750,18 +861,27 @@ Some basic content without any structured sections.
         let repo_dir = temp_dir.join("repo");
         fs::create_dir_all(&repo_dir).unwrap();
 
-        let result =
-            score_all_skills(skills_dir.to_str().unwrap(), repo_dir.to_str().unwrap()).unwrap();
+        // Dry-run / in-memory computation does not write .tribunal/fitness
+        let dry_res =
+            score_all_skills_in_root_with_write(&temp_dir, "skills", "repo", false).unwrap();
+        let dry_summary: FitnessSummary = serde_json::from_str(&dry_res).unwrap();
+        assert_eq!(dry_summary.total_skills, 2);
+        assert!(!repo_dir.join(".tribunal").exists());
+
+        // Write mode writes atomically under OwnershipLock and cleans up lock
+        let result = score_all_skills_in_root(&temp_dir, "skills", "repo").unwrap();
         let summary: FitnessSummary = serde_json::from_str(&result).unwrap();
 
         assert!(summary.success);
         assert_eq!(summary.total_skills, 2);
         assert!(summary.average_fitness > 0.0);
 
-        // Verify files were written
+        // Verify files were written and lock released
         assert!(repo_dir
             .join(".tribunal/fitness/fitness-summary.json")
             .exists());
+        assert!(repo_dir.join(".tribunal/fitness/test-skill.json").exists());
+        assert!(!repo_dir.join(".tribunal/fitness/.fitness.lock").exists());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -776,12 +896,26 @@ Some basic content without any structured sections.
         let repo_dir = temp_dir.join("repo");
         fs::create_dir_all(&repo_dir).unwrap();
 
-        let result =
-            score_all_skills(skills_dir.to_str().unwrap(), repo_dir.to_str().unwrap()).unwrap();
+        let result = score_all_skills_in_root(&temp_dir, "empty_skills", "repo").unwrap();
         let summary: FitnessSummary = serde_json::from_str(&result).unwrap();
 
         assert!(summary.success);
         assert_eq!(summary.total_skills, 0);
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_fitness_rejects_escape_and_traversal() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("fitness_test_sec_{}", std::process::id()));
+        let skills_dir = temp_dir.join("skills");
+        fs::create_dir_all(&skills_dir).unwrap();
+        create_minimal_skill(&skills_dir);
+
+        assert!(score_skill(skills_dir.join("minimal-skill/SKILL.md").to_str().unwrap()).is_err());
+        assert!(score_all_skills_in_root(&temp_dir, "../outside", ".").is_err());
+        assert!(score_all_skills_in_root(&temp_dir, "skills", "../outside").is_err());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

@@ -1,0 +1,248 @@
+{
+  "token": "tok_2b9a554df2ebda71e59f95d477e5ecf9e971c60bff0d840a",
+  "transactionId": "tx_f789d7861c26675b",
+  "request": {
+    "requestId": "req-4",
+    "workspaceId": "test-ws",
+    "agentId": "agent-1",
+    "files": [
+      {
+        "path": "safe.js",
+        "operation": "CREATE",
+        "content": "safe",
+        "fullPath": "C:\\Users\\sunrise\\Desktop\\pfojects\\cli project\\tribunal-kit\\test\\fixtures\\cws-workspace\\safe.js"
+      }
+    ],
+    "reason": "Add safe"
+  },
+  "decision": {
+    "decision_id": "DEC-1796809254152-e66f8cf2",
+    "timestamp": "2026-12-09T09:40:54.152Z",
+    "tier": 2,
+    "tier_name": "Targeted Audit",
+    "routing": "TARGETED_REVIEW",
+    "socratic_gate": "conditional",
+    "escalated": false,
+    "escalation_reason": null,
+    "confidence": "L1",
+    "explanation": {
+      "why_tier_selected": "Classified as Targeted Audit (Tier 2). Multi-file feature edit requiring targeted domain verification.",
+      "influencing_evidence": [
+        "file:safe.js (score: 0.95)"
+      ],
+      "fired_risk_signals": [],
+      "capabilities_consulted": [
+        "evidence_engine",
+        "browser_intelligence",
+        "deterministic_heuristic",
+        "reviewer_orchestrator"
+      ],
+      "capabilities_unavailable": [
+        "laya_onnx"
+      ],
+      "fallback_used": true,
+      "monotonic_safeguards_applied": []
+    },
+    "signals": {
+      "change_lines": 1,
+      "change_files_count": 1,
+      "impact_tier_raw": 2,
+      "laya_tier": null,
+      "evidence_confidence": "L1",
+      "browser_validation_level": "NONE",
+      "browser_available": true
+    },
+    "evidence_summary": {
+      "total_evaluated": 1,
+      "total_selected": 1,
+      "critical_count": 1,
+      "confidence": "L1"
+    },
+    "reviewers": {
+      "selected": [
+        {
+          "reviewer": "logic-reviewer",
+          "reason": "directly covers primary risk domains: logic | critical priority specialist for active risk domain",
+          "risk_covered": "logic",
+          "evidence_supplied": [],
+          "expected_contribution": "Verification of state machines, API contract adherence, control flow integrity, and hallucination prevention.",
+          "score": 0.7
+        }
+      ],
+      "rejected": [
+        {
+          "reviewer": "accessibility-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "agent-shield-auditor",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "ai-code-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "anti-pattern-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "anti-slop-auditor",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "architecture-auditor",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "complexity-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "dependency-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "frontend-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "interaction-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "minimalist-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "mobile-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "performance-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "pipeline-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "precedence-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "product-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "resilience-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "schema-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "security-auditor",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "sql-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "test-coverage-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "type-safety-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "ux-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "visual-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        },
+        {
+          "reviewer": "vitals-reviewer",
+          "reason": "Zero domain overlap with active change set."
+        }
+      ],
+      "total_selected": 1,
+      "all_risks_covered": true
+    }
+  },
+  "policyResult": {
+    "action": "REVIEW_REQUIRED",
+    "reasons": [
+      "Impact tier 2 requires review."
+    ],
+    "requiresHumanApproval": false
+  },
+  "verdict": {
+    "verdict": "APPROVED",
+    "severity": "INFO",
+    "confidence": "L3",
+    "authoritative": false,
+    "executionMode": "LOCAL_TRANSPORT",
+    "trustSummary": {
+      "configuredProviderIdentity": "local",
+      "endpointTrust": "LOCAL_HTTP",
+      "transportVerified": true,
+      "executionProvenanceAuthenticated": true,
+      "claimCorrectnessVerified": false,
+      "governanceAuthorized": false
+    },
+    "reviewersExecuted": [
+      "logic-reviewer"
+    ],
+    "findingsCount": {
+      "total": 0,
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0,
+      "info": 0
+    },
+    "findings": [],
+    "conflicts": [],
+    "reason": "All 1 specialist reviewer(s) approved with zero findings.",
+    "provenance": {
+      "reviewRunId": "run_1796809254152_f162aa65",
+      "decisionId": "DEC-1796809254152-e66f8cf2",
+      "candidateDigest": "351b759c6a78535ec83d83e8337c2343d7b271e09db75ca74e88d6e0a83f2323",
+      "tier": 2,
+      "authoritative": false,
+      "timestamp": "2026-12-09T09:40:54.155Z"
+    }
+  },
+  "proposalHash": "tampered",
+  "status": "STALE_REVIEW",
+  "correction": null,
+  "requiresHumanApproval": true,
+  "nonAuthoritative": false,
+  "humanApproval": {
+    "approverId": "human_reviewer",
+    "signature": "7285b14d398b796e779fd6d0ce3d8f97f96a15b09fe1b3e3262ce3f8a3d93c10",
+    "cryptographicVerified": true,
+    "workspaceRoot": "C:\\Users\\sunrise\\Desktop\\pfojects\\cli project\\tribunal-kit\\test\\fixtures\\cws-workspace",
+    "proposalHash": "351b759c6a78535ec83d83e8337c2343d7b271e09db75ca74e88d6e0a83f2323",
+    "keyEpoch": 1,
+    "keyId": "bfdeace64e6e7878",
+    "scheme": "HMAC_SHA256",
+    "timestamp": 1796809254244
+  },
+  "provenance": {
+    "requestHash": "c97b26553e781d2ee2a74c67bbd9e2c44b105a71d94739addfe690ba665cf590",
+    "proposalHash": "351b759c6a78535ec83d83e8337c2343d7b271e09db75ca74e88d6e0a83f2323",
+    "decisionHash": "aefad4b468c597b72f9c90de240ce5a5fc56ae64ffc2dfde8cba32bcad50f5ee",
+    "reviewRunId": "run_1796809254152_f162aa65"
+  },
+  "keyEpoch": 1,
+  "keyId": "bfdeace64e6e7878",
+  "timestamp": 1796809254155,
+  "persistedDigest": "6b9c231315c509ca5240efae6564d5b122f2f5ba12cca8a8c4573eb3e17c8e2f"
+}

@@ -208,7 +208,7 @@ function main() {
   console.log('');
   console.log('┌─────────────────────────────────────────────┐');
   console.log('│  🔱 Tribunal Kit — Universal Agent Adapter  │');
-  console.log('│  v9.5.0 · 60 specialists · 235 skills       │');
+  console.log('│  v9.5.1 · 64 specialists · 398 skills       │');
   console.log('└─────────────────────────────────────────────┘');
   console.log('');
 

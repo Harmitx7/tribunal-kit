@@ -1,7 +1,7 @@
 # Tribunal Kit: Known Limitations & Technical Debt
 
 **Document:** `docs/KNOWN_LIMITATIONS.md`  
-**Version:** `9.5.0` [VERIFIED: `package.json`]  
+**Version:** `9.5.1` [VERIFIED: `package.json`]  
 **Audit Standard:** Objective Repository Discrepancy & Gap Analysis
 
 ---
@@ -33,11 +33,11 @@
 - **Description:** System-1 inference is designed to use lightweight local ONNX models via `onnxruntime-node` and `@receptron/laya` for sub-millisecond intent and anomaly classification.
 - **Limitation:** `onnxruntime-node` is listed under `optionalDependencies`. In environments where native binary compilation is unavailable or fails, System-1 seamlessly falls back to deterministic rule-based heuristics. Real neural inference is unverified in environments without optional bindings.
 
-### 2.2 Native Binary Precompilation Coverage
+### 2.2 Native Binary Precompilation Coverage & Optional Package Availability
 
-- **Status:** [DOCUMENTED: `package.json#L148-L153`, `bin/wrapper.js`]
-- **Description:** Sub-10ms execution relies on precompiled platform binaries (`@tribunal-kit/core-{darwin,linux,win32}-{arm64,x64}`).
-- **Limitation:** In custom container environments (e.g., Alpine musl Linux) or architectures without published precompiled packages, the system falls back to the pure JavaScript runtime, which incurs a ~150-250ms Node startup overhead.
+- **Status:** [DOCUMENTED: `package.json`, `.github/workflows/release.yml`, `bin/wrapper.js`]
+- **Description:** Sub-10ms execution relies on the 6 precompiled platform packages (`@tribunal-kit/core-{darwin,linux,win32}-{arm64,x64}`) built and staged by `.github/workflows/release.yml` via `build-binaries.yml`.
+- **Limitation:** Native `x86_64-unknown-linux-musl` (Alpine Linux) binaries are intentionally excluded from the 6-target release matrix (see `docs/DECISION_LOG.md` ADR-007). In custom container environments (e.g., Alpine musl Linux), architectures without published binaries, `--omit=optional` installs, or prior to a coordinated tag release publishing the `@tribunal-kit/core-*` packages to npm, `bin/wrapper.js` transparently falls back to the verified pure JavaScript runtime (`src/cli.js`), incurring ~70-250ms Node startup overhead.
 
 ---
 

@@ -45,22 +45,26 @@ const { walkDir } = require('./_utils');
 
 const RESULTS = [];
 
-function trackOk(label, ms) {
+function trackOk(label, ms, provenance = {}) {
   const timing = ms != null ? `${DIM}(${formatMs(ms)})${RESET}` : '';
   console.log(`  ${GREEN}✅ ${label}${RESET} ${timing}`);
-  RESULTS.push({ name: label, status: 'pass', ms });
+  RESULTS.push({ name: label, status: 'pass', ms, trusted: true, authoritative: true, ...provenance });
 }
 
-function trackFail(label, ms, note) {
+function trackFail(label, ms, note, provenance = {}) {
   const timing = ms != null ? `${DIM}(${formatMs(ms)})${RESET}` : '';
   console.log(`  ${RED}❌ ${label}${RESET} ${timing}`);
   if (note) console.log(`    ${note.slice(0, 500)}`);
-  RESULTS.push({ name: label, status: 'fail', ms });
+  RESULTS.push({ name: label, status: 'fail', ms, trusted: true, authoritative: true, note, ...provenance });
 }
 
-function trackSkip(label, reason) {
+function trackSkip(label, reason, provenance = {}) {
   console.log(`  ${YELLOW}⏭️  ${label} — ${reason}${RESET}`);
-  RESULTS.push({ name: label, status: 'skip' });
+  RESULTS.push({ name: label, status: 'skip', reason, authoritative: false, ...provenance });
+}
+
+function getLastResults() {
+  return RESULTS.map(r => ({ ...r }));
 }
 
 /**
@@ -73,16 +77,20 @@ function trackSkip(label, reason) {
 function isWorkspaceTrusted(cwd, options = {}) {
   if (options && (options.trusted === true || options['allow-untrusted-exec'] === true))
     return true;
-  if (
-    process.env.TRIBUNAL_WORKSPACE_TRUST === '1' ||
-    process.env.TRIBUNAL_ALLOW_UNTRUSTED_EXEC === '1'
-  )
-    return true;
+  // Security RC-A4: fail closed on env trust overrides (`TRIBUNAL_WORKSPACE_TRUST` /
+  // `TRIBUNAL_ALLOW_UNTRUSTED_EXEC`) and verify genuine tribunal-kit root identity.
   try {
-    const pkgPath = path.join(cwd, 'package.json');
-    if (fs.existsSync(pkgPath)) {
+    const kitRoot = fs.realpathSync(path.resolve(__dirname, '..', '..'));
+    const resolvedCwd = fs.realpathSync(path.resolve(cwd));
+    const pkgPath = path.join(resolvedCwd, 'package.json');
+    if (
+      resolvedCwd === kitRoot &&
+      fs.existsSync(pkgPath) &&
+      fs.existsSync(path.join(resolvedCwd, 'crates', 'core', 'Cargo.toml')) &&
+      fs.existsSync(path.join(resolvedCwd, 'bin', 'wrapper.js'))
+    ) {
       const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-      if (pkg.name === 'tribunal-kit') return true;
+      if (pkg && pkg.name === 'tribunal-kit') return true;
     }
   } catch {}
   return false;
@@ -228,13 +236,14 @@ function runAll(projectRoot, url, skipTiers, options = {}) {
       trackSkip(
         'Lint (ESLint / TSC)',
         'Workspace untrusted: skipped execution of repository linters. Pass --trusted to enable',
+        { trusted: false, authoritative: false, reason: 'untrusted_workspace' },
       );
     } else {
       if (!runCheck('ESLint', ['npx', 'eslint', '.', '--max-warnings=0'], projectRoot)) failures++;
       if (!runCheck('TypeScript', ['npx', 'tsc', '--noEmit'], projectRoot)) failures++;
     }
   } else {
-    trackSkip('Lint', 'skipped by flag');
+    trackSkip('Lint', 'skipped by flag', { trusted: isWorkspaceTrusted(projectRoot, options) });
   }
 
   // Priority 3 — Schema
@@ -252,13 +261,14 @@ function runAll(projectRoot, url, skipTiers, options = {}) {
       trackSkip(
         'Test suite',
         'Workspace untrusted: skipped execution of repository test scripts. Pass --trusted to enable',
+        { trusted: false, authoritative: false, reason: 'untrusted_workspace' },
       );
     } else {
       if (!runCheck('Test suite', ['npm', 'test', '--', '--passWithNoTests'], projectRoot))
         failures++;
     }
   } else {
-    trackSkip('Tests', 'skipped by flag');
+    trackSkip('Tests', 'skipped by flag', { trusted: isWorkspaceTrusted(projectRoot, options) });
   }
 
   // Priority 5 — UX
@@ -280,7 +290,17 @@ function runAll(projectRoot, url, skipTiers, options = {}) {
   // Priority 7 — Lighthouse / E2E
   if (url && !skipTiers.includes('e2e')) {
     console.log(sectionHeader('Lighthouse / E2E', 7));
-    if (!runCheck('Playwright E2E', ['npx', 'playwright', 'test'], projectRoot)) failures++;
+    if (!isWorkspaceTrusted(projectRoot, options)) {
+      trackFail(
+        'Playwright E2E',
+        0,
+        'Workspace untrusted: skipped execution of Playwright E2E URL check. Pass --trusted to enable',
+        { trusted: false, authoritative: false, reason: 'untrusted_workspace' },
+      );
+      failures++;
+    } else {
+      if (!runCheck('Playwright E2E', ['npx', 'playwright', 'test'], projectRoot)) failures++;
+    }
   } else if (!url) {
     trackSkip('E2E / Lighthouse', 'pass --url to enable');
   }
@@ -293,6 +313,7 @@ function runAll(projectRoot, url, skipTiers, options = {}) {
   const passCount = RESULTS.filter(r => r.status === 'pass').length;
   const failCount = RESULTS.filter(r => r.status === 'fail').length;
   const skipCount = RESULTS.filter(r => r.status === 'skip').length;
+  const untrustedCount = RESULTS.filter(r => r.trusted === false).length;
 
   console.log(`\n  ${DIM}Total: ${RESULTS.length} checks in ${formatMs(totalMs)}${RESET}`);
   console.log(
@@ -300,8 +321,12 @@ function runAll(projectRoot, url, skipTiers, options = {}) {
   );
 
   console.log();
-  if (failures === 0) {
+  if (failures === 0 && untrustedCount === 0) {
     console.log(`${GREEN}${BOLD}  ✔ All checks passed — ready to proceed.${RESET}`);
+  } else if (failures === 0 && untrustedCount > 0) {
+    console.log(
+      `${YELLOW}${BOLD}  ⚠ Non-authoritative check summary: ${untrustedCount} tier(s) untrusted/unexecuted.${RESET}`,
+    );
   } else {
     console.log(
       `${RED}${BOLD}  ✖ ${failures} tier(s) failed — fix critical issues before proceeding.${RESET}`,
@@ -359,7 +384,7 @@ function main() {
 }
 
 // ━━━ Exports for testing & programmatic use ━━━
-module.exports = { runCheck, checkSecrets, runAll };
+module.exports = { runCheck, checkSecrets, runAll, isWorkspaceTrusted, getLastResults };
 
 if (require.main === module) {
   main();

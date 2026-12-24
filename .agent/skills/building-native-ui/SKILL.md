@@ -1,8 +1,8 @@
 ---
 name: building-native-ui
-description: 'Use when building, styling, optimizing, and auditing building native ui components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Native iOS/Android React Native and Expo UI engineering ONLY: safe-area insets, FlashList virtualization, Reanimated 3 UI-thread worklets, useWindowDimensions, and Platform.select styling. Do NOT activate for responsive mobile web or browser CSS viewports.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - mobile-design
   - react-specialist
@@ -18,217 +18,97 @@ outputs:
   result: 'string'
   verification_status: 'boolean'
 trigger:
+  - 'react-native-ui'
+  - 'expo-native-ui'
+  - 'flashlist'
+  - 'reanimated-worklet'
 ---
 
-# Building Native UI — React Native & Expo Mastery
+# Building Native UI — React Native & Expo Component Architecture
 
-## Mandatory Pre-Flight Context Inspection
+Native mobile interfaces run across JS and native UI threads with real device cutouts, hardware gestures, and tight memory budgets. Every component must protect the JS thread and respect iOS/Android platform ergonomics (`references/domains/mobile/mobile-ergonomics-hig.md`).
 
-Before reading, generating, or refactoring code in the `building-native-ui` domain, inspect these 5 critical parameters:
+## Scope & Strict Non-Activation
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Activate ONLY when:** Editing or architecting **React Native or Expo native mobile components** (`react-native`, `expo`, `expo-router`, `@shopify/flash-list`, `react-native-reanimated`, `react-native-safe-area-context` verified in `package.json`).
+- **DO NOT activate when:** Building responsive mobile web layouts, CSS `@media` / `@container` breakpoints, Tailwind browser viewports, or HTML/DOM apps (route those to `adapt` or `ui-responsive-engineer`). Also do not activate for native Swift/SwiftUI (`swiftui-expert`).
 
-## Activation Boundaries
+## Precedence (T1–T7)
 
-- **Activate when:** Use when building, styling, optimizing, and auditing building native ui components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `building-native-ui` domain or is managed by a different dedicated specialist agent.
+**T1** Native safety & memory stability (virtualized lists, worklet error/cleanup safety) > **T2** Mobile accessibility (VoiceOver/TalkBack labels, Dynamic Type / font scaling, `>= 44pt` iOS / `>= 48dp` Android touch targets, Reduced Motion) > **T3** Explicit product/brand design tokens > **T4** Native navigation & platform conventions > **T5** Design system / NativeWind / StyleSheet tokens > **T6** Motion polish > **T7** Generic defaults.
 
-## 🔁 Multi-Pass Execution Protocol
+## Core Native UI Rules
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+### 1. Safe Areas & Responsive Dimensions
 
----
+- **Never wrap everything blindly in legacy `SafeAreaView`:** Wrap root in `SafeAreaProvider` and consume `useSafeAreaInsets()` where headers, bottom sheets, or floating actions actually touch notches, Dynamic Island, or home indicators.
+- **Reactive window sizing:** Use `useWindowDimensions()` instead of `Dimensions.get('window')` so split-screen, foldables, and orientation changes re-render cleanly.
+- **Platform elevation vs shadow:** Use `Platform.select({ ios: ..., android: ... })` (iOS `shadow*` props vs Android `elevation`), and keep `Platform.OS` checks dynamic or in `Platform.select`, not broken inside static assumptions.
 
-## 🛠️ Technical Architecture & Reference Recipes
+### 2. List Virtualization (Protect OOM & Blank Frames)
 
-## Hallucination Traps (Read First)
+- Never render unbounded datasets in `<ScrollView>{items.map(...)}</ScrollView>`.
+- Prefer `@shopify/flash-list` (`FlashList`) for large/complex feeds with **required** `estimatedItemSize`, stable `keyExtractor`, and `getItemType` for heterogeneous rows. Use `FlatList` only when `FlashList` is not installed and dataset size is modest.
 
-- ❌ `SafeAreaView` wrapping everything -> ✅ Use `SafeAreaProvider` + `useSafeAreaInsets()` for granular control
-- ❌ Using `ScrollView` for long lists -> ✅ `FlatList` or `FlashList` for virtualized rendering; ScrollView renders ALL items
-- ❌ `Dimensions.get('window')` for responsive layouts -> ✅ Use `useWindowDimensions()` hook (reactive to rotation/resize)
-- ❌ Animating with `Animated.timing` by default -> ✅ Use `Reanimated 3` with `useSharedValue` for 120fps worklet-based animations
+### 3. UI-Thread Animations (Reanimated)
 
----
+- Never drive interactive drag/scroll physics with `setState` or legacy JS-thread `Animated.timing` across the bridge.
+- Keep `useSharedValue` + `useAnimatedStyle` on the UI thread with `react-native-reanimated`, animate GPU-safe properties (`transform`, `opacity`), and check `useReducedMotion()` to snap or shorten non-essential transitions.
 
-A mobile app isn't a website confined to a small screen.
-60 FPS is not a goal; it is a rigid requirement. The JS thread is a fragile bottleneck.
+```tsx
+import { useEffect } from 'react';
+import { Pressable, Text } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
----
+export function TactileCard({ label, onPress }: { label: string; onPress: () => void }) {
+  const scale = useSharedValue(1);
+  const reducedMotion = useReducedMotion();
 
-## 1. The Expo Router Architecture
+  useEffect(() => () => cancelAnimation(scale), [scale]);
 
-File-based routing replaces legacy imperative React Navigation boilerplates.
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
-```typescript
-// Directory structure dictates routes
-// app/
-// ├── _layout.tsx      (Global wrap, e.g. Stack or Tabs)
-// ├── index.tsx        (Matches '/')
-// ├── (auth)/          (Route group, invisible in URL)
-// │   └── login.tsx    (Matches '/login')
-// └── user/
-//     └── [id].tsx     (Dynamic route, matches '/user/123')
-
-// Link navigation (Strongly typed in Expo Router v3+)
-import { Link, router } from 'expo-router';
-
-export default function Home() {
   return (
-    <View>
-      {/* Declarative */}
-      <Link href="/user/123" asChild>
-        <Pressable><Text>Go to Profile</Text></Pressable>
-      </Link>
-
-      {/* Imperative */}
-      <Button onPress={() => router.push('/(auth)/login')} title="Login" />
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      onPressIn={() => {
+        scale.value = reducedMotion ? 0.98 : withSpring(0.97, { damping: 18, stiffness: 320 });
+      }}
+      onPressOut={() => {
+        scale.value = reducedMotion ? 1 : withSpring(1, { damping: 18, stiffness: 320 });
+      }}
+      onPress={onPress}
+      style={{ minHeight: 48, minWidth: 48 }}
+    >
+      <Animated.View style={animStyle}>
+        <Text>{label}</Text>
+      </Animated.View>
+    </Pressable>
   );
 }
 ```
 
----
+### 4. Expo Router Integration
 
-## 2. Platform Nuances & Safe Areas
+For file-based native navigation (`app/_layout.tsx`, route groups `(auth)/`, dynamic `[id].tsx`, typed `<Link>` and `router.push`), follow `references/domains/mobile/expo-router-v4-navigation.md` or pair with `expo-router-v4`.
 
-Mobile devices have notches, home indicators, and varied status bars.
+## Capability-Aware Fallbacks & Failure Handling
 
-```typescript
-// ❌ BAD: Ignoring notches
-export const Header = () => <View style={{ paddingTop: 20 }} />
+- **Verify `package.json` first:** Do not import `@shopify/flash-list`, `react-native-reanimated`, or `expo-router` if absent—fall back to `FlatList` (`removeClippedSubviews`, `windowSize`) or standard React Navigation while noting the upgrade path.
+- **No iOS/Android simulator available:** Run TypeScript (`tsc --noEmit`) and ESLint/lint_runner checks, and explicitly report device FPS, safe-area inset rendering, and gesture feel as `UNVERIFIED_NO_SIMULATOR`.
 
-// ✅ GOOD: react-native-safe-area-context
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+## Verification Criteria
 
-export const Header = () => {
-  const insets = useSafeAreaInsets();
-  return (
-    <View style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
-      <Text>Header Content</Text>
-    </View>
-  );
-}
-
-// ✅ Platform-specific logic
-import { Platform, StyleSheet } from 'react-native';
-
-const styles = StyleSheet.create({
-  shadow: {
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2 },
-      android: { elevation: 4 }, // Android requires elevation for shadows
-    }),
-  }
-});
-```
-
----
-
-## 3. High-Performance Animations (Reanimated)
-
-Never animate over the React Native bridge. Keep animations strictly on the native UI thread using `react-native-reanimated`.
-
-```typescript
-// ❌ BAD: Animated.Value across the bridge, or setState driven animations
-// setState -> JS Thread calculate -> Bridge JSON -> Native UI (Drops frames!)
-
-// ✅ GOOD: Reanimated UI thread execution
-import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
-
-export function BouncyBox() {
-  const offset = useSharedValue(0); // Lives natively
-
-  const animatedStyles = useAnimatedStyle(() => {
-    return {
-      transform: [{ translateY: offset.value }], // Syncs natively
-    };
-  });
-
-  return (
-    <>
-      <Animated.View style={[styles.box, animatedStyles]} />
-      <Button onPress={() => (offset.value = withSpring(Math.random() * 255))} title="Bounce" />
-    </>
-  );
-}
-```
-
----
-
-## 4. List Performance
-
-FlatList rendering is the #1 cause of React Native app crashes due to OOM (Out of Memory).
-
-```typescript
-import { FlashList } from "@shopify/flash-list";
-
-// ❌ BAD: Standard ScrollView for massive lists
-// Maps every item instantly. Crashes on large data sets.
-
-// ❌ MEDIOCRE: FlatList
-// Blank spaces when scrolling fast due to JS thread bridge bottlenecks.
-
-// ✅ BEST: FlashList (Shopify)
-// Recycles views instantly like native UICollectionView / RecyclerView.
-export function FastList({ data }) {
-  return (
-    <FlashList
-      data={data}
-      renderItem={({ item }) => <Text>{item.title}</Text>}
-      estimatedItemSize={50} // CRUCIAL for performance
-    />
-  );
-}
-```
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Verified target codebase is native React Native / Expo (not responsive web CSS).
+2. Large lists use `FlashList` (with `estimatedItemSize`) or `FlatList`, never `ScrollView`.
+3. Touch targets satisfy `>= 44x44pt` (iOS) / `>= 48x48dp` (Android) with `accessibilityRole` / `accessibilityLabel`.
+4. Animations run via Reanimated worklets with `cancelAnimation` cleanup and `useReducedMotion()` support.
+5. `useSafeAreaInsets()` and `useWindowDimensions()` handle cutouts and orientation changes.

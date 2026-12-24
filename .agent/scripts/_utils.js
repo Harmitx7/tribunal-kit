@@ -332,44 +332,149 @@ function runCommand(cmd, args = [], opts = {}) {
 
 const crypto = require('crypto');
 
+// Known stale/defective pre-RC frozen binary SHA-256 digests that must never execute.
+const BLOCKED_BINARY_SHA256 = new Set([
+  'e4a3f9237ac6c207408f2b8c287d99454c466dea2ff7dbb4a68724b54639e956',
+  'f7d4ea1966f0a1e2638842d2d5e88b121de1905908297b08c4b1805f5e094853',
+  '555ea608a66641ccd942d6b994ff982d36ff06316dc2028b780f5f060effe919',
+]);
+
+function isCanonicalPathContained(rootDir, targetPath) {
+  try {
+    const realRoot = fs.realpathSync(rootDir);
+    const realTarget = fs.realpathSync(targetPath);
+    const rel = path.relative(realRoot, realTarget);
+    if (!rel) return true;
+    return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  } catch {
+    return false;
+  }
+}
+
+function isGenuineKitDevRoot(kitRoot) {
+  try {
+    if (!fs.existsSync(path.join(kitRoot, 'Cargo.toml'))) return false;
+    if (!fs.existsSync(path.join(kitRoot, 'crates', 'core', 'Cargo.toml'))) return false;
+    const pkgPath = path.join(kitRoot, 'package.json');
+    if (!fs.existsSync(pkgPath)) return false;
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return Boolean(pkg && pkg.name === 'tribunal-kit');
+  } catch {
+    return false;
+  }
+}
+
+function extractManifestSha256(checksums, key, binName) {
+  if (!checksums || typeof checksums !== 'object') return null;
+  const raw = checksums[key] || checksums[binName];
+  if (typeof raw === 'string' && /^[a-f0-9]{64}$/i.test(raw.trim())) {
+    return raw.trim().toLowerCase();
+  }
+  if (raw && typeof raw === 'object' && typeof raw.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(raw.sha256.trim())) {
+    return raw.sha256.trim().toLowerCase();
+  }
+  return null;
+}
+
 /**
  * Verify binary integrity using SHA-256 digest against an embedded/manifest hash.
  * @param {string} binPath
+ * @param {object} [options]
  * @returns {boolean}
  */
-function verifyBinaryIntegrity(binPath) {
-  if (!binPath || typeof binPath !== 'string' || !fs.existsSync(binPath)) {
+function verifyBinaryIntegrity(binPath, options = {}) {
+  if (!binPath || typeof binPath !== 'string') {
     return false;
   }
+  const resolvedBin = path.resolve(binPath);
   try {
-    if (process.env.TRIBUNAL_TEST_EXPECTED_HASH) {
-      const fileBuf = fs.readFileSync(binPath);
-      const actualHash = crypto.createHash('sha256').update(fileBuf).digest('hex');
-      return actualHash.toLowerCase() === process.env.TRIBUNAL_TEST_EXPECTED_HASH.toLowerCase();
+    if (!fs.existsSync(resolvedBin) || !fs.statSync(resolvedBin).isFile()) {
+      return false;
     }
 
-    const checksumsPath = path.resolve(__dirname, '..', '..', 'bin', 'checksums.json');
-    if (fs.existsSync(checksumsPath)) {
-      const checksums = JSON.parse(fs.readFileSync(checksumsPath, 'utf8'));
-      const key = `${process.platform}-${process.arch}`;
-      const expected = checksums[key] || checksums[path.basename(binPath)];
-      if (expected) {
-        const fileBuf = fs.readFileSync(binPath);
-        const actualHash = crypto.createHash('sha256').update(fileBuf).digest('hex');
-        return actualHash.toLowerCase() === expected.toLowerCase();
+    const fileBuf = fs.readFileSync(resolvedBin);
+    const actualHash = crypto.createHash('sha256').update(fileBuf).digest('hex').toLowerCase();
+
+    // Unconditionally reject known stale/defective pre-RC binary digests.
+    if (BLOCKED_BINARY_SHA256.has(actualHash)) {
+      return false;
+    }
+
+    const kitRoot = path.resolve(__dirname, '..', '..');
+
+    // Confine TRIBUNAL_TEST_EXPECTED_HASH strictly to genuine dev repo Jest test runner contexts.
+    const isJestRunner =
+      process.env.NODE_ENV === 'test' &&
+      typeof process.env.JEST_WORKER_ID === 'string' &&
+      process.env.JEST_WORKER_ID.trim().length > 0;
+    const isDevTestContext =
+      isJestRunner &&
+      isGenuineKitDevRoot(kitRoot) &&
+      fs.existsSync(path.join(kitRoot, 'test'));
+    if (isDevTestContext && process.env.TRIBUNAL_TEST_EXPECTED_HASH) {
+      return actualHash === process.env.TRIBUNAL_TEST_EXPECTED_HASH.trim().toLowerCase();
+    }
+
+    const key = `${process.platform}-${process.arch}`;
+    const binName = path.basename(resolvedBin);
+
+    if (options && options.pkgDir) {
+      if (!isCanonicalPathContained(options.pkgDir, resolvedBin)) {
+        return false;
+      }
+      if (options.expectedPkgName) {
+        const pkgJsonPath = path.join(options.pkgDir, 'package.json');
+        if (!fs.existsSync(pkgJsonPath)) return false;
+        const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+        if (!pkg || pkg.name !== options.expectedPkgName) return false;
+        if (Array.isArray(pkg.os) && !pkg.os.includes(process.platform)) return false;
+        if (Array.isArray(pkg.cpu) && !pkg.cpu.includes(process.arch)) return false;
+      }
+
+      const pkgManifests = [
+        path.join(options.pkgDir, 'checksums.json'),
+        path.join(options.pkgDir, 'bin', 'checksums.json'),
+      ];
+      for (const checksumsPath of pkgManifests) {
+        if (fs.existsSync(checksumsPath)) {
+          const checksums = JSON.parse(fs.readFileSync(checksumsPath, 'utf8'));
+          const expected = extractManifestSha256(checksums, key, binName);
+          if (!expected) {
+            return false;
+          }
+          return actualHash === expected;
+        }
+      }
+      // Production optional packages must be positively authenticated via checksums.json.
+      return false;
+    }
+
+    const kitManifestPaths = [path.join(kitRoot, 'bin', 'checksums.json')];
+    try {
+      const tkPkgPath = require.resolve('tribunal-kit/package.json');
+      const tkChecksums = path.join(path.dirname(tkPkgPath), 'bin', 'checksums.json');
+      if (!kitManifestPaths.includes(tkChecksums)) {
+        kitManifestPaths.push(tkChecksums);
+      }
+    } catch {}
+
+    for (const checksumsPath of kitManifestPaths) {
+      if (fs.existsSync(checksumsPath)) {
+        const checksums = JSON.parse(fs.readFileSync(checksumsPath, 'utf8'));
+        const expected = extractManifestSha256(checksums, key, binName);
+        if (!expected) {
+          return false;
+        }
+        return actualHash === expected;
       }
     }
 
-    const repoCargoToml = path.resolve(__dirname, '..', '..', 'Cargo.toml');
-    const repoTargetDir = path.resolve(__dirname, '..', '..', 'target');
-    const cratesTargetDir = path.resolve(__dirname, '..', '..', 'crates', 'core', 'target');
-    const resolvedBin = path.resolve(binPath);
-
-    if (
-      fs.existsSync(repoCargoToml) &&
-      (resolvedBin.startsWith(repoTargetDir) || resolvedBin.startsWith(cratesTargetDir))
-    ) {
-      return true;
+    if (isGenuineKitDevRoot(kitRoot)) {
+      const targetRoots = [
+        path.join(kitRoot, 'target'),
+        path.join(kitRoot, 'crates', 'core', 'target'),
+      ];
+      return targetRoots.some(rootDir => fs.existsSync(rootDir) && isCanonicalPathContained(rootDir, resolvedBin));
     }
 
     return false;
@@ -388,7 +493,8 @@ function getBinaryPath() {
   if (
     process.env.TRIBUNAL_FORCE_JS === '1' ||
     process.env.TRIBUNAL_FORCE_JS === 'true' ||
-    process.env.TK_DISABLE_RUST === '1'
+    process.env.TK_DISABLE_RUST === '1' ||
+    process.env.TK_DISABLE_RUST === 'true'
   ) {
     return null;
   }
@@ -407,27 +513,20 @@ function getBinaryPath() {
       path.resolve(pkgDir, `tribunal-core${ext}`),
     ];
     for (const cand of candidatePaths) {
-      if (fs.existsSync(cand) && verifyBinaryIntegrity(cand)) {
+      if (
+        fs.existsSync(cand) &&
+        verifyBinaryIntegrity(cand, { pkgDir, expectedPkgName: pkgName })
+      ) {
         return cand;
       }
     }
   } catch {}
 
-  const repoCargoToml = path.resolve(__dirname, '..', '..', 'Cargo.toml');
-  if (fs.existsSync(repoCargoToml)) {
+  const kitRoot = path.resolve(__dirname, '..', '..');
+  if (isGenuineKitDevRoot(kitRoot)) {
     const trustedDevCandidates = [
-      path.resolve(__dirname, '..', '..', 'target', 'release', `tribunal-core${ext}`),
-      path.resolve(
-        __dirname,
-        '..',
-        '..',
-        'crates',
-        'core',
-        'target',
-        'release',
-        `tribunal-core${ext}`,
-      ),
-      path.resolve(__dirname, '..', '..', 'bin', `tribunal-core${ext}`),
+      path.join(kitRoot, 'target', 'release', `tribunal-core${ext}`),
+      path.join(kitRoot, 'crates', 'core', 'target', 'release', `tribunal-core${ext}`),
     ];
     for (const cand of trustedDevCandidates) {
       if (fs.existsSync(cand) && verifyBinaryIntegrity(cand)) {
@@ -487,6 +586,8 @@ module.exports = {
   runCommand,
   // Native binary resolution
   getBinaryPath,
+  verifyBinaryIntegrity,
+  BLOCKED_BINARY_SHA256,
   // Security
   assertWithinRoot,
 };

@@ -13,11 +13,13 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const {
   createEvolutionProposal,
   validateEvolutionProposal,
   loadEvolutionProposals,
   approveEvolutionProposal,
+  buildEvolutionApprovalPayload,
 } = require('../../src/evolution/engine');
 const {
   recordRejection,
@@ -116,10 +118,35 @@ describe('SkillOpt v2 — Closed-Loop Evidence-Certified Skill Optimization', ()
     expect(proposals[0].status).toBe('PROPOSED');
     expect(proposals[0].approval).toBeNull();
 
-    // Human approves proposal
-    const approved = approveEvolutionProposal(proposal.proposal_id, 'Human Reviewer', tmpAgentDir);
+    // Unconfigured / unsigned string approval fails closed
+    expect(() => approveEvolutionProposal(proposal.proposal_id, 'Human Reviewer', tmpAgentDir)).toThrow(
+      /ERR_HUMAN_AUTHORIZATION_UNAVAILABLE/,
+    );
+
+    // Human approves proposal with Ed25519 signature bound to proposal, target, workspace, and expiry
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const issuedAt = Date.now();
+    const expiresAt = issuedAt + 60000;
+    const approvalId = 'apr-skillopt-1';
+    const payload = buildEvolutionApprovalPayload(proposal, 'Human Reviewer', tmpAgentDir, {
+      approvalId,
+      issuedAt,
+      expiresAt,
+    });
+    const signature = crypto.sign(null, payload, privateKey).toString('base64');
+
+    const approved = approveEvolutionProposal(proposal.proposal_id, 'Human Reviewer', tmpAgentDir, {
+      approvalId,
+      issuedAt,
+      expiresAt,
+      signature,
+      approvalPublicKey: pubPem,
+      authorizedApprovers: ['Human Reviewer'],
+    });
     expect(approved.status).toBe('APPROVED');
     expect(approved.approval.human_gate_cleared).toBe(true);
+    expect(approved.approval.cryptographic_verified).toBe(true);
 
     proposals = loadEvolutionProposals(tmpAgentDir);
     expect(proposals[0].status).toBe('APPROVED');
@@ -146,15 +173,43 @@ describe('SkillOpt v2 — Closed-Loop Evidence-Certified Skill Optimization', ()
     const { saveEvolutionProposal } = require('../../src/evolution/engine');
     saveEvolutionProposal(proposal, tmpAgentDir);
 
-    const { cmdLearn } = require('../../src/commands/learn');
-    // Run learn with --approve and explicit target path
-    await cmdLearn(
-      {
-        approve: proposal.proposal_id,
-        path: tmpWorkspace,
-      },
-      true,
-    );
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const issuedAt = Date.now();
+    const expiresAt = issuedAt + 60000;
+    const approvalId = 'apr-skillopt-cli-1';
+    const payload = buildEvolutionApprovalPayload(proposal, 'Human Maintainer', tmpAgentDir, {
+      approvalId,
+      issuedAt,
+      expiresAt,
+    });
+    const signature = crypto.sign(null, payload, privateKey).toString('base64');
+
+    const prevKey = process.env.TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY;
+    const prevApprovers = process.env.TRIBUNAL_WRITE_APPROVERS;
+    process.env.TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY = pubPem;
+    process.env.TRIBUNAL_WRITE_APPROVERS = 'Human Maintainer';
+    try {
+      const { cmdLearn } = require('../../src/commands/learn');
+      // Run learn with --approve and cryptographic CLI proof
+      await cmdLearn(
+        {
+          approve: proposal.proposal_id,
+          path: tmpWorkspace,
+          approver: 'Human Maintainer',
+          signature,
+          'approval-id': approvalId,
+          'issued-at': issuedAt,
+          'expires-at': expiresAt,
+        },
+        true,
+      );
+    } finally {
+      if (prevKey === undefined) delete process.env.TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY;
+      else process.env.TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY = prevKey;
+      if (prevApprovers === undefined) delete process.env.TRIBUNAL_WRITE_APPROVERS;
+      else process.env.TRIBUNAL_WRITE_APPROVERS = prevApprovers;
+    }
 
     // Verify skill file on disk was updated
     const written = fs.readFileSync(skillPath, 'utf8');

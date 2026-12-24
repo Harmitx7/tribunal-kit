@@ -1,7 +1,8 @@
 'use strict';
 
-const _fs = require('fs');
-const _path = require('path');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const {
   EVIDENCE_TRUST_LEVELS,
   CLAIM_STATUS: _CLAIM_STATUS,
@@ -14,6 +15,21 @@ const {
 } = require('../../.agent/scripts/skill_certification_engine');
 
 describe('skill_certification_engine Unit Tests', () => {
+  let tmpDir;
+  let prevLedgerEnv;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-cert-eng-'));
+    prevLedgerEnv = process.env.TRIBUNAL_SKILL_CERT_LEDGER_PATH;
+    process.env.TRIBUNAL_SKILL_CERT_LEDGER_PATH = path.join(tmpDir, 'cert_ledger.jsonl');
+  });
+
+  afterEach(() => {
+    if (prevLedgerEnv === undefined) delete process.env.TRIBUNAL_SKILL_CERT_LEDGER_PATH;
+    else process.env.TRIBUNAL_SKILL_CERT_LEDGER_PATH = prevLedgerEnv;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
   it('1. Verifies evidence trust hierarchy invariants', () => {
     expect(EVIDENCE_TRUST_LEVELS.E0.certifiable).toBe(false);
     expect(EVIDENCE_TRUST_LEVELS.E1.certifiable).toBe(false);

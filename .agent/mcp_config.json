@@ -2,8 +2,11 @@
   "mcpServers": {
     "tribunal-kit": {
       "command": "node",
-      "args": [".agent/scripts/mcp_server.js"],
-      "env": { "NODE_ENV": "production" }
+      "args": ["./node_modules/tribunal-kit/bin/mcp-server.js"],
+      "env": {
+        "NODE_ENV": "production",
+        "TRIBUNAL_AUTOPILOT_ROOT": "."
+      }
     },
     "context7": {
       "command": "npx",

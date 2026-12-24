@@ -3,14 +3,19 @@ name: Release & Publish NPM
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]*.[0-9]*.[0-9]*'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Perform dry-run only (do not actually publish)'
+        description: 'Perform dry-run staging only (do not publish to npm or GitHub Releases)'
         required: true
         type: boolean
         default: true
+      publish_approved:
+        description: 'Explicit human gate confirmation (only active when dry_run=false and environment approves)'
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -20,10 +25,13 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Pre-Release Gate
+  # Step 1: Metadata, Supply Chain & Test Preflight
+  preflight:
+    name: Step 1 — Preflight & Supply Chain Gate
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -36,14 +44,52 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Verify exact semver tag and package.json version alignment
+        id: meta
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const { version } = require('./package.json');
+          if (!/^\d+\.\d+\.\d+$/.test(version)) {
+            console.error(`Invalid strict semver package.json version: ${version}`);
+            process.exit(1);
+          }
+          const eventName = process.env.GITHUB_EVENT_NAME;
+          const ref = process.env.GITHUB_REF || '';
+          const expectedRef = `refs/tags/v${version}`;
+          if (eventName === 'push' || (process.env.INPUT_DRY_RUN === 'false' && ref.startsWith('refs/tags/'))) {
+            if (!/^refs\/tags\/v\d+\.\d+\.\d+$/.test(ref) || ref !== expectedRef) {
+              console.error(`Expected exact release tag ${expectedRef}; got ${ref}`);
+              process.exit(1);
+            }
+          }
+          if (process.env.GITHUB_OUTPUT) {
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+          }
+          NODE
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Sync skills and references
-        run: node scripts/sync-skills.js
+      - name: Enforce CI supply-chain policy check
+        run: node scripts/ci_supply_chain_check.js
 
-      - name: Verify release metadata and public claims
+      - name: Verify release metadata and public count claims
         run: node scripts/sync-version.js
+
+      - name: Check skills and references parity (read-only)
+        run: node scripts/sync-skills.js --check
+
+      - name: Validate payload and capability manifest
+        run: npm run validate-payload
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run Type Check
+        run: npm run typecheck
 
       - name: Security audit
         run: npm audit --audit-level=high
@@ -51,18 +97,26 @@ jobs:
       - name: Run test suite with coverage
         run: npm test
 
-      - name: Verify package tarball integrity
-        run: npm pack --dry-run
+      - name: Verify phase engine contracts
+        run: npm run test:engines
 
-  publish-npm:
-    name: Publish to NPM with Provenance
-    needs: [validate]
+      - name: Enforce governance coverage
+        run: node ./node_modules/jest/bin/jest.js --config jest.governance.config.cjs --runInBand --coverage
+
+  # Step 2: 6-Target Native Rust Test + Release Build + Native Probes
+  build-binaries:
+    name: Step 2 — Build & Probe 6-Target Native Binaries
+    needs: [preflight]
+    uses: ./.github/workflows/build-binaries.yml
+    with:
+      expected_version: ${{ needs.preflight.outputs.version }}
+
+  # Step 3: Isolated Core & Root Packaging + Contaminant & Digest Verification
+  package-bundle:
+    name: Step 3 — Isolated Core & Root Tarball Packaging
+    needs: [preflight, build-binaries]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
-      id-token: write # Required for npm provenance / OIDC trusted publishing
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -73,18 +127,1095 @@ jobs:
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 22
-          registry-url: 'https://registry.npmjs.org'
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Sync skills and references
-        run: node scripts/sync-skills.js
+      - name: Download built binary artifacts into isolated staging dir
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          pattern: tribunal-core-*
+          path: ${{ runner.temp }}/bins
+          merge-multiple: true
 
-      - name: Publish to NPM with SLSA Provenance
-        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run) }}
+      - name: Download probe reports
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          pattern: probe-report-*
+          path: ${{ runner.temp }}/probe-reports
+          merge-multiple: true
+
+      - name: Strictly package all 6 @tribunal-kit/core-* tarballs in isolated output dir
         run: |
-          npm publish --provenance --access public
+          node scripts/package-cores.js \
+            --pack \
+            --strict \
+            --clean-output \
+            --source-dir "${{ runner.temp }}/bins" \
+            --output-dir "${{ runner.temp }}/npm-packages"
+
+      - name: Pack root tribunal-kit tarball without mutating scripts
+        run: |
+          mkdir -p "${{ runner.temp }}/root-pack"
+          npm run clean:pycache
+          node scripts/sync-skills.js --check
+          npm pack --ignore-scripts --pack-destination "${{ runner.temp }}/root-pack"
+
+      - name: Verify tarballs for contaminant leaks and compute SHA-256 + SRI integrity
+        shell: bash
         env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          node <<'NODE'
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const path = require('path');
+          const { execFileSync } = require('child_process');
+          const { PLATFORMS } = require('./scripts/package-cores');
+
+          const tempDir = process.env.RUNNER_TEMP_DIR;
+          const binsDir = path.join(tempDir, 'bins');
+          const pkgOutDir = path.join(tempDir, 'npm-packages');
+          const rootPackDir = path.join(tempDir, 'root-pack');
+          const stageDir = path.join(tempDir, 'staged-bundle');
+
+          fs.mkdirSync(path.join(stageDir, 'binaries'), { recursive: true });
+          fs.mkdirSync(path.join(stageDir, 'cores'), { recursive: true });
+          fs.mkdirSync(path.join(stageDir, 'root'), { recursive: true });
+          fs.mkdirSync(path.join(stageDir, 'reports'), { recursive: true });
+
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const ver = pkg.version;
+          const integrityRecords = [];
+          const checksumLines = [];
+
+          const digestFile = filePath => {
+            const buf = fs.readFileSync(filePath);
+            return {
+              sha256: crypto.createHash('sha256').update(buf).digest('hex'),
+              integrity: 'sha512-' + crypto.createHash('sha512').update(buf).digest('base64'),
+              sizeBytes: buf.length,
+            };
+          };
+
+          for (const target of PLATFORMS) {
+            const pkgName = `@tribunal-kit/core-${target.platform}-${target.arch}`;
+            const tgzName = `tribunal-kit-core-${target.platform}-${target.arch}-${ver}.tgz`;
+            const tgzSrc = path.join(pkgOutDir, `core-${target.platform}-${target.arch}`, tgzName);
+            if (!fs.existsSync(tgzSrc)) {
+              throw new Error(`Missing packed core tarball: ${tgzSrc}`);
+            }
+            const tgzDst = path.join(stageDir, 'cores', tgzName);
+            fs.copyFileSync(tgzSrc, tgzDst);
+            const d = digestFile(tgzDst);
+            integrityRecords.push({ package: pkgName, version: ver, filename: `cores/${tgzName}`, ...d });
+            checksumLines.push(`${d.sha256}  cores/${tgzName}`);
+          }
+
+          for (const f of fs.readdirSync(binsDir).sort()) {
+            const src = path.join(binsDir, f);
+            if (!fs.statSync(src).isFile()) continue;
+            const dst = path.join(stageDir, 'binaries', f);
+            fs.copyFileSync(src, dst);
+            const d = digestFile(dst);
+            checksumLines.push(`${d.sha256}  binaries/${f}`);
+          }
+
+          const rootTgzName = `tribunal-kit-${ver}.tgz`;
+          const rootTgzSrc = path.join(rootPackDir, rootTgzName);
+          if (!fs.existsSync(rootTgzSrc)) {
+            throw new Error(`Missing packed root tarball: ${rootTgzSrc}`);
+          }
+          const members = execFileSync('tar', ['-tzf', rootTgzSrc], { encoding: 'utf8' })
+            .split(/\r?\n/)
+            .filter(Boolean);
+          const forbidden = /(^|\/)(\.env($|\.(?!example$))|custody_state\.json$|approval_token|wal\.json$|\.wal\.json$|seg-.*\.jsonl$|session\.jsonl$|\.agent_session\.json$|telemetry.*\.jsonl$|\.custody_key|\.memory\.(idx|tombstones\.json)$|consumed_(tokens|approvals)\.json$|__pycache__\/|\.(pyc|pyo|pyd|pem|key|p12|pfx|lock|bak|log)$|id_rsa)/i;
+          const leaked = members.filter(m => forbidden.test(m.replace(/^package\//, '')));
+          if (leaked.length > 0) {
+            throw new Error(`Contaminant files detected in root tarball: ${leaked.join(', ')}`);
+          }
+          if (!members.some(m => m.endsWith('.env.example'))) {
+            throw new Error('Expected benign .env.example template was unexpectedly stripped from root tarball');
+          }
+
+          const rootTgzDst = path.join(stageDir, 'root', rootTgzName);
+          fs.copyFileSync(rootTgzSrc, rootTgzDst);
+          const rootDigest = digestFile(rootTgzDst);
+          integrityRecords.push({ package: 'tribunal-kit', version: ver, filename: `root/${rootTgzName}`, ...rootDigest });
+          checksumLines.push(`${rootDigest.sha256}  root/${rootTgzName}`);
+
+          const probeReportsDir = path.join(tempDir, 'probe-reports');
+          if (fs.existsSync(probeReportsDir)) {
+            for (const f of fs.readdirSync(probeReportsDir)) {
+              fs.copyFileSync(path.join(probeReportsDir, f), path.join(stageDir, 'reports', f));
+            }
+          }
+
+          fs.writeFileSync(path.join(stageDir, 'checksums.txt'), checksumLines.join('\n') + '\n');
+          fs.writeFileSync(
+            path.join(stageDir, 'tarball-integrity.json'),
+            JSON.stringify({ version: ver, packages: integrityRecords }, null, 2) + '\n',
+          );
+          NODE
+
+      - name: Upload staged packages for cross-platform smoke verification
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: staged-packages
+          path: ${{ runner.temp }}/staged-bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  # Step 4: Cross-Platform Consumer Smoke Matrix (Mode A Staged Core + Mode B --omit=optional)
+  cross-platform-smoke:
+    name: Step 4 — Smoke Matrix (${{ matrix.platform }}-${{ matrix.arch }})
+    needs: [preflight, package-bundle]
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin
+            arch: arm64
+            os: macos-latest
+          - platform: darwin
+            arch: x64
+            os: macos-15-intel
+          - platform: linux
+            arch: arm64
+            os: ubuntu-24.04-arm
+          - platform: linux
+            arch: x64
+            os: ubuntu-22.04
+          - platform: win32
+            arch: arm64
+            os: windows-11-arm
+          - platform: win32
+            arch: x64
+            os: windows-latest
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+
+      - name: Download staged release packages
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: staged-packages
+          path: ${{ runner.temp }}/staged-bundle
+
+      - name: Run Mode A (Staged Core Optional Install) & Mode B (--omit=optional JS Fallback) Smoke Tests
+        shell: bash
+        env:
+          SMOKE_PLATFORM: ${{ matrix.platform }}
+          SMOKE_ARCH: ${{ matrix.arch }}
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          STAGE_DIR: ${{ runner.temp }}/staged-bundle
+          RUNNER_OS_NAME: ${{ runner.os }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const os = require('os');
+          const path = require('path');
+          const { execFileSync, spawnSync } = require('child_process');
+
+          const ver = process.env.EXPECTED_VERSION;
+          const plat = process.env.SMOKE_PLATFORM;
+          const arch = process.env.SMOKE_ARCH;
+          const stageDir = path.resolve(process.env.STAGE_DIR);
+          const rootTgz = path.join(stageDir, 'root', `tribunal-kit-${ver}.tgz`);
+          const coreTgz = path.join(stageDir, 'cores', `tribunal-kit-core-${plat}-${arch}-${ver}.tgz`);
+          if (!fs.existsSync(rootTgz) || !fs.existsSync(coreTgz)) {
+            throw new Error(`Missing staged tarballs for ${plat}-${arch}: ${rootTgz}, ${coreTgz}`);
+          }
+
+          const npmCli = process.env.npm_execpath && fs.existsSync(process.env.npm_execpath)
+            ? process.env.npm_execpath
+            : path.join(path.dirname(fs.realpathSync(process.execPath)), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+          const runNpm = (args, cwd) => {
+            if (fs.existsSync(npmCli)) {
+              execFileSync(process.execPath, [npmCli, ...args], { cwd, stdio: 'inherit', windowsHide: true });
+            } else {
+              execFileSync('npm', args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+            }
+          };
+
+          // Mode A: Consumer install WITH staged core optional package
+          const modeADir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-smoke-a-'));
+          const modeBDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-smoke-b-'));
+          try {
+            fs.writeFileSync(path.join(modeADir, 'package.json'), JSON.stringify({ name: 'smoke-a', private: true }));
+            runNpm(['install', '--no-audit', '--no-fund', '--no-package-lock', '--ignore-scripts', rootTgz, coreTgz], modeADir);
+
+            const resolvedCorePkg = require.resolve(`@tribunal-kit/core-${plat}-${arch}/package.json`, { paths: [modeADir] });
+            if (!fs.existsSync(resolvedCorePkg)) {
+              throw new Error(`Mode A core optional package did not resolve: ${resolvedCorePkg}`);
+            }
+
+            const wrapperA = require(path.join(modeADir, 'node_modules', 'tribunal-kit', 'bin', 'wrapper.js'));
+            const binPathA = wrapperA.getBinaryPath('status');
+            if (!binPathA || !binPathA.includes(`core-${plat}-${arch}`)) {
+              throw new Error(`Mode A getBinaryPath('status') did not resolve inside @tribunal-kit/core-${plat}-${arch}: ${binPathA}`);
+            }
+
+            const wrapperEntryA = path.join(modeADir, 'node_modules', 'tribunal-kit', 'bin', 'wrapper.js');
+            const runCliA = args => spawnSync(process.execPath, [wrapperEntryA, ...args], { cwd: modeADir, encoding: 'utf8', windowsHide: true });
+
+            const initA = runCliA(['init', '--quiet']);
+            if (initA.status !== 0) throw new Error(`Mode A init --quiet failed: ${initA.stderr}`);
+
+            const statusA = runCliA(['status', '--json']);
+            if (statusA.status !== 0) throw new Error(`Mode A status --json failed: ${statusA.stderr}`);
+
+            const syncA = runCliA(['sync', '--quiet']);
+            if (syncA.status !== 0) throw new Error(`Mode A sync --quiet failed: ${syncA.stderr}`);
+
+            const memA = runCliA(['memory', 'stats']);
+            if (memA.status !== 0) throw new Error(`Mode A memory stats failed: ${memA.stderr}`);
+
+            const mcpPathA = path.join(modeADir, 'node_modules', 'tribunal-kit', 'bin', 'mcp-server.js');
+            const mcpInput = [
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'initialize',
+                params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'smoke', version: '1.0' } },
+              }),
+              JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+            ].join('\n') + '\n';
+            const mcpRes = spawnSync(process.execPath, [mcpPathA], {
+              cwd: modeADir,
+              input: mcpInput,
+              encoding: 'utf8',
+              env: { ...process.env, NODE_ENV: 'production', TRIBUNAL_AUTOPILOT_ROOT: modeADir },
+              timeout: 15000,
+              windowsHide: true,
+            });
+            if (mcpRes.status !== 0 || !mcpRes.stdout.includes('tribunal-kit-mcp') || !mcpRes.stdout.includes('run_tribunal_audit')) {
+              throw new Error(`Mode A MCP server smoke failed (${mcpRes.status}): ${mcpRes.stdout} ${mcpRes.stderr}`);
+            }
+
+            // Mode B: Consumer install WITHOUT optional packages (--omit=optional --ignore-scripts)
+            fs.writeFileSync(path.join(modeBDir, 'package.json'), JSON.stringify({ name: 'smoke-b', private: true }));
+            runNpm(['install', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', rootTgz], modeBDir);
+
+            const wrapperB = require(path.join(modeBDir, 'node_modules', 'tribunal-kit', 'bin', 'wrapper.js'));
+            const binPathB = wrapperB.getBinaryPath('status');
+            if (binPathB !== null) {
+              throw new Error(`Mode B expected getBinaryPath('status') === null, got ${binPathB}`);
+            }
+
+            const wrapperEntryB = path.join(modeBDir, 'node_modules', 'tribunal-kit', 'bin', 'wrapper.js');
+            const runCliB = args => spawnSync(process.execPath, [wrapperEntryB, ...args], { cwd: modeBDir, encoding: 'utf8', windowsHide: true });
+
+            const initB = runCliB(['init', '--quiet']);
+            if (initB.status !== 0) throw new Error(`Mode B init --quiet failed: ${initB.stderr}`);
+
+            const statusB = runCliB(['status', '--json']);
+            if (statusB.status !== 0) throw new Error(`Mode B status --json failed: ${statusB.stderr}`);
+
+            const valB = runCliB(['validate']);
+            if (valB.status !== 0) throw new Error(`Mode B validate failed: ${valB.stderr}`);
+
+            const outReportDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'smoke-reports');
+            fs.mkdirSync(outReportDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(outReportDir, `smoke-${plat}-${arch}.json`),
+              JSON.stringify({
+                platform: plat,
+                arch,
+                version: ver,
+                runnerOs: process.env.RUNNER_OS_NAME,
+                modeA: { passed: true, coreResolved: true, mcpInitialized: true },
+                modeB: { passed: true, omitOptionalFallback: true },
+              }, null, 2),
+            );
+          } finally {
+            fs.rmSync(modeADir, { recursive: true, force: true });
+            fs.rmSync(modeBDir, { recursive: true, force: true });
+          }
+          NODE
+
+      - name: Upload smoke evidence report
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: smoke-report-${{ matrix.platform }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/smoke-reports/smoke-${{ matrix.platform }}-${{ matrix.arch }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Steps 5 & 6: Aggregate Cross-OS Evidence Report & Upload Immutable stage_release_bundle
+  stage-release-bundle:
+    name: Steps 5-6 — Aggregate Evidence & Stage Release Bundle
+    needs: [preflight, build-binaries, package-bundle, cross-platform-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Download staged packages
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: staged-packages
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Download smoke evidence reports
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          pattern: smoke-report-*
+          path: ${{ runner.temp }}/release-bundle/reports
+          merge-multiple: true
+
+      - name: Generate unified cross-OS evidence-report.json and immutable approval-binding.json
+        env:
+          BUNDLE_DIR: ${{ runner.temp }}/release-bundle
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          GIT_SHA: ${{ github.sha }}
+          GIT_REF: ${{ github.ref }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          node <<'NODE'
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const path = require('path');
+          const { execFileSync } = require('child_process');
+
+          const sha256Buf = buf => crypto.createHash('sha256').update(buf).digest('hex');
+          const sha256File = filePath => sha256Buf(fs.readFileSync(filePath));
+          const sriFile = filePath => 'sha512-' + crypto.createHash('sha512').update(fs.readFileSync(filePath)).digest('base64');
+
+          const bundleDir = path.resolve(process.env.BUNDLE_DIR);
+          const reportsDir = path.join(bundleDir, 'reports');
+          const checksumsPath = path.join(bundleDir, 'checksums.txt');
+          const integrityPath = path.join(bundleDir, 'tarball-integrity.json');
+          const integrity = JSON.parse(fs.readFileSync(integrityPath, 'utf8'));
+
+          // Compute deterministic sourceFingerprint over tracked repository files at github.sha
+          const trackedFiles = execFileSync('git', ['ls-files'], { encoding: 'utf8' })
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .sort();
+          if (trackedFiles.length === 0) {
+            throw new Error('Failed to enumerate tracked files for sourceFingerprint');
+          }
+          const sourceHash = crypto.createHash('sha256');
+          for (const rel of trackedFiles) {
+            if (!fs.existsSync(rel) || !fs.statSync(rel).isFile()) continue;
+            sourceHash.update(`${rel}\0${sha256File(rel)}\n`);
+          }
+          const sourceFingerprint = sourceHash.digest('hex');
+
+          // Re-verify checksums.txt and tarball-integrity.json against staged artifacts
+          const checksumLines = fs.readFileSync(checksumsPath, 'utf8').split(/\r?\n/).filter(Boolean);
+          const checksumMap = new Map();
+          for (const line of checksumLines) {
+            const m = line.match(/^([a-f0-9]{64})  (.+)$/);
+            if (!m) throw new Error(`Malformed checksum line: ${line}`);
+            const [, expectedSha, relPath] = m;
+            const fullPath = path.join(bundleDir, relPath);
+            if (!fs.existsSync(fullPath)) {
+              throw new Error(`Missing staged artifact listed in checksums.txt: ${relPath}`);
+            }
+            const actualSha = sha256File(fullPath);
+            if (actualSha !== expectedSha) {
+              throw new Error(`Checksum mismatch for ${relPath}: expected ${expectedSha}, got ${actualSha}`);
+            }
+            checksumMap.set(relPath, actualSha);
+          }
+
+          for (const item of integrity.packages) {
+            const fullPath = path.join(bundleDir, item.filename);
+            if (!fs.existsSync(fullPath)) {
+              throw new Error(`Missing staged tarball: ${item.filename}`);
+            }
+            const actualSha = sha256File(fullPath);
+            const actualSri = sriFile(fullPath);
+            if (actualSha !== item.sha256 || actualSri !== item.integrity) {
+              throw new Error(`Tarball integrity mismatch for ${item.filename}`);
+            }
+            if (checksumMap.get(item.filename) !== actualSha) {
+              throw new Error(`checksums.txt missing or mismatched for ${item.filename}`);
+            }
+          }
+
+          const targets = [
+            'darwin-arm64',
+            'darwin-x64',
+            'linux-arm64',
+            'linux-x64',
+            'win32-arm64',
+            'win32-x64',
+          ];
+
+          const targetEvidence = {};
+          for (const key of targets) {
+            const probePath = path.join(reportsDir, `probe-${key}.json`);
+            const smokePath = path.join(reportsDir, `smoke-${key}.json`);
+            if (!fs.existsSync(probePath) || !fs.existsSync(smokePath)) {
+              throw new Error(`Missing required evidence report for ${key}`);
+            }
+            const probe = JSON.parse(fs.readFileSync(probePath, 'utf8'));
+            const smoke = JSON.parse(fs.readFileSync(smokePath, 'utf8'));
+            const binRel = `binaries/${probe.artifact}`;
+            const binPath = path.join(bundleDir, binRel);
+            if (!fs.existsSync(binPath)) {
+              throw new Error(`Missing staged binary for ${key}: ${binRel}`);
+            }
+            const actualBinSha = sha256File(binPath);
+            if (actualBinSha !== probe.sha256 || checksumMap.get(binRel) !== actualBinSha) {
+              throw new Error(`Binary SHA-256 mismatch for ${key} (${binRel})`);
+            }
+            const cargoTestPassed = probe.cargoTestPassed === true;
+            const probesPassed = probe.probesPassed === true;
+            const modeAPassed = Boolean(smoke.modeA && smoke.modeA.passed);
+            const modeBPassed = Boolean(smoke.modeB && smoke.modeB.passed);
+            if (!cargoTestPassed || !probesPassed || !modeAPassed || !modeBPassed) {
+              throw new Error(`Target ${key} failed certification gates`);
+            }
+            targetEvidence[key] = {
+              target: probe.target,
+              artifact: probe.artifact,
+              executionMode: probe.executionMode,
+              cargoTestPassed,
+              probesPassed,
+              sha256: probe.sha256,
+              modeAPassed,
+              modeBPassed,
+            };
+          }
+
+          const operationPromotionMatrix = {
+            nativeCoreRequiredTargets: targets,
+            allTargetsTested: targets.every(k => targetEvidence[k].cargoTestPassed),
+            allTargetsProbed: targets.every(k => targetEvidence[k].probesPassed),
+            allTargetsModeAPassed: targets.every(k => targetEvidence[k].modeAPassed),
+            allTargetsModeBPassed: targets.every(k => targetEvidence[k].modeBPassed),
+            promotionReady: true,
+          };
+
+          const registryIntegrity = {
+            registry: 'https://registry.npmjs.org',
+            algorithm: 'sha512',
+            packages: integrity.packages.map(p => ({
+              package: p.package,
+              version: p.version,
+              filename: p.filename,
+              sha256: p.sha256,
+              integrity: p.integrity,
+              sizeBytes: p.sizeBytes,
+            })),
+          };
+
+          const evidenceReportPath = path.join(bundleDir, 'evidence-report.json');
+          fs.writeFileSync(
+            evidenceReportPath,
+            JSON.stringify({
+              version: process.env.EXPECTED_VERSION,
+              packageVersion: process.env.EXPECTED_VERSION,
+              commitSha: process.env.GIT_SHA,
+              ref: process.env.GIT_REF,
+              workflowRunId: process.env.WORKFLOW_RUN_ID,
+              workflowRunAttempt: process.env.WORKFLOW_RUN_ATTEMPT,
+              sourceFingerprint,
+              generatedAt: new Date().toISOString(),
+              targets: targetEvidence,
+              targetEvidence,
+              operationPromotionMatrix,
+              tarballs: integrity.packages,
+              registryIntegrity,
+            }, null, 2) + '\n',
+          );
+
+          const approvalBinding = {
+            commitSha: process.env.GIT_SHA,
+            ref: process.env.GIT_REF,
+            packageVersion: process.env.EXPECTED_VERSION,
+            sourceFingerprint,
+            workflowRunId: process.env.WORKFLOW_RUN_ID,
+            workflowRunAttempt: process.env.WORKFLOW_RUN_ATTEMPT,
+            checksumsSha256: sha256File(checksumsPath),
+            tarballIntegritySha256: sha256File(integrityPath),
+            evidenceReportSha256: sha256File(evidenceReportPath),
+          };
+
+          const approvalBindingPath = path.join(bundleDir, 'approval-binding.json');
+          fs.writeFileSync(approvalBindingPath, JSON.stringify(approvalBinding, null, 2) + '\n');
+          const approvalBindingSha256 = sha256File(approvalBindingPath);
+          fs.writeFileSync(path.join(bundleDir, 'approval-binding.sha256'), `${approvalBindingSha256}  approval-binding.json\n`);
+          console.log(`Generated immutable approval-binding.json (sha256=${approvalBindingSha256})`);
+          NODE
+
+      - name: Upload immutable stage_release_bundle
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: stage_release_bundle
+          path: ${{ runner.temp }}/release-bundle
+          if-no-files-found: error
+          retention-days: 14
+
+  # Step 7: Human Approval Gate (Protected Environment + Explicit Dispatch Gate)
+  human-approval-gate:
+    name: Step 7 — Human Approval Gate
+    needs: [preflight, stage-release-bundle]
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.publish_approved) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production-release
+    outputs:
+      approved_binding_sha256: ${{ steps.verify-binding.outputs.approved_binding_sha256 }}
+      approved_commit_sha: ${{ steps.verify-binding.outputs.approved_commit_sha }}
+      approved_run_id: ${{ steps.verify-binding.outputs.approved_run_id }}
+    steps:
+      - name: Download immutable stage_release_bundle
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: stage_release_bundle
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Verify approval-binding.json against workflow context and bundle digests
+        id: verify-binding
+        env:
+          BUNDLE_DIR: ${{ runner.temp }}/release-bundle
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          GIT_SHA: ${{ github.sha }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+        run: |
+          node <<'NODE'
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const path = require('path');
+
+          const sha256File = filePath => crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+          const bundleDir = path.resolve(process.env.BUNDLE_DIR);
+
+          const bindingPath = path.join(bundleDir, 'approval-binding.json');
+          const checksumsPath = path.join(bundleDir, 'checksums.txt');
+          const integrityPath = path.join(bundleDir, 'tarball-integrity.json');
+          const evidencePath = path.join(bundleDir, 'evidence-report.json');
+
+          const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
+          if (binding.commitSha !== process.env.GIT_SHA) {
+            throw new Error(`approval-binding.json commitSha mismatch: expected ${process.env.GIT_SHA}, got ${binding.commitSha}`);
+          }
+          if (binding.workflowRunId !== process.env.WORKFLOW_RUN_ID) {
+            throw new Error(`approval-binding.json workflowRunId mismatch: expected ${process.env.WORKFLOW_RUN_ID}, got ${binding.workflowRunId}`);
+          }
+          if (binding.packageVersion !== process.env.EXPECTED_VERSION) {
+            throw new Error(`approval-binding.json packageVersion mismatch: expected ${process.env.EXPECTED_VERSION}, got ${binding.packageVersion}`);
+          }
+          if (binding.checksumsSha256 !== sha256File(checksumsPath)) {
+            throw new Error('checksums.txt SHA-256 does not match approval-binding.json');
+          }
+          if (binding.tarballIntegritySha256 !== sha256File(integrityPath)) {
+            throw new Error('tarball-integrity.json SHA-256 does not match approval-binding.json');
+          }
+          if (binding.evidenceReportSha256 !== sha256File(evidencePath)) {
+            throw new Error('evidence-report.json SHA-256 does not match approval-binding.json');
+          }
+
+          const approvedBindingSha256 = sha256File(bindingPath);
+          if (process.env.GITHUB_OUTPUT) {
+            fs.appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `approved_binding_sha256=${approvedBindingSha256}\napproved_commit_sha=${binding.commitSha}\napproved_run_id=${binding.workflowRunId}\n`,
+            );
+          }
+          console.log(`Verified approval-binding.json (sha256=${approvedBindingSha256})`);
+          NODE
+
+      - name: Display staged release evidence and checksums
+        run: |
+          cat "${{ runner.temp }}/release-bundle/approval-binding.json"
+          cat "${{ runner.temp }}/release-bundle/checksums.txt"
+          cat "${{ runner.temp }}/release-bundle/evidence-report.json"
+
+  # Steps 8 & 9: Resumable Idempotent Core Package Publish + Registry Propagation Gate
+  publish-npm-cores:
+    name: Steps 8-9 — Publish @tribunal-kit/core-* & Verify Propagation
+    needs: [preflight, stage-release-bundle, human-approval-gate]
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.publish_approved) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Download immutable stage_release_bundle
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: stage_release_bundle
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Verify immutable approval binding and stage_release_bundle integrity
+        env:
+          BUNDLE_DIR: ${{ runner.temp }}/release-bundle
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          GIT_SHA: ${{ github.sha }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          APPROVED_BINDING_SHA256: ${{ needs.human-approval-gate.outputs.approved_binding_sha256 }}
+          APPROVED_COMMIT_SHA: ${{ needs.human-approval-gate.outputs.approved_commit_sha }}
+          APPROVED_RUN_ID: ${{ needs.human-approval-gate.outputs.approved_run_id }}
+        run: |
+          node <<'NODE'
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const path = require('path');
+
+          const sha256File = filePath => crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+          const sriFile = filePath => 'sha512-' + crypto.createHash('sha512').update(fs.readFileSync(filePath)).digest('base64');
+          const bundleDir = path.resolve(process.env.BUNDLE_DIR);
+
+          const bindingPath = path.join(bundleDir, 'approval-binding.json');
+          const checksumsPath = path.join(bundleDir, 'checksums.txt');
+          const integrityPath = path.join(bundleDir, 'tarball-integrity.json');
+          const evidencePath = path.join(bundleDir, 'evidence-report.json');
+
+          const actualBindingSha = sha256File(bindingPath);
+          if (!process.env.APPROVED_BINDING_SHA256 || actualBindingSha !== process.env.APPROVED_BINDING_SHA256) {
+            throw new Error(`approval-binding.json SHA-256 mismatch: expected ${process.env.APPROVED_BINDING_SHA256}, got ${actualBindingSha}`);
+          }
+
+          const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
+          if (binding.commitSha !== process.env.GIT_SHA || binding.commitSha !== process.env.APPROVED_COMMIT_SHA) {
+            throw new Error(`commitSha binding mismatch: ${binding.commitSha}`);
+          }
+          if (binding.workflowRunId !== process.env.WORKFLOW_RUN_ID || binding.workflowRunId !== process.env.APPROVED_RUN_ID) {
+            throw new Error(`workflowRunId binding mismatch: ${binding.workflowRunId}`);
+          }
+          if (binding.packageVersion !== process.env.EXPECTED_VERSION) {
+            throw new Error(`packageVersion binding mismatch: ${binding.packageVersion}`);
+          }
+          if (binding.checksumsSha256 !== sha256File(checksumsPath)) {
+            throw new Error('checksums.txt SHA-256 mismatch against approval-binding.json');
+          }
+          if (binding.tarballIntegritySha256 !== sha256File(integrityPath)) {
+            throw new Error('tarball-integrity.json SHA-256 mismatch against approval-binding.json');
+          }
+          if (binding.evidenceReportSha256 !== sha256File(evidencePath)) {
+            throw new Error('evidence-report.json SHA-256 mismatch against approval-binding.json');
+          }
+
+          const checksumLines = fs.readFileSync(checksumsPath, 'utf8').split(/\r?\n/).filter(Boolean);
+          const checksumMap = new Map();
+          for (const line of checksumLines) {
+            const m = line.match(/^([a-f0-9]{64})  (.+)$/);
+            if (!m) throw new Error(`Malformed checksum line: ${line}`);
+            const [, expectedSha, relPath] = m;
+            const fullPath = path.join(bundleDir, relPath);
+            if (!fs.existsSync(fullPath)) throw new Error(`Missing staged artifact: ${relPath}`);
+            const actualSha = sha256File(fullPath);
+            if (actualSha !== expectedSha) throw new Error(`SHA-256 mismatch for ${relPath}`);
+            checksumMap.set(relPath, actualSha);
+          }
+
+          for (const subDir of ['binaries', 'cores', 'root']) {
+            for (const f of fs.readdirSync(path.join(bundleDir, subDir))) {
+              const rel = `${subDir}/${f}`;
+              if (!checksumMap.has(rel)) throw new Error(`Unverified artifact in stage_release_bundle: ${rel}`);
+            }
+          }
+
+          const integrityManifest = JSON.parse(fs.readFileSync(integrityPath, 'utf8'));
+          const evidenceReport = JSON.parse(fs.readFileSync(evidencePath, 'utf8'));
+          if (evidenceReport.commitSha !== process.env.GIT_SHA || evidenceReport.workflowRunId !== process.env.WORKFLOW_RUN_ID) {
+            throw new Error('evidence-report.json provenance mismatch');
+          }
+
+          for (const item of integrityManifest.packages) {
+            const fullPath = path.join(bundleDir, item.filename);
+            const actualSha = sha256File(fullPath);
+            const actualSri = sriFile(fullPath);
+            if (actualSha !== item.sha256 || actualSri !== item.integrity) {
+              throw new Error(`Recomputed tarball digest mismatch for ${item.filename}`);
+            }
+            if (checksumMap.get(item.filename) !== actualSha) {
+              throw new Error(`checksums.txt mismatch for ${item.filename}`);
+            }
+            const evTarball = (evidenceReport.tarballs || []).find(t => t.filename === item.filename);
+            const regItem = ((evidenceReport.registryIntegrity || {}).packages || []).find(t => t.filename === item.filename);
+            if (!evTarball || evTarball.sha256 !== actualSha || evTarball.integrity !== actualSri) {
+              throw new Error(`evidence-report.json tarballs mismatch for ${item.filename}`);
+            }
+            if (!regItem || regItem.sha256 !== actualSha || regItem.integrity !== actualSri) {
+              throw new Error(`evidence-report.json registryIntegrity mismatch for ${item.filename}`);
+            }
+          }
+
+          for (const [key, info] of Object.entries(evidenceReport.targetEvidence || {})) {
+            const binRel = `binaries/${info.artifact}`;
+            const actualBinSha = sha256File(path.join(bundleDir, binRel));
+            if (actualBinSha !== info.sha256 || checksumMap.get(binRel) !== actualBinSha) {
+              throw new Error(`evidence-report.json binary mismatch for ${key}`);
+            }
+          }
+          console.log('Verified approval-binding.json and all staged bundle digests.');
+          NODE
+
+      - name: Idempotently publish all 6 @tribunal-kit/core-* packages and verify propagation
+        env:
+          BUNDLE_DIR: ${{ runner.temp }}/release-bundle
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const { execFileSync, spawnSync } = require('child_process');
+
+          const bundleDir = path.resolve(process.env.BUNDLE_DIR);
+          const integrityManifest = JSON.parse(fs.readFileSync(path.join(bundleDir, 'tarball-integrity.json'), 'utf8'));
+          const corePackages = integrityManifest.packages.filter(p => p.package.startsWith('@tribunal-kit/core-'));
+          if (corePackages.length !== 6) {
+            throw new Error(`Expected 6 core packages in tarball-integrity.json, got ${corePackages.length}`);
+          }
+
+          const viewIntegrity = spec => {
+            const res = spawnSync('npm', ['view', spec, 'dist.integrity'], { encoding: 'utf8' });
+            if (res.status !== 0) return null;
+            return (res.stdout || '').trim() || null;
+          };
+
+          // Step 8: Idempotent core publish
+          for (const item of corePackages) {
+            const spec = `${item.package}@${item.version}`;
+            const tgzPath = path.join(bundleDir, item.filename);
+            const existingSri = viewIntegrity(spec);
+            if (existingSri) {
+              if (existingSri === item.integrity) {
+                console.log(`Skipping already-published ${spec} with matching SRI ${existingSri}`);
+                continue;
+              }
+              throw new Error(`Registry SRI mismatch for ${spec}: expected ${item.integrity}, got ${existingSri}`);
+            }
+            console.log(`Publishing ${spec} from ${tgzPath}...`);
+            execFileSync('npm', ['publish', tgzPath, '--provenance', '--access', 'public'], { stdio: 'inherit' });
+          }
+
+          // Step 9: Verify registry propagation of all 6 core packages BEFORE publishing root
+          for (const item of corePackages) {
+            const spec = `${item.package}@${item.version}`;
+            let verified = false;
+            for (let attempt = 1; attempt <= 12; attempt++) {
+              const sri = viewIntegrity(spec);
+              if (sri === item.integrity) {
+                verified = true;
+                break;
+              }
+              if (sri && sri !== item.integrity) {
+                throw new Error(`Propagation SRI mismatch for ${spec}: expected ${item.integrity}, got ${sri}`);
+              }
+              Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+            }
+            if (!verified) {
+              throw new Error(`Timed out waiting for ${spec} registry propagation`);
+            }
+          }
+          NODE
+
+  # Step 10: Resumable Idempotent Root Package Publish
+  publish-npm-root:
+    name: Step 10 — Publish Root tribunal-kit
+    needs: [preflight, stage-release-bundle, human-approval-gate, publish-npm-cores]
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && !inputs.dry_run && inputs.publish_approved) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Download immutable stage_release_bundle
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: stage_release_bundle
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Verify immutable approval binding and stage_release_bundle integrity
+        env:
+          BUNDLE_DIR: ${{ runner.temp }}/release-bundle
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          GIT_SHA: ${{ github.sha }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          APPROVED_BINDING_SHA256: ${{ needs.human-approval-gate.outputs.approved_binding_sha256 }}
+          APPROVED_COMMIT_SHA: ${{ needs.human-approval-gate.outputs.approved_commit_sha }}
+          APPROVED_RUN_ID: ${{ needs.human-approval-gate.outputs.approved_run_id }}
+        run: |
+          node <<'NODE'
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const path = require('path');
+
+          const sha256File = filePath => crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+          const sriFile = filePath => 'sha512-' + crypto.createHash('sha512').update(fs.readFileSync(filePath)).digest('base64');
+          const bundleDir = path.resolve(process.env.BUNDLE_DIR);
+
+          const bindingPath = path.join(bundleDir, 'approval-binding.json');
+          const checksumsPath = path.join(bundleDir, 'checksums.txt');
+          const integrityPath = path.join(bundleDir, 'tarball-integrity.json');
+          const evidencePath = path.join(bundleDir, 'evidence-report.json');
+
+          const actualBindingSha = sha256File(bindingPath);
+          if (!process.env.APPROVED_BINDING_SHA256 || actualBindingSha !== process.env.APPROVED_BINDING_SHA256) {
+            throw new Error(`approval-binding.json SHA-256 mismatch: expected ${process.env.APPROVED_BINDING_SHA256}, got ${actualBindingSha}`);
+          }
+
+          const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
+          if (binding.commitSha !== process.env.GIT_SHA || binding.commitSha !== process.env.APPROVED_COMMIT_SHA) {
+            throw new Error(`commitSha binding mismatch: ${binding.commitSha}`);
+          }
+          if (binding.workflowRunId !== process.env.WORKFLOW_RUN_ID || binding.workflowRunId !== process.env.APPROVED_RUN_ID) {
+            throw new Error(`workflowRunId binding mismatch: ${binding.workflowRunId}`);
+          }
+          if (binding.packageVersion !== process.env.EXPECTED_VERSION) {
+            throw new Error(`packageVersion binding mismatch: ${binding.packageVersion}`);
+          }
+          if (binding.checksumsSha256 !== sha256File(checksumsPath)) {
+            throw new Error('checksums.txt SHA-256 mismatch against approval-binding.json');
+          }
+          if (binding.tarballIntegritySha256 !== sha256File(integrityPath)) {
+            throw new Error('tarball-integrity.json SHA-256 mismatch against approval-binding.json');
+          }
+          if (binding.evidenceReportSha256 !== sha256File(evidencePath)) {
+            throw new Error('evidence-report.json SHA-256 mismatch against approval-binding.json');
+          }
+
+          const checksumLines = fs.readFileSync(checksumsPath, 'utf8').split(/\r?\n/).filter(Boolean);
+          const checksumMap = new Map();
+          for (const line of checksumLines) {
+            const m = line.match(/^([a-f0-9]{64})  (.+)$/);
+            if (!m) throw new Error(`Malformed checksum line: ${line}`);
+            const [, expectedSha, relPath] = m;
+            const fullPath = path.join(bundleDir, relPath);
+            if (!fs.existsSync(fullPath)) throw new Error(`Missing staged artifact: ${relPath}`);
+            const actualSha = sha256File(fullPath);
+            if (actualSha !== expectedSha) throw new Error(`SHA-256 mismatch for ${relPath}`);
+            checksumMap.set(relPath, actualSha);
+          }
+
+          for (const subDir of ['binaries', 'cores', 'root']) {
+            for (const f of fs.readdirSync(path.join(bundleDir, subDir))) {
+              const rel = `${subDir}/${f}`;
+              if (!checksumMap.has(rel)) throw new Error(`Unverified artifact in stage_release_bundle: ${rel}`);
+            }
+          }
+
+          const integrityManifest = JSON.parse(fs.readFileSync(integrityPath, 'utf8'));
+          const evidenceReport = JSON.parse(fs.readFileSync(evidencePath, 'utf8'));
+          if (evidenceReport.commitSha !== process.env.GIT_SHA || evidenceReport.workflowRunId !== process.env.WORKFLOW_RUN_ID) {
+            throw new Error('evidence-report.json provenance mismatch');
+          }
+
+          for (const item of integrityManifest.packages) {
+            const fullPath = path.join(bundleDir, item.filename);
+            const actualSha = sha256File(fullPath);
+            const actualSri = sriFile(fullPath);
+            if (actualSha !== item.sha256 || actualSri !== item.integrity) {
+              throw new Error(`Recomputed tarball digest mismatch for ${item.filename}`);
+            }
+            if (checksumMap.get(item.filename) !== actualSha) {
+              throw new Error(`checksums.txt mismatch for ${item.filename}`);
+            }
+            const evTarball = (evidenceReport.tarballs || []).find(t => t.filename === item.filename);
+            const regItem = ((evidenceReport.registryIntegrity || {}).packages || []).find(t => t.filename === item.filename);
+            if (!evTarball || evTarball.sha256 !== actualSha || evTarball.integrity !== actualSri) {
+              throw new Error(`evidence-report.json tarballs mismatch for ${item.filename}`);
+            }
+            if (!regItem || regItem.sha256 !== actualSha || regItem.integrity !== actualSri) {
+              throw new Error(`evidence-report.json registryIntegrity mismatch for ${item.filename}`);
+            }
+          }
+
+          for (const [key, info] of Object.entries(evidenceReport.targetEvidence || {})) {
+            const binRel = `binaries/${info.artifact}`;
+            const actualBinSha = sha256File(path.join(bundleDir, binRel));
+            if (actualBinSha !== info.sha256 || checksumMap.get(binRel) !== actualBinSha) {
+              throw new Error(`evidence-report.json binary mismatch for ${key}`);
+            }
+          }
+          console.log('Verified approval-binding.json and all staged bundle digests.');
+          NODE
+
+      - name: Idempotently publish root tribunal-kit tarball with provenance
+        env:
+          BUNDLE_DIR: ${{ runner.temp }}/release-bundle
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const { execFileSync, spawnSync } = require('child_process');
+
+          const bundleDir = path.resolve(process.env.BUNDLE_DIR);
+          const integrityManifest = JSON.parse(fs.readFileSync(path.join(bundleDir, 'tarball-integrity.json'), 'utf8'));
+          const rootItem = integrityManifest.packages.find(p => p.package === 'tribunal-kit');
+          if (!rootItem) {
+            throw new Error('Missing root tribunal-kit entry in tarball-integrity.json');
+          }
+
+          const spec = `${rootItem.package}@${rootItem.version}`;
+          const tgzPath = path.join(bundleDir, rootItem.filename);
+          const res = spawnSync('npm', ['view', spec, 'dist.integrity'], { encoding: 'utf8' });
+          const existingSri = res.status === 0 ? (res.stdout || '').trim() || null : null;
+
+          if (existingSri) {
+            if (existingSri === rootItem.integrity) {
+              console.log(`Skipping already-published ${spec} with matching SRI ${existingSri}`);
+              process.exit(0);
+            }
+            throw new Error(`Registry SRI mismatch for ${spec}: expected ${rootItem.integrity}, got ${existingSri}`);
+          }
+
+          console.log(`Publishing ${spec} from ${tgzPath}...`);
+          execFileSync('npm', ['publish', tgzPath, '--provenance', '--access', 'public'], { stdio: 'inherit' });
+          NODE
+
+  # Step 11: GitHub Release Asset Publish (from immutable stage_release_bundle)
+  publish-github-release:
+    name: Step 11 — Publish GitHub Release Assets
+    needs: [preflight, stage-release-bundle, human-approval-gate, publish-npm-cores, publish-npm-root]
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || (!inputs.dry_run && inputs.publish_approved)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download immutable stage_release_bundle
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: stage_release_bundle
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Verify immutable approval binding and stage_release_bundle integrity
+        env:
+          BUNDLE_DIR: ${{ runner.temp }}/release-bundle
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          GIT_SHA: ${{ github.sha }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          APPROVED_BINDING_SHA256: ${{ needs.human-approval-gate.outputs.approved_binding_sha256 }}
+          APPROVED_COMMIT_SHA: ${{ needs.human-approval-gate.outputs.approved_commit_sha }}
+          APPROVED_RUN_ID: ${{ needs.human-approval-gate.outputs.approved_run_id }}
+        run: |
+          node <<'NODE'
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const path = require('path');
+
+          const sha256File = filePath => crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+          const sriFile = filePath => 'sha512-' + crypto.createHash('sha512').update(fs.readFileSync(filePath)).digest('base64');
+          const bundleDir = path.resolve(process.env.BUNDLE_DIR);
+
+          const bindingPath = path.join(bundleDir, 'approval-binding.json');
+          const checksumsPath = path.join(bundleDir, 'checksums.txt');
+          const integrityPath = path.join(bundleDir, 'tarball-integrity.json');
+          const evidencePath = path.join(bundleDir, 'evidence-report.json');
+
+          const actualBindingSha = sha256File(bindingPath);
+          if (!process.env.APPROVED_BINDING_SHA256 || actualBindingSha !== process.env.APPROVED_BINDING_SHA256) {
+            throw new Error(`approval-binding.json SHA-256 mismatch: expected ${process.env.APPROVED_BINDING_SHA256}, got ${actualBindingSha}`);
+          }
+
+          const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
+          if (binding.commitSha !== process.env.GIT_SHA || binding.commitSha !== process.env.APPROVED_COMMIT_SHA) {
+            throw new Error(`commitSha binding mismatch: ${binding.commitSha}`);
+          }
+          if (binding.workflowRunId !== process.env.WORKFLOW_RUN_ID || binding.workflowRunId !== process.env.APPROVED_RUN_ID) {
+            throw new Error(`workflowRunId binding mismatch: ${binding.workflowRunId}`);
+          }
+          if (binding.packageVersion !== process.env.EXPECTED_VERSION) {
+            throw new Error(`packageVersion binding mismatch: ${binding.packageVersion}`);
+          }
+          if (binding.checksumsSha256 !== sha256File(checksumsPath)) {
+            throw new Error('checksums.txt SHA-256 mismatch against approval-binding.json');
+          }
+          if (binding.tarballIntegritySha256 !== sha256File(integrityPath)) {
+            throw new Error('tarball-integrity.json SHA-256 mismatch against approval-binding.json');
+          }
+          if (binding.evidenceReportSha256 !== sha256File(evidencePath)) {
+            throw new Error('evidence-report.json SHA-256 mismatch against approval-binding.json');
+          }
+
+          const checksumLines = fs.readFileSync(checksumsPath, 'utf8').split(/\r?\n/).filter(Boolean);
+          const checksumMap = new Map();
+          for (const line of checksumLines) {
+            const m = line.match(/^([a-f0-9]{64})  (.+)$/);
+            if (!m) throw new Error(`Malformed checksum line: ${line}`);
+            const [, expectedSha, relPath] = m;
+            const fullPath = path.join(bundleDir, relPath);
+            if (!fs.existsSync(fullPath)) throw new Error(`Missing staged artifact: ${relPath}`);
+            const actualSha = sha256File(fullPath);
+            if (actualSha !== expectedSha) throw new Error(`SHA-256 mismatch for ${relPath}`);
+            checksumMap.set(relPath, actualSha);
+          }
+
+          for (const subDir of ['binaries', 'cores', 'root']) {
+            for (const f of fs.readdirSync(path.join(bundleDir, subDir))) {
+              const rel = `${subDir}/${f}`;
+              if (!checksumMap.has(rel)) throw new Error(`Unverified artifact in stage_release_bundle: ${rel}`);
+            }
+          }
+
+          const integrityManifest = JSON.parse(fs.readFileSync(integrityPath, 'utf8'));
+          const evidenceReport = JSON.parse(fs.readFileSync(evidencePath, 'utf8'));
+          if (evidenceReport.commitSha !== process.env.GIT_SHA || evidenceReport.workflowRunId !== process.env.WORKFLOW_RUN_ID) {
+            throw new Error('evidence-report.json provenance mismatch');
+          }
+
+          for (const item of integrityManifest.packages) {
+            const fullPath = path.join(bundleDir, item.filename);
+            const actualSha = sha256File(fullPath);
+            const actualSri = sriFile(fullPath);
+            if (actualSha !== item.sha256 || actualSri !== item.integrity) {
+              throw new Error(`Recomputed tarball digest mismatch for ${item.filename}`);
+            }
+            if (checksumMap.get(item.filename) !== actualSha) {
+              throw new Error(`checksums.txt mismatch for ${item.filename}`);
+            }
+            const evTarball = (evidenceReport.tarballs || []).find(t => t.filename === item.filename);
+            const regItem = ((evidenceReport.registryIntegrity || {}).packages || []).find(t => t.filename === item.filename);
+            if (!evTarball || evTarball.sha256 !== actualSha || evTarball.integrity !== actualSri) {
+              throw new Error(`evidence-report.json tarballs mismatch for ${item.filename}`);
+            }
+            if (!regItem || regItem.sha256 !== actualSha || regItem.integrity !== actualSri) {
+              throw new Error(`evidence-report.json registryIntegrity mismatch for ${item.filename}`);
+            }
+          }
+
+          for (const [key, info] of Object.entries(evidenceReport.targetEvidence || {})) {
+            const binRel = `binaries/${info.artifact}`;
+            const actualBinSha = sha256File(path.join(bundleDir, binRel));
+            if (actualBinSha !== info.sha256 || checksumMap.get(binRel) !== actualBinSha) {
+              throw new Error(`evidence-report.json binary mismatch for ${key}`);
+            }
+          }
+          console.log('Verified approval-binding.json and all staged bundle digests.');
+          NODE
+
+      - name: Create GitHub Release from staged bundle
+        uses: softprops/action-gh-release@c062e08bd532815e2082a85e87e3ef29c3e6d191 # v2.0.8
+        with:
+          files: |
+            ${{ runner.temp }}/release-bundle/binaries/*
+            ${{ runner.temp }}/release-bundle/cores/*.tgz
+            ${{ runner.temp }}/release-bundle/root/*.tgz
+            ${{ runner.temp }}/release-bundle/checksums.txt
+            ${{ runner.temp }}/release-bundle/evidence-report.json
+            ${{ runner.temp }}/release-bundle/approval-binding.json
+          generate_release_notes: true

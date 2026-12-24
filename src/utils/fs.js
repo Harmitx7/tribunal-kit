@@ -67,16 +67,27 @@ async function copyDir(src, dest, dryRun = false, filter = null, currentDepth = 
 
   return count;
 }
-async function countDir(dir, currentDepth = 0) {
+async function countDir(dir, filterOrDepth = null, maybeDepth = 0) {
+  const filter = typeof filterOrDepth === 'function' ? filterOrDepth : null;
+  const currentDepth = typeof filterOrDepth === 'number' ? filterOrDepth : maybeDepth;
   if (currentDepth > 20) {
     throw new Error(`Maximum directory count depth (20) exceeded at: ${dir}`);
   }
   let count = 0;
   const entries = await fs_1.default.promises.readdir(dir, { withFileTypes: true });
+  const subCounts = [];
   for (const e of entries) {
-    if (e.isDirectory())
-      count += await countDir(path_1.default.join(dir, e.name), currentDepth + 1);
-    else count++;
+    const isDirectory = e.isDirectory();
+    if (filter && !filter(e.name, dir, isDirectory)) continue;
+    if (isDirectory) {
+      subCounts.push(countDir(path_1.default.join(dir, e.name), filter, currentDepth + 1));
+    } else {
+      count++;
+    }
+  }
+  if (subCounts.length > 0) {
+    const results = await Promise.all(subCounts);
+    for (const r of results) count += r;
   }
   return count;
 }

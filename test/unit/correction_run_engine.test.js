@@ -28,6 +28,7 @@ describe('CorrectionRunEngine', () => {
     engine = new CorrectionRunEngine({
       controlledWriteService: mockWriteService,
       correctionVerifier: mockVerifier,
+      fingerprintWorkspace: () => 'a'.repeat(64),
     });
 
     // We can spy on ResolutionPolicy to control test outcomes since EvidenceAggregator is mocked
@@ -56,7 +57,8 @@ describe('CorrectionRunEngine', () => {
 
     // Verify
     const verifyRes = await engine.verifyCorrection(runId, []);
-    expect(verifyRes.status).toBe('RESOLVED');
+    expect(verifyRes.status).toBe('ESCALATED');
+    expect(verifyRes.reason).toContain('provenance');
     expect(verifyRes.certificate).toBeDefined();
   });
 

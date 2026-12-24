@@ -1,171 +1,149 @@
 ---
 name: transitions-dev
-description: 'Use when implementing, optimizing, and timing 60fps/120fps transitions dev animations, transitions, gesture physics, and reduced-motion fallbacks.'
-version: 6.0.0
-last-updated: 2026-09-29
-skills:
-  - better-ui
-  - micro-interaction
-  - 60fps-animation
-tools: Read, Grep, Glob, Bash, Edit, Write
-scripts-binding:
-  - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
-inputs:
-  task: 'string'
-  target_file: 'string'
-outputs:
-  result: 'string'
-  verification_status: 'boolean'
+description: 'Writes zero-dependency production CSS transitions for cards, grid-template-rows accordions, @starting-style modal/popover entries, sliding indicators, hover-capability guards, and reduced-motion fallbacks.'
+version: 1.0.0
+last-updated: 2026-12-21
 trigger:
-  - 'dev'
+  - 'css transition'
+  - 'grid-template-rows'
+  - '@starting-style'
+  - 'accordion transition'
+  - 'modal transition'
+references:
+  - references/domains/motion/motion-performance.md
 ---
 
-# Transitions Dev — Production CSS Transition Snippets
+# Production CSS Transitions
 
-## Mandatory Pre-Flight Context Inspection
+Zero-dependency, compositor-safe CSS transition patterns for interactive surfaces, height-agnostic accordions, entry/exit overlays, and indicator tracks.
 
-Before reading, generating, or refactoring code in the `transitions-dev` domain, inspect these 5 critical parameters:
+## Scope & Activation Boundaries
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Activate when:** Implementing standard UI state transitions (hover elevation, expandable disclosures, dialogs, tabs, drawers) in CSS or Tailwind without needing a JS animation runtime.
+- **Do NOT activate when:** Building velocity-driven drag gestures (`to-spring-or-not-to-spring`), multi-step scroll timelines (`gsap-scrolltrigger`), or WebGPU/Canvas scenes (`webgpu-performance`).
 
-## Activation Boundaries
+## Core Property Rules
 
-- **Activate when:** Use when implementing, optimizing, and timing 60fps/120fps transitions dev animations, transitions, gesture physics, and reduced-motion fallbacks.
-- **DO NOT activate when:** The task falls outside the `transitions-dev` domain or is managed by a different dedicated specialist agent.
+- **Never use `transition: all`:** Enumerate exact properties (`transform`, `opacity`, `background-color`, `border-color`, `box-shadow`) so unrelated layout or font changes never trigger unintended transitions.
+- **Keep durations within UI budgets:** `100ms–160ms` for presses/toggles, `160ms–240ms` for cards/menus/modals, slightly faster exits than entrances.
+- **Gate hover lift behind pointer capability:** Prevent sticky hover states on touch devices with `@media (hover: hover) and (pointer: fine)`.
 
-## 🔁 Multi-Pass Execution Protocol
+## Production Patterns
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
-
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
----
-
-## 4 Production Snippets
-
-### 1. Card Lift & Shadow Scale
+### 1. Tactile Surface & Press State
+Prefer animating `opacity` on a pre-rendered shadow pseudo-element when animating shadow heavily on large lists, or keep `box-shadow` short on isolated cards:
 
 ```css
 .tx-card {
   transition:
-    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 200ms ease,
-    border-color 200ms ease;
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms ease-out,
+    box-shadow 180ms ease-out;
 }
-.tx-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 24px -4px rgba(0, 0, 0, 0.1);
+
+@media (hover: hover) and (pointer: fine) {
+  .tx-card:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.tx-card:active {
+  transform: translateY(0) scale(0.99);
+  transition-duration: 90ms;
 }
 ```
 
-### 2. Accordion Expand/Collapse (`grid-template-rows`)
-
-Animate element height smoothly without hardcoding fixed pixel heights:
+### 2. Height-Agnostic Accordion (`grid-template-rows`)
+Avoid `max-height: 999px` hacks (which break easing symmetry) and avoid animating `height: auto` unless targeting browsers with verified `interpolate-size: allow-keywords` support:
 
 ```css
-.tx-accordion-content {
+.tx-accordion {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 250ms cubic-bezier(0.16, 1, 0.3, 1);
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms ease-out;
 }
-.tx-accordion-content[data-state='open'] {
+
+.tx-accordion[data-open='true'] {
   grid-template-rows: 1fr;
+  opacity: 1;
 }
+
 .tx-accordion-inner {
+  min-height: 0;
   overflow: hidden;
 }
 ```
 
-### 3. Slide & Fade Modal Overlay
+Note: Include `min-height: 0` on `.tx-accordion-inner` so grid track shrinking never stalls on intrinsic child height.
+
+### 3. Dialog / Popover Entry & Exit (`@starting-style` + `transition-behavior`)
+Native `<dialog>` or `[popover]` elements switch `display: none` ↔ `block`. Combine `transition-behavior: allow-discrete` with `@starting-style` (progressive enhancement with instant-show fallback in older engines):
 
 ```css
-.tx-modal-overlay {
-  transition: opacity 200ms ease;
-}
-.tx-modal-content {
-  transition:
-    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 220ms ease;
-}
-.tx-modal-content[data-state='closed'] {
+.tx-dialog {
   opacity: 0;
-  transform: scale(0.96) translateY(8px);
+  transform: scale(0.96) translateY(6px);
+  transition:
+    opacity 180ms ease-out,
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    display 220ms allow-discrete,
+    overlay 220ms allow-discrete;
 }
-.tx-modal-content[data-state='open'] {
+
+.tx-dialog[open] {
   opacity: 1;
   transform: scale(1) translateY(0);
 }
-```
 
-### 4. Sliding Tab Highlight (`layoutId` or CSS Variables)
-
-```css
-.tx-tab-indicator {
-  transition:
-    transform 200ms cubic-bezier(0.2, 0, 0, 1),
-    width 200ms ease;
+@starting-style {
+  .tx-dialog[open] {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
 }
 ```
 
-## 🚨 Edge-Case & Failure Mode Matrix
+Never start overlays from `scale(0)`; `scale(0.95–0.97)` preserves optical continuity and origin alignment.
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+### 4. Composited Sliding Tab Indicator
+Drive position and scale via CSS custom properties (`--tab-x`, `--tab-scale-x`) using `transform` rather than animating `left` and `width`:
 
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern             | What AI Commonly Does Wrong                                           | What Is Actually Correct                                            |
-| :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------ |
-| **The Instant Pop Trap** | Conditionally unmounting elements without animated interpolation      | Use AnimatePresence or coordinate morphs with continuous geometry   |
-| **Layout Thrashing**     | Animating width, height, top, or left inside animation loops          | Animate composite-only transform (translate3d, scale) and opacity   |
-| **Sluggish Duration**    | Setting micro-interaction transitions to 600ms+ causing interface lag | Cap interactive feedback at 160ms–240ms with snappy ease-out curves |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `motion-reviewer` · `ui-ux-auditor`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Does animation maintain 60fps/120fps using transform (translate3d, scale) and opacity?
-✅ Is optical mass conserved across state interpolations without volume collapse?
-✅ Is duration capped within micro-interaction budgets (150ms–280ms)?
-✅ Is prefers-reduced-motion respected with graceful instant fallbacks?
-✅ Did I prevent layout thrashing and continuous geometry mutations?
+```css
+.tx-tab-indicator {
+  transform-origin: left center;
+  transform: translate3d(var(--tab-x, 0px), 0, 0) scaleX(var(--tab-scale-x, 1));
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+}
 ```
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+## Reduced-Motion Guardrail
 
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
+Always include a dedicated reduced-motion block resetting spatial transforms and shrinking durations:
 
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+```css
+@media (prefers-reduced-motion: reduce) {
+  .tx-card,
+  .tx-accordion,
+  .tx-dialog,
+  .tx-tab-indicator {
+    transition-duration: 0.01ms !important;
+  }
+}
+```
+
+## Failure Handling & Capability Fallbacks
+
+- **Browsers without `@starting-style` / `allow-discrete`:** Open/close still succeeds cleanly via `[open]` final styles (`opacity: 1; transform: scale(1)`) — only the entry/exit transition degrades to an instant swap.
+- **Hidden closed accordions receiving keyboard focus:** Pair `data-open="false"` with the HTML `inert` attribute (or `visibility: hidden` after close) so tab focus never enters collapsed inner links.
+- **Unintended initial page-load transition:** Ensure initial state classes render synchronously in SSR/HTML rather than toggling immediately after hydration without `@starting-style`.
+
+## Verification Checklist
+
+- Zero occurrences of `transition: all` or `transition-all`.
+- Hover transitions are wrapped in `@media (hover: hover) and (pointer: fine)`.
+- Collapsed accordions set `min-height: 0` and `inert` / non-focusable hidden states.
+- Overlays scale from `0.95–0.97` (never `0`) and degrade cleanly if `@starting-style` is unsupported.
+- `@media (prefers-reduced-motion: reduce)` neutralizes durations and spatial shifts.

@@ -1,8 +1,8 @@
 ---
 name: impeccable
-description: 'Use when building, styling, optimizing, and auditing impeccable components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Establishes production-grade UI craft across optical typography, tabular numerals, OKLCH surface stepping, discrete @starting-style motion, 8px grids, and WCAG 2.2 AA target sizing.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - better-ui
   - better-colors
@@ -11,123 +11,46 @@ tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
-inputs:
-  task: 'string'
-  target_file: 'string'
-outputs:
-  result: 'string'
-  verification_status: 'boolean'
 trigger:
   - 'impeccable'
+  - 'ui-craft'
+  - 'production-craft'
+  - 'optical-polish'
 ---
 
 # Impeccable — Production-Grade Frontend Craft
 
-## Mandatory Pre-Flight Context Inspection
+Synthesizes typography, perceptual color steps, compositor-safe transitions, spatial geometry, and accessibility into a single cohesive engineering bar.
 
-Before reading, generating, or refactoring code in the `impeccable` domain, inspect these 5 critical parameters:
+## Precedence & Non-Activation
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Precedence:** T1 Safety > T2 WCAG 2.2 AA (`≥4.5:1` / `≥3:1`, `≥24×24px` target size, reduced motion) > T3 User Brand > T4 App Utility & Density > T5 Repo Design System > T6 Craft Defaults.
+- **Activate when:** Building or elevating customer-facing web apps, SaaS interfaces, or component libraries requiring high tactile and visual precision.
+- **Do NOT activate when:** Writing native mobile (`building-native-ui` / `swiftui-expert`) or running isolated backend tasks.
 
-## Activation Boundaries
+## 4 Core Craft Pillars
 
-- **Activate when:** Use when building, styling, optimizing, and auditing impeccable components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `impeccable` domain or is managed by a different dedicated specialist agent.
+1. **Optical Typography & Rhythm**
+   - **Tracking by size:** Display headings (`≥32px`) use `-0.025em` to `-0.03em`; body (`14–16px`) uses neutral tracking; small caps/captions (`11–12px`) use `+0.01em` to `+0.04em`.
+   - **Numeric alignment:** Apply `font-variant-numeric: tabular-nums` to KPIs, prices, timers, and table columns so digits never jitter horizontally.
+   - **Line wrapping & measure:** Apply `text-wrap: balance` on multi-line headings, `text-wrap: pretty` (where supported) on prose, and cap prose blocks at `55–68ch`.
 
-## 🔁 Multi-Pass Execution Protocol
+2. **OKLCH Surface Stepping & Adaptive Contrast**
+   - Build elevation through subtle perceptual lightness steps (`ΔL ≈ 2–4%` between base canvas, card, and raised popover) + `1px` low-opacity hairlines rather than heavy murky shadows.
+   - Target `≥7:1` for primary body copy where feasible and strictly `≥4.5:1` (`≥3:1` large text & meaningful UI boundaries) in both light and dark modes.
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+3. **Intentional, Compositor-Safe Motion**
+   - Transitions exist only for spatial continuity, press feedback (`scale(0.97)` on `:active`), or state clarity.
+   - **Duration ceiling:** Micro-feedback `≤160ms`; menus/popovers `≤220ms`; drawers/page changes `≤300ms`. Enter from `scale(0.96)` + `opacity: 0` anchored to trigger origin.
+   - **Discrete DOM entry:** Use `@starting-style` + `transition-behavior: allow-discrete` for native popovers/dialogs entering from `display: none`, wrapped with `@media (prefers-reduced-motion: reduce)` fallback.
 
----
+4. **Spatial Math, Portability & Target Ergonomics**
+   - Align spacing to `4px`/`8px` increments (`4, 8, 12, 16, 24, 32, 48, 64px`); enforce concentric radii (`R_outer = R_inner + padding`).
+   - Prefer left-aligned structural axes over generic centered cards on app workspaces; use `@container` queries so components adapt cleanly across narrow sidebars and full grids.
+   - Enforce **WCAG 2.2 SC 2.5.8** minimum `24×24px` CSS clickable targets (`44×44px` on touch/mobile contexts).
 
-## 🛠️ Technical Architecture & Reference Recipes
+## Failure Handling & Verification
 
----
-
-## Core Pillars of Impeccable UI
-
-### 1. Typography & Typographic Rhythm
-
-- **Optical Sizing & Tracking**: Large display headings (32px+) require tight letter-spacing (`letter-spacing: -0.03em`). Small caption text (12px) requires positive tracking (`letter-spacing: +0.01em`).
-- **Tabular Numbers**: Any numeric data that updates, increments, or displays in columns MUST use `font-variant-numeric: tabular-nums` or `font-feature-settings: "tnum"` to prevent visual jitter.
-- **Text Wrapping & Balance**: Headings MUST use `text-wrap: balance` to prevent typographic orphans. Body paragraphs MUST use `text-wrap: pretty` (where supported) or max `65ch` width.
-
-### 2. Color Systems & Gamut Precision
-
-- **OKLCH Color Space**: Prefer `oklch()` over `hsl()` or `hex` for smooth perceptual uniformity across hue and lightness shifts.
-- **Subtle Surface Steps**: Define surface colors with small perceptual lightness steps ($L \pm 2\%$) to create hierarchy without harsh dividers.
-- **Adaptive Contrast**: Text contrast MUST adapt automatically across light/dark themes with high legibility ratios ($\ge 7:1$ for primary, $\ge 4.5:1$ for secondary).
-
-### 3. Motion & Micro-Interactions
-
-- **Intentional Motion**: Animations exist ONLY to convey spatial continuity, provide press feedback, or indicate state changes.
-- **Duration Constraints**: Micro-interactions $\le 160\text{ms}$; dropdowns/popovers $\le 220\text{ms}$; page transitions $\le 300\text{ms}$.
-- **Physically Grounded Entrances**: Elements scale in from `scale(0.96)` and opacity `0`, anchored to their trigger origin.
-- **DOM Entry (@starting-style)**: Use `@starting-style` with `transition-behavior: allow-discrete` for smooth `display: none` to `display: block` entrance animations without JS overhead.
-
-### 4. Layout Mechanics & Spatial Math
-
-- **8px Grid System**: Every margin, padding, gap, and height MUST derive from an 8px grid (or 4px micro-grid).
-- **Asymmetrical Balance**: Avoid cookie-cutter centered layouts for SaaS apps. Use strong left-aligned structural axes with generous negative space.
-- **Container Queries**: Components adjust layout based on container size (`@container`), not viewport size (`@media`), making them context-agnostic.
-- **WCAG 2.2 AA Target Size (SC 2.5.8)**: All interactive targets MUST measure at least `24x24px` CSS pixels (min `44x44px` for touch).
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- **No Browser / Static Review:** Audit CSS properties (`tabular-nums`, `text-wrap`, `@starting-style` fallback, `prefers-reduced-motion`, non-`all` transitions) and semantic markup. Mark rendered optical balance and live contrast `[UNVERIFIED — requires browser inspection]`.
+- **Browser Support:** `@starting-style` degrades gracefully to instant appear in older engines — never block core visibility on entry animation completion.
+- **Verify:** All interactive controls satisfy `≥24×24px` (or `44×44px` touch), numeric columns use `tabular-nums`, and zero arbitrary off-grid margins or raw un-tokenized colors sneak into new code.

@@ -1,268 +1,122 @@
 ---
 name: shadcn-ui-expert
-description: 'Use when building, styling, optimizing, and auditing shadcn ui expert components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Builds, customizes, and themes shadcn/ui components copied into components/ui/*, preserving Radix UI or Base UI accessibility primitives, Tailwind CSS v4 @theme inline variables, CVA variants, cn() class merging, and Next.js Client Component boundaries.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - build-primitive
-  - react-specialist
-  - baseline-ui
+  - tailwind-patterns
+  - ui-accessibility-engineer
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
 inputs:
-  task: 'string'
-  target_file: 'string'
+  component_name: 'string'
+  components_json_path: 'string'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  component_files: 'array'
+  variant_notes: 'string'
+  verification_status: 'string'
 trigger:
+  - 'shadcn-ui-expert'
   - 'shadcn'
-  - 'expert'
+  - 'components.json'
+  - 'components/ui'
+  - 'radix cva'
 ---
 
-# shadcn/ui Expert — Component Architecture Mastery
+# shadcn/ui Expert — Owned Primitive & Variant Architecture
+
+Customize and compose shadcn/ui components cleanly by respecting the boundary between the headless primitive layer (Radix UI or Base UI, depending on the project's `components.json` style) and the Tailwind + CVA styling layer you own inside `components/ui/*`.
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before reading, generating, or refactoring code in the `shadcn-ui-expert` domain, inspect these 5 critical parameters:
+1. **Read `components.json`**: Verify exact `style` (Radix vs Base UI / `new-york` / `default`), `tailwind.css` path, `rsc` flag, `tsx` flag, and path aliases (`@/components/ui`, `@/lib/utils`).
+2. **Check Installed `components/ui/*` & `package.json`**: Never assume a component or `@radix-ui/*` / `@base-ui/*` package is installed; verify existing files before importing `@/components/ui/...`.
+3. **Tailwind Version & Theme Variables**: Inspect `globals.css` / `app.css` to check Tailwind v3 `hsl(var(--primary))` vs Tailwind v4 `@theme inline` OKLCH tokens.
+4. **React Version**: Check React 18 (`React.forwardRef`) vs React 19 (direct `ref` prop, `data-slot` conventions in newer shadcn templates).
+5. **Icon Package**: Confirm `lucide-react` or another icon library in `package.json` before importing icons.
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+## Activation & Non-Activation Boundaries
 
-## Activation Boundaries
+- **Activate when**: Initializing or customizing shadcn/ui components, adding `cva` variants, mapping shadcn theme CSS variables (`--background`, `--foreground`, `--primary`, `--ring`), wrapping Radix/Base UI primitives in Next.js/React, or fixing `cn()` class merge conflicts.
+- **Do NOT activate when**:
+  - Working in **Vue / Nuxt** (unless the repo explicitly uses `shadcn-vue`, in which case defer to Vue patterns) or non-Tailwind styling systems.
+  - Writing raw unstyled APG primitives from scratch with zero shadcn/Tailwind layer (use `build-primitive`).
+  - Modifying backend routes or unrelated state stores.
 
-- **Activate when:** Use when building, styling, optimizing, and auditing shadcn ui expert components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `shadcn-ui-expert` domain or is managed by a different dedicated specialist agent.
+## Precedence (T1–T7)
 
-## 🔁 Multi-Pass Execution Protocol
+Accessibility props managed by the underlying Radix/Base UI primitive (**T2**) and existing project `components.json` / brand tokens (**T3**) outrank ad-hoc styling overrides (**T6–T7**). Never strip `DialogTitle`, `DialogDescription`, `SelectValue`, or `asChild` / `render` focus forwarding when restyling.
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+## Architectural Rules
 
----
+### 1. Ownership Model (Copy, Don't Package-Import)
 
-## 🛠️ Technical Architecture & Reference Recipes
+- shadcn/ui components live in your repository (`components/ui/*.tsx`), not in `node_modules`.
+- Add missing official components via the project's package runner (`npx shadcn@latest add <name>` or `pnpm dlx shadcn@latest add <name>`) rather than inventing half-wired Radix wrappers when CLI access is available.
 
-## Hallucination Traps (Read First)
+### 2. Extending Variants With `cva` & `cn`
 
-- ❌ `import { Button } from 'shadcn-ui'` -> ✅ shadcn/ui is NOT a package; components are copied into YOUR project. Import from `@/components/ui/button`
-- ❌ Using shadcn/ui without initializing it -> ✅ Run `npx shadcn@latest init` first; it generates tailwind config and utils
-- ❌ Assuming all shadcn components are installed -> ✅ Each component must be added separately: `npx shadcn@latest add button`
-- ❌ Overriding Radix primitive props without understanding accessibility -> ✅ Radix handles focus, keyboard, and ARIA; don't break it
+- Use `class-variance-authority` (`cva`) to declare semantic `variant` and `size` axes instead of sprawling conditional ternaries.
+- Always merge consumer `className` **last** with `cn(..., className)` (`twMerge(clsx(...))`) so caller overrides resolve Tailwind utility conflicts cleanly.
+- Preserve `data-slot="..."` attributes if the repo's shadcn setup uses them for parent-child styling selectors.
 
----
+### 3. Tailwind v4 Theme Mapping (`@theme inline`)
 
-## 1. Core Architecture
-
-shadcn/ui leverages two layers:
-
-1. **Radix UI Primitives**: Headless, fully accessible functionality (Focus management, ARIA, Keyboard nav).
-2. **Tailwind CSS**: The styling layer mapped over the headless components.
-
-```typescript
-// ❌ BAD: Re-inventing the wheel for accessibility
-const Select = ({ options }) => {
-  const [open, setOpen] = useState(false)
-  return <div onClick={() => setOpen(!open)}>...</div> // Breaks keyboard/screen readers
-}
-
-// ✅ GOOD: Using shadcn (Radix under the hood)
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-
-export function MySelect() {
-  return (
-    <Select>
-      <SelectTrigger className="w-[180px]">
-        <SelectValue placeholder="Theme" />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="light">Light</SelectItem>
-        <SelectItem value="dark">Dark</SelectItem>
-      </SelectContent>
-    </Select>
-  )
-}
-```
-
----
-
-## 2. Component Modification (You Own The Code)
-
-Do not treat `components/ui/*` as an immutable black box. You are _supposed_ to modify them.
-
-### Adding Variants via `cva` (Class Variance Authority)
-
-```typescript
-import { cva, type VariantProps } from 'class-variance-authority';
-
-// Adding a new "ghost-rounded" variant to the Button component
-const buttonVariants = cva(
-  'inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors...',
-  {
-    variants: {
-      variant: {
-        default: 'bg-primary text-primary-foreground shadow hover:bg-primary/90',
-        destructive: 'bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90',
-        outline:
-          'border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground',
-        // YOUR CUSTOM VARIANT:
-        'ghost-rounded':
-          'bg-transparent hover:bg-accent hover:text-accent-foreground rounded-full px-6',
-      },
-      size: {
-        default: 'h-9 px-4 py-2',
-        sm: 'h-8 rounded-md px-3 text-xs',
-        lg: 'h-10 rounded-md px-8',
-        icon: 'h-9 w-9',
-      },
-    },
-    defaultVariants: {
-      variant: 'default',
-      size: 'default',
-    },
-  },
-);
-```
-
----
-
-## 3. Theming & Dark Mode (CSS Variables)
-
-shadcn/ui manages themes explicitly through CSS custom properties (variables), not Tailwind config hardcoding.
+When `globals.css` uses Tailwind v4 (`@import 'tailwindcss';`) with `:root` and `.dark` CSS custom properties, bind semantic tokens with `@theme inline` so runtime `.dark` overrides propagate dynamically:
 
 ```css
-/* app/globals.css */
-@layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    /* ... */
-    --radius: 0.5rem;
-  }
-
-  .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --primary: 217.2 91.2% 59.8%;
-    /* ... */
-  }
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --primary: oklch(0.49 0.21 262);
+  --primary-foreground: oklch(0.985 0 0);
+  --ring: oklch(0.49 0.21 262);
+  --radius: 0.5rem;
 }
-```
 
-Implementation with Tailwind v4 CSS-first configuration:
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --primary: oklch(0.65 0.19 262);
+  --primary-foreground: oklch(0.145 0 0);
+  --ring: oklch(0.65 0.19 262);
+}
 
-```css
-/* Note how standard colors map directly to the CSS vars */
-@theme {
-  --color-background: hsl(var(--background));
-  --color-foreground: hsl(var(--foreground));
-  --color-primary: hsl(var(--primary));
-  --color-primary-foreground: hsl(var(--primary-foreground));
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
 }
 ```
 
----
+### 4. Preserving Radix / Base UI Accessibility & Composition
 
-## 4. Using the `cn` Utility
+- Keep `DialogTitle` (use `.sr-only` if visually hidden, never omit it) and `DialogDescription` so screen readers announce dialogs cleanly.
+- Use `asChild` (Radix) or `render` prop (Base UI — verify which primitive library `components/ui/*` actually imports!) when composing triggers with `<Link>` or custom `<Button>` elements; **never nest `<button>` inside `<button>`**.
+- In Next.js App Router, keep stateful shadcn widgets (`Dialog`, `DropdownMenu`, `Select`, `Popover`, `Tabs`) inside `'use client'` leaf components and pass serialized data down from Server Components.
 
-The `cn` utility combines `clsx` (conditional classes) and `tailwind-merge` (fixing class conflicts).
+## Negative Constraints & Legitimate Exceptions
 
-```typescript
-import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+- **Never** `import { Button } from 'shadcn-ui'` — that is a hallucinated package import.
+- **Never** strip `:focus-visible` ring classes (`focus-visible:ring-2` / `focus-visible:outline-2`) or replace them with bare `outline-none`.
+- **Never** hardcode `bg-white` / `text-black` in shared `components/ui/*` primitives when `--background` / `--foreground` / `--card` semantic tokens exist. *Exception*: high-contrast media overlays/badges with intentional scrims.
+- **Never** overwrite custom edits inside `components/ui/*` blindly with `shadcn add --overwrite` without inspecting the diff.
 
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+## Failure Handling & Capability-Aware Fallbacks
 
-// ❌ BAD: String concatenation breeds conflicts
-// hover:bg-blue-500 will fail if className contains hover:bg-red-500 earlier
-const className = `px-4 py-2 bg-blue-500 hover:bg-blue-600 ${props.className}`;
+- **Missing CLI/network in sandbox**: Inspect existing `components/ui/*` and installed `@radix-ui/*` or `@base-ui/*` packages in `package.json`; author only components whose underlying primitive dependency is already present, or state the exact `shadcn add` command needed.
+- **Hydration mismatch in `Select` / `DropdownMenu`**: Defer client-only IDs or portal mounts carefully, and ensure Radix versions match React 19 peer deps.
+- **No browser**: Verify TypeScript, `cn()` imports, Radix/Base UI slot nesting, and contrast on `:root`/`.dark` token pairs; mark rendered portal stacking and focus trapping as `UNVERIFIED_NO_BROWSER`.
 
-// ✅ GOOD: cn resolves conflicts correctly
-const className = cn('px-4 py-2 bg-blue-500 hover:bg-blue-600', props.className);
-```
+## Verification-Before-Completion
 
----
-
-## 5. Next.js App Router Integration
-
-### Modals / Dialogs inside Server Components
-
-Radix primitives (Dialog, Select, etc.) utilize React context and side effects. They must be Client Components.
-
-```typescript
-// ❌ BAD: Server Component trying to use a shadcn Dialog directly with state
-export default function Page() {
-  const [open, setOpen] = useState(false); // ERROR
-  return <Dialog open={open}>...</Dialog>
-}
-
-// ✅ GOOD: Extract the interactive part to a Client Component
-import { MyDialogComponent } from "./MyDialogComponent" // "use client" inside
-
-export default async function Page() {
-  const data = await fetchDb(); // Server Component fetches data
-  return <MyDialogComponent data={data} /> // Passes data to interactive client component
-}
-```
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Confirm every imported `@/components/ui/*` and `@radix-ui/*`/`@base-ui/*` module actually exists in the repo/`package.json`.
+2. Verify `tsc --noEmit` and project lint/build pass without nested interactive elements or missing `DialogTitle`.
+3. Confirm both `:root` and `.dark` token pairs preserve WCAG 2.2 AA contrast.

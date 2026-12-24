@@ -1,16 +1,13 @@
 ---
 name: ui-component-state-engineer
-description: 'Architects and enforces complete 5-state interactive contracts (default, hover, focus-visible, active/pressed, and disabled) across all interactive component targets. Eliminates inert or lifeless UI elements, ensures perceptible focus rings, and guarantees physical press feedback across buttons, inputs, selects, and controls.'
+description: 'Architects and verifies the 8-state interactive matrix (default, hover, focus-visible, active, disabled, loading, error, success) and 4-state async view matrix (skeleton, empty, error, full) across UI controls, guaranteeing accessible focus rings, tactile press feedback, and double-submit safety.'
 version: 1.0.0
-last-updated: 2026-10-30
+last-updated: 2026-12-21
 skills:
-  - better-ui
-  - review-animations
-  - web-accessibility-auditor
+  - ui-accessibility-engineer
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
 inputs:
   componentTargets: 'array'
   stateDefinitions: 'object'
@@ -23,95 +20,91 @@ trigger:
   - 'interactive-states'
   - 'state-contract'
   - '5-state-audit'
+  - '8-state-matrix'
 ---
 
-# UI Component State Engineer — 5-State Interactive Contracts
+# UI Component State Engineer — 8+4 Interactive & Async State Contracts
+
+Eliminate dead, ambiguous, or flicker-prone UI controls by enforcing complete interactive state coverage (`Default`, `Hover`, `Focus-visible`, `Active`, `Disabled`, `Loading`, `Error`, `Success`) and async view coverage (`skeleton`, `empty`, `error`, `full`). Aligns directly with `auditInteractiveStates()` and `verifyComponent8Plus4States()` (`VAL-04`) in `src/design_intelligence/component_state_engine.js`.
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before signing off on interactive components, inspect these 5 critical parameters:
+Before signing off on interactive components or data views, inspect these 5 critical parameters:
 
-1. **Complete 5-State Contract**: Every clickable or focusable element MUST implement explicit styles for all 5 states:
-   - `default`: Base resting visual state.
-   - `hover`: Pointer presence indication (subtle background/border shift).
-   - `focus-visible`: High-contrast keyboard focus ring (`focus-visible:outline-2`).
-   - `active`: Tactile physical depression (`active:scale-[0.98]`).
-   - `disabled`: Dimmed opacity (`disabled:opacity-50`) and pointer event suppression.
-2. **Keyboard Distinction**: Use `:focus-visible` rather than `:focus` to prevent unsightly focus rings during mouse/touch clicks while preserving them for keyboard navigation.
-3. **Hardware-Accelerated Feedback**: Ensure `:active` and `:hover` states utilize CSS `transform` and `opacity` rather than repainting box dimensions.
-4. **Form Input State Coverage**: Form controls must also handle `invalid` / `error`, `read-only`, and `loading` states with distinct visual indicators.
-5. **Programmatic Verification**: Verify state compliance using `auditInteractiveStates()` from `src/design_intelligence/component_state_engine.js`.
+1. **Core 5-State Floor + Extended 8-State Matrix**: Every clickable control must style `default`, `hover`, `focus-visible`, `active`, and `disabled`; mutation triggers and inputs must additionally handle `loading` (`aria-busy="true"` / spinner), `error` (`aria-invalid` / inline alert), and `success` (`aria-live` / visual confirmation).
+2. **4-State Async View + Resilience Matrix (11 Lifecycle States)**: Interactive flows and async containers must explicitly cover all **11 operational states**: `loading` (`aria-busy="true"` + skeleton/reserved-width spinner), `empty` (first-run vs zero-filter-match), `error` (inline `aria-invalid`/alert), `success` (non-blocking `aria-live="polite"` confirmation), `offline` (network-loss banner + queued/disabled mutation guard), `disabled` (`disabled` or `aria-disabled="true"` with discovery reason), `permission denied` (RBAC 403 locked/read-only state with role guidance), `destructive action` (explicit confirmation/two-step guard + non-default focus on safe cancel), `retry` (bounded backoff / idempotent retry trigger), `undo` (timed toast/action reversal for soft-deletes & edits), and `interrupted workflow` (unsaved-draft recovery, `beforeunload` guard, and step-resume).
+3. **Keyboard vs Pointer Distinction (`:focus-visible`)**: Bind high-contrast keyboard rings via `:focus-visible` rather than `:focus` so mouse/touch taps stay crisp while keyboard focus remains unmistakable.
+4. **Compositor-Safe Transitions & Reduced Motion**: Animate only `transform`, `opacity`, `color`, `background-color`, and `border-color`; never use `transition-all` and always neutralize press scaling under `prefers-reduced-motion`.
+5. **Input & Read-Only Variants**: Form controls (`<input>`, `<select>`, `<textarea>`) must cover `placeholder`, `read-only` (`readonly`), `disabled`, `invalid`/`error`, and `checked`/`indeterminate` states without relying on color alone.
 
-## Activation Boundaries
+## Activation & Non-Activation Boundaries
 
-- **Activate when:** Creating or modifying buttons, links, inputs, checkboxes, toggles, menu items, or tabs, or auditing interactive feedback quality.
-- **DO NOT activate when:** Working on static layout cards without clickable triggers or authoring server-side endpoints.
+- **Activate when**: Authoring or auditing buttons, links, toggles, inputs, selects, tabs, menu items, or async data containers for state completeness and press/focus ergonomics.
+- **Do NOT activate when**:
+  - Styling purely static decorative text, dividers, or non-interactive layout wrappers.
+  - Authoring backend API endpoints, database queries, or server-only utilities.
+  - Writing low-level keyboard focus traps from scratch (use `build-primitive`).
 
-## 🔁 Multi-Pass Component State Protocol
+## Precedence (T1–T7)
 
-| Pass       | Phase                           | Core Action                                                                       | Observable Target        |
-| :--------- | :------------------------------ | :-------------------------------------------------------------------------------- | :----------------------- |
-| **Pass 1** | **Target Identification**       | Extract all interactive targets (`<button>`, `<a>`, `<input>`, `<select>`).       | Interactive Inventory    |
-| **Pass 2** | **Hover & Active Hookup**       | Add subtle hover surface transitions and `active:scale-[0.98]` press physics.     | Tactile Pointer States   |
-| **Pass 3** | **Focus-Visible Ring Binding**  | Bind high-contrast outline (`outline-2 outline-offset-2 outline-accent`).         | Keyboard Focus Ring      |
-| **Pass 4** | **Disabled & Loading States**   | Add `disabled:opacity-50 disabled:pointer-events-none` and loading spinner state. | Inert State Guardrails   |
-| **Pass 5** | **State Audit & Certification** | Run `auditInteractiveStates()` to certify full 5-state contract compliance.       | Certified State Contract |
+Preventing double-submit race conditions and exposing accurate `disabled`/`aria-busy`/`aria-invalid` semantics (**T1–T2**) outrank visual minimalism (**T6**) and tactile bounce/scale polish (**T7**).
 
----
+## Multi-Pass Component State Protocol
 
-## 🛠️ Technical Architecture & State Recipes
+| Pass | Phase | Core Action | Observable Target |
+| :--- | :--- | :--- | :--- |
+| **Pass 1** | **Target Inventory** | Catalog all interactive controls (`<button>`, `<a>`, `<input>`, custom ARIA widgets) and async views. | Control & View Inventory |
+| **Pass 2** | **5-State Interactive Binding** | Implement `default`, `hover`, `focus-visible`, `active` (`scale-[0.98]`), and `disabled` styles. | Base 5-State Coverage |
+| **Pass 3** | **Loading, Error, Success & Resilience** | Wire `aria-busy`, pending spinners (preserving width), `aria-invalid`, `aria-live` confirmations, `offline` guards, `permission denied`, `destructive action` confirmation, `retry`, `undo`, and `interrupted workflow` draft recovery. | Complete 11-State Matrix |
+| **Pass 4** | **Async View Matrix** | Ensure data containers define `skeleton`, `empty` (first-run vs filtered), `error` (with `retry`), and `full` branches. | 4-State Async Coverage |
+| **Pass 5** | **Programmatic Verification** | Run `verifyComponent8Plus4States()` / `auditInteractiveStates()` (when available) or component tests. | Verified State Report |
 
-### 1. Complete 5-State Interactive Button Recipe
+## Technical Architecture & State Recipes
 
-```html
+### Complete Interactive Button Recipe (8-State Ready)
+
+```tsx
 <button
   type="button"
+  disabled={disabled || isLoading}
+  aria-busy={isLoading}
+  data-state={isError ? 'error' : isSuccess ? 'success' : 'idle'}
   className="
-    /* 1. Default (Resting) */
-    px-4 py-2 rounded-[8px] font-medium text-sm
+    inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium
     bg-[var(--accent-primary)] text-[var(--accent-contrast)]
-    border border-[oklch(1_0_0/0.12)] shadow-sm
-    transition-[transform,background-color,border-color,box-shadow] duration-150 ease-out
-
-    /* 2. Hover */
-    hover:bg-[oklch(from_var(--accent-primary)_l_c_h/0.92)]
-    hover:border-[oklch(1_0_0/0.2)]
-
-    /* 3. Focus-Visible */
-    focus-visible:outline-2 focus-visible:outline-offset-2
-    focus-visible:outline-[var(--accent-primary)]
-
-    /* 4. Active (Pressed) */
-    active:scale-[0.98] active:duration-75
-
-    /* 5. Disabled */
-    disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none
+    border border-[var(--border-subtle)]
+    transition-[transform,background-color,border-color,opacity] duration-150 ease-out
+    hover:bg-[var(--accent-hover)]
+    focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]
+    active:scale-[0.98] motion-reduce:active:scale-100 active:duration-75
+    disabled:opacity-45 disabled:cursor-not-allowed disabled:pointer-events-none disabled:active:scale-100
   "
 >
-  Confirm Action
+  {isLoading ? 'Saving…' : label}
 </button>
 ```
 
-### 2. Programmatic 5-State Audit
+### Hover vs Touch Device Guard, Native Dialogs, Toasts & Loading Width Stability
 
-```javascript
-const { auditInteractiveStates } = require('../../src/design_intelligence/component_state_engine');
+- On touch devices, `:hover` can stick after tap; wrap non-essential hover effects in `@media (hover: hover)` or keep hover contrast subtle so sticky hover never mimics selected state.
+- Reserve button width/height during `loading` (e.g., overlay spinner or keep label visible) so sibling controls do not jump horizontally.
+- **Native modal dialogs (`EXT-ASTR-0058`):** Prefer `<dialog>.showModal()` with a connected top-layer blur-free scrim (`::backdrop` solid translucent tone rather than heavy full-viewport `backdrop-filter: blur()`) so GPU cost stays low and focus trapping/Escape dismissal remain native.
+- **Toasts & ephemeral feedback (`EXT-ASTR-0059`):** Support pause-on-input/hover/focus so users can read messages, handoff cleanly when replacing duplicate notifications, respect `env(safe-area-inset-bottom)` on iOS, and keep undo actions visible long enough to activate.
 
-const classString =
-  'px-4 py-2 hover:bg-surface-1 focus-visible:ring-2 active:scale-[0.98] disabled:opacity-50';
-const audit = auditInteractiveStates('primary-button', classString);
+## Negative Constraints & Legitimate Exceptions
 
-// audit.isCompliant === true
-// audit.missingStates === []
-// audit.pressScaleFactor === 0.98
-```
+- **Never** use `transition-all` or animate `width`/`height`/`padding` on hover/active states.
+- **Never** allow `active:scale-[0.98]` on disabled controls (`disabled:active:scale-100`) or large full-card clickable wrappers where scaling blurs whole paragraphs of text (*Exception*: subtle border/shadow/surface shift on card links, no whole-card scale shrink).
+- **Never** use `disabled` on a control that needs keyboard tooltip discovery when `aria-disabled="true"` + inert click handler is required for accessibility explanations.
+- **Exception for text links**: Inline prose `<a href>` links do not require `active:scale-[0.98]` or `disabled` styling; they must still implement `default`, `hover`, `visited` (if appropriate), and `focus-visible`.
 
----
+## Failure Handling & Capability-Aware Fallbacks
 
-## 🏛️ Tribunal Verification & Guardrails
+- **Missing `src/design_intelligence` runtime (`zod` absent)**: Inspect JSX/CSS statically against the 8+4 checklist (`:hover`, `:focus-visible`, `:active`, `:disabled`/`aria-disabled`, `aria-busy`/loading, `aria-invalid`/error, `aria-live`/success, skeleton/empty/error/full).
+- **No browser / visual runner**: Verify state classes and disabled/loading DOM transitions in unit tests (`userEvent`), and flag visual hover/active rendering as `UNVERIFIED_NO_BROWSER`.
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+## Verification-Before-Completion
 
-1. Confirm all interactive elements pass `auditInteractiveStates()`.
-2. Verify zero interactive elements suppress focus outlines without a `:focus-visible` replacement.
-3. Confirm `:active` press scale feedback is present on all primary and secondary buttons.
+1. Confirm all interactive controls cover `default`, `hover`, `focus-visible`, `active` (where appropriate), and `disabled` without bare `outline: none`.
+2. Confirm async mutation triggers and flows explicitly handle all 11 lifecycle states (`loading`, `empty`, `error`, `success`, `offline`, `disabled`, `permission denied`, `destructive action`, `retry`, `undo`, `interrupted workflow`).
+3. Run project lint/typecheck/tests (and `verifyComponent8Plus4States` if runnable) and report exact pass/fail evidence.

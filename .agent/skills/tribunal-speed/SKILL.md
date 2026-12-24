@@ -1,223 +1,74 @@
 ---
 name: tribunal-speed
-description: Full-stack parallel performance audit. Runs 3 scoped specialists simultaneously — vitals-reviewer (Frontend CWV), db-latency-auditor (SQL/ORM), throughput-optimizer (Node.js server) — then synthesizes a single ranked report. Maximum 5 AI calls regardless of project size. Use when full-stack performance profiling is needed.
-tools: Read, Grep, Glob, Bash, Edit, Write
-version: 3.0.0
-last-updated: 2026-07-30
+description: Scoped full-stack performance audit fanning out across Frontend (vitals-reviewer), Database (db-latency-auditor), and Server (throughput-optimizer) file partitions into one ranked impact report.
+version: 1.0.0
+last-updated: 2026-12-21
 required-skills:
   - performance-profiling
   - observability
   - edge-computing
+tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/bundle_analyzer.js
   - .agent/scripts/verify_all.js
+trigger:
+  - '/tribunal-speed'
+  - 'full-stack performance audit'
+  - 'latency bottleneck swarm'
 ---
 
-# /tribunal-speed — Full-Stack Performance Swarm
+# /tribunal-speed — Scoped Full-Stack Performance Audit
 
 $ARGUMENTS
 
----
+Partitions changed or target files by layer (Frontend, Database, Server) and runs up to 3 specialized performance lenses in parallel plus 1 synthesis step (5 bounded calls max), returning a single ranked latency report. Host-agnostic across any CLI or editor harness.
+
+## Activation Boundaries
+
+- **Activate when:** Auditing end-to-end latency across UI + API + Database layers, validating pre-deploy full-stack throughput, or triaging multi-layer bottlenecks.
+- **Do not activate when:** Reviewing a single UI component (`/tribunal-performance`), measuring live Lighthouse/autocannon numbers (`/performance-benchmarker`), or running full security/logic audits (`/tribunal-full`).
+
+## 7-Tier Precedence Alignment
+
+1. Security, Accessibility & Safety (never disable auth, validation, or parameterized queries for throughput)
+2. Explicit User Prompt & Repository Case Law
+3. Active Design System & Brownfield Preservation
+4. Measured Runtime, Query Plan & Browser Evidence
+5. Platform & Framework Semantics
+6. Domain Performance Guidance
+7. Stylistic Preference
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before running a full-stack performance audit, you MUST inspect:
+1. **File partition map**: Classify target files cleanly by layer:
+   - **Frontend**: `.tsx`, `.jsx`, `.vue`, `.css`, `.module.css`
+   - **Database**: `.sql`, `schema.prisma`, Drizzle/Knex/ORM query modules
+   - **Server**: `.ts`/`.js`/`.py` handlers in `/api`, `/server`, `/routes`, `/services`, `/middleware`, `/lib`
+2. **Call budget & token discipline**: Skip any specialist whose partition has 0 files; pass only targeted relevant excerpts rather than full-project dumps.
+3. **Resilience policy**: Execute specialists independently (`allSettled` semantics) so one failure never drops sibling findings.
 
-1. Target Full-Stack File Map → Determine frontend components, Node.js server routes, and database models
-2. Max 5 AI Call Ceiling → Cap swarm executions to 3 parallel specialists + 1 synthesis step to prevent token explosion
-3. Ranked Impact Synthesis → Output findings strictly in a single unified table prioritized by user-facing latency impact
+## 3 Scoped Specialist Lenses
 
-4. Required Skills → Before executing, load and follow procedural rules from:
-   - `performance-profiling` (.agent/skills/performance-profiling/SKILL.md): Performance measurement methodology and profiling tools
-   - `observability` (.agent/skills/observability/SKILL.md): Distributed tracing, metrics, and monitoring instrumentation
-   - `edge-computing` (.agent/skills/edge-computing/SKILL.md): Edge runtime patterns, cold starts, and regional deployment
+| Specialist | Scoped Checks |
+| :--- | :--- |
+| **`vitals-reviewer`** (Frontend) | LCP hero preload/priority issues, INP >50ms handlers, CLS unreserved media, React 19 `use()` / Suspense waterfalls, missing `content-visibility: auto; contain-intrinsic-size`, View Transitions jank, non-passive scroll/touch listeners, `useGSAP`/observer leaks |
+| **`db-latency-auditor`** (Database) | N+1 loops, missing `LIMIT` on unbounded lists, unindexed `WHERE`/`ORDER BY`/`FK` columns, wide `SELECT *`, over-long transactions, missing pool limits |
+| **`throughput-optimizer`** (Server) | Sync `fs.*` / CPU work on event loop, serialized `await` loops convertible to bounded `Promise.all`, unbounded global `Map` caches without TTL/eviction, missing streaming or connection reuse |
 
----
+## Synthesis & Truthful Evidence Standard
 
-## When to Use /tribunal-speed
+Rank issues strictly **Critical -> High -> Medium -> Low** with `[SPECIALIST] [file:line] [pattern] [concrete fix]`:
 
-| Use `/tribunal-speed` when...              | Use something else when...                    |
-| :----------------------------------------- | :-------------------------------------------- |
-| Full-stack performance audit needed        | Frontend only → `/tribunal-performance`       |
-| Changes span UI + DB + Server layers       | Single file review → `/review`                |
-| Pre-deploy performance validation          | Security-focused → `/tribunal-full`           |
-| Investigating end-to-end latency           | Architecture planning → `/plan`               |
-| Need scoped specialist depth (not generic) | Quick generic check → `/tribunal-performance` |
+- Distinguish **`[OBSERVED]`** (directly read in code / measured via `bundle_analyzer.js` or `EXPLAIN ANALYZE`) from **`[INFERRED]`** (static complexity/waterfall estimate) and **`[UNVERIFIED]`** (needs live load test or browser trace).
+- **Never** invent fake millisecond reductions (e.g., `-1200ms p95`) as measured fact; label unexecuted runtime savings as `Estimated impact (unmeasured)` until benchmarked via `/performance-benchmarker`.
 
----
+## Capability-Aware Fallbacks & Failure Handling
 
-## Architecture: 3-Phase Fan-Out (5 AI Calls Max)
+- **Specialist failure**: Retry up to 3 times with narrower file slices; if still failing, emit `[SPECIALIST FAILED: <name> — <reason>]` visibly in the synthesis report while delivering sibling results.
+- **No browser / live DB**: Complete static multi-layer code audit, run `.agent/scripts/bundle_analyzer.js` if applicable, mark live CWV/DB timings `[UNVERIFIED]`, and recommend `/performance-benchmarker`.
 
-```
-Phase 1 — File Classification (1 call)
-│
-│  Classify all submitted files into:
-│  ├── Frontend  (.tsx, .jsx, .css, .module.css)
-│  ├── Database  (.sql, schema.prisma, files with prisma./db./drizzle(/knex()
-│  └── Server    (.ts/.js in /api, /server, /lib, /utils, /routes, /middleware)
-│
-│  Files that don't match any category → skip (not performance-relevant)
-│
-▼
-Phase 2 — Parallel Specialist Audit (3 concurrent calls)
-│
-│  ┌──────────────────────┬──────────────────────┬───────────────────────┐
-│  │  vitals-reviewer     │  db-latency-auditor  │  throughput-optimizer │
-│  │                      │                      │                      │
-│  │  Receives ONLY       │  Receives ONLY       │  Receives ONLY       │
-│  │  Frontend files      │  Database files      │  Server files        │
-│  │                      │                      │                      │
-│  │  Checks:             │  Checks:             │  Checks:             │
-│  │  - LCP blockers      │  - N+1 queries       │  - Event-loop blocks │
-│  │  - INP violations    │  - Missing LIMIT     │  - Serialized awaits │
-│  │  - CLS triggers      │  - Unindexed WHERE   │  - Memory leaks      │
-│  │  - Suspense waterfalls│  - SELECT * abuse   │  - Missing Workers   │
-│  │  - Paint jank        │  - Pool config       │  - Streaming gaps    │
-│  │  - Animation leaks   │  - Wide transactions │  - No keep-alive     │
-│  └──────────────────────┴──────────────────────┴───────────────────────┘
-│
-│  Each specialist returns findings in its verdict format.
-│  allSettled — one specialist failure does NOT block siblings.
-│
-▼
-Phase 3 — Synthesis (1 call)
-│
-│  Merges 3 specialist reports into a single ranked issue list.
-│  Priority: Critical → High → Medium → Low
-│  Each issue tagged with: [AGENT] [FILE:LINE] [IMPACT METRIC] [FIX]
-│
-▼
-Human Gate — Final report shown
-Y = acknowledge | N = discard | R = re-audit with different scope
-```
+## Verification-Before-Completion
 
-**Total cost: 5 AI calls maximum** — predictable, repeatable, project-size-independent.
-
----
-
-## Token Discipline Rules
-
-```
-Rule 1: Each specialist reads ONLY its scoped files — never the full project
-Rule 2: If a category has zero files, that specialist is skipped (saves 1 call)
-Rule 3: File contents are trimmed to relevant sections via targeted grep
-Rule 4: Synthesis call receives only verdict summaries, not full file contents
-```
-
----
-
-## 3 Scoped Specialists
-
-### vitals-reviewer (Frontend)
-
-- **Scope:** `.tsx`, `.jsx`, `.css`, `.module.css`
-- **Metrics:** INP, LCP, CLS, FCP
-- **Key patterns:** React 19 `use()` waterfalls, non-passive listeners, missing `content-visibility`, `useGSAP` leaks, View Transitions jank, Suspense placement
-
-### db-latency-auditor (Database)
-
-- **Scope:** `.sql`, `schema.prisma`, files with `prisma.`, `db.`, `drizzle(`, `knex(`
-- **Metrics:** Query count, query latency, connection overhead
-- **Key patterns:** N+1 queries, missing LIMIT, unindexed WHERE, SELECT \*, no connection pooling, over-scoped transactions, mass assignment
-
-### throughput-optimizer (Server)
-
-- **Scope:** `.ts/.js` in `/api`, `/server`, `/lib`, `/utils`, `/routes`, `/middleware`
-- **Metrics:** RPS, p95 latency, memory usage
-- **Key patterns:** Sync `fs.*`, serialized `await` loops, global Map without TTL, no Worker Threads for CPU ops, buffer bloat, missing keep-alive
-
----
-
-## Synthesis Output Format
-
-```
-━━━ Tribunal Speed: Full-Stack Performance Audit ━━━━━━━━━━━━━━
-
-Specialists dispatched: 3 | Completed: 3 | Skipped: 0
-
-━━━ Critical Issues ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-[CRITICAL] throughput-optimizer | api/orders.ts:47
-Pattern: SERIALIZED-AWAIT
-Issue:   await inside for-loop serializes 5 DB calls (1500ms vs 300ms parallel)
-Fix:     const results = await Promise.all(ids.map(id => fetchOrder(id)));
-Impact:  -1200ms p95 API latency
-
-[CRITICAL] db-latency-auditor | lib/users.ts:23
-Pattern: N+1
-Issue:   findMany in loop generates 101 queries for 100 users
-Fix:     Use prisma.user.findMany({ include: { posts: true } })
-Impact:  101 queries → 1 query
-
-━━━ High Issues ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-[HIGH] vitals-reviewer | components/Hero.tsx:12
-Pattern: LCP
-Issue:   Hero image without priority prop — browser discovers it late
-Fix:     Add priority={true} to next/image component
-Impact:  LCP improvement ~500ms
-
-━━━ Medium Issues ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-[MEDIUM] vitals-reviewer | app/feed/page.tsx:89
-Pattern: CLS
-Issue:   Feed items missing content-visibility: auto
-Fix:     Add content-visibility: auto; contain-intrinsic-size: auto 200px;
-Impact:  Reduced off-screen rendering cost
-
-━━━ Summary ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-Total issues:  7 (2 Critical, 2 High, 3 Medium)
-AI calls used: 5
-Token budget:  Within scope (specialists read only categorized files)
-
-━━━ Human Gate ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Acknowledged?  Y = close | R = re-audit different scope
-```
-
----
-
-## Specialist Failure Handling
-
-```
-If a specialist fails after 3 retries:
-  → Log failure with agent name + error
-  → Continue with remaining specialists
-  → Include "[SPECIALIST FAILED]" in synthesis report
-  → Never silently skip — always visible in output
-```
-
----
-
-## Versus Other Commands
-
-| Command                    | Agents                           | Depth                  | When to Use                              |
-| :------------------------- | :------------------------------- | :--------------------- | :--------------------------------------- |
-| `/tribunal-performance`    | logic + performance-reviewer     | Generic CWV check      | Quick single-file perf scan              |
-| `/tribunal-speed`          | vitals + db-latency + throughput | Deep 3-domain parallel | Full-stack perf audit                    |
-| `/tribunal-full`           | All 28 reviewers                 | Everything             | Maximum coverage (security + perf + all) |
-| `/performance-benchmarker` | Lighthouse + bundle              | Measurement only       | Get actual scores, not code review       |
-
----
-
-## Usage Examples
-
-```
-/tribunal-speed the entire checkout flow (UI + API + DB queries)
-/tribunal-speed all files changed in this PR for performance regression
-/tribunal-speed the dashboard page end-to-end (data fetch + render + DB)
-/tribunal-speed the search feature: autocomplete UI + search API + query plan
-```
-
----
-
-## After /tribunal-speed — Next Steps
-
-| Outcome                | Next Command                                    |
-| :--------------------- | :---------------------------------------------- |
-| Bottlenecks identified | → `/debug` to isolate the worst offender        |
-| Schema issues found    | → `/tribunal-database` or `/migrate` to resolve |
-| Fixes proposed         | → `/enhance` to safely apply the fixes          |
-| Need measurement proof | → `/performance-benchmarker` to capture metrics |
-
----
+1. Confirm every cited `file:line` and symbol exists in the inspected workspace.
+2. Verify any proposed parallelization (`Promise.all`) or caching keeps error handling, rate/concurrency bounds, and data consistency intact.
+3. Present the unified report at the Human Gate before applying multi-layer edits.

@@ -28,7 +28,7 @@
     },
     "idempotencyKeys": ["key-task-1", "key-task-2"],
     "timestamp": "2026-10-30T12:05:00Z",
-    "integrityHash": "260e2a8460ff784333981daa479232f4715773ae3ed7d49816b64eb188ad7e16"
+    "integrityHash": "33bdb76fd72115bc57c98a00c4290e2e4ec3af646c984965be1a58366b3c9268"
   },
   "tamperedCheckpoint": {
     "checkpointId": "ckpt_tampered_002",

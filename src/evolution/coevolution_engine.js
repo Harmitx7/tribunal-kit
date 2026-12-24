@@ -15,7 +15,7 @@
  * 4. SkillOpt uses SkillMutator to synthesize bounded procedural rules avoiding
  *    historical failure patterns.
  * 5. StatisticalEvaluator verifies candidates across the benchmark corpus.
- * 6. WalTransactionManager provides ACID commit/rollback guarantees.
+ * 6. TransactionManager provides unified ACID commit/rollback guarantees.
  * 7. Certified proposals are staged with cryptographic proof certificates.
  */
 
@@ -24,13 +24,12 @@ const { AdversarialMutator } = require('../evaluation/adversarial_mutator');
 const { InvariantVerifier } = require('../evaluation/invariant_verifier');
 const { SkillMutator } = require('./skill_mutator');
 const { StatisticalEvaluator } = require('../evaluation/statistical_evaluator');
-const { WalTransactionManager } = require('./wal_transaction_manager');
+const TransactionManager = require('../execution/transaction_manager');
 const { PropertyInvariantEngine } = require('../evaluation/property_invariant_engine');
 const { recordAdversarialFinding } = require('../evaluation/coevolution_bridge');
 const {
   createEvolutionProposal,
   saveEvolutionProposal,
-  approveEvolutionProposal,
 } = require('./engine');
 
 class CoEvolutionEngine {
@@ -42,6 +41,7 @@ class CoEvolutionEngine {
    * @param {number} [options.fuzzDepth=2] - Adversarial payload depth
    * @param {number} [options.runsPerScenario=3] - Statistical multi-run count
    * @param {boolean} [options.autoPromote=false] - Auto-approve proposals
+   * @param {boolean} [options.trustedCode=false] - Explicitly allow trusted candidate execution
    */
   constructor(options = {}) {
     this.repoRoot = path.resolve(options.repoRoot || process.cwd());
@@ -57,8 +57,9 @@ class CoEvolutionEngine {
     this.statisticalEvaluator = new StatisticalEvaluator({
       repoRoot: this.repoRoot,
       runs: this.runsPerScenario,
+      trustedCode: options.trustedCode === true,
     });
-    this.wal = new WalTransactionManager({ agentDir: this.agentDir });
+    this.wal = new TransactionManager({ agentDir: this.agentDir });
     this.invariantEngine = new PropertyInvariantEngine();
   }
 
@@ -164,16 +165,8 @@ class CoEvolutionEngine {
       saveEvolutionProposal(proposal, this.agentDir, { throwOnDuplicate: false });
       telemetry.proposalId = proposal.proposal_id;
 
-      if (this.autoPromote) {
-        approveEvolutionProposal(
-          proposal.proposal_id,
-          'AutoPromote CoEvolution Gate',
-          this.agentDir,
-        );
-        telemetry.action = 'PROMOTED';
-      } else {
-        telemetry.action = 'STAGED';
-      }
+      // Never allow unattended AutoPromote bypass; always stage for explicit Human Gate review
+      telemetry.action = this.autoPromote ? 'EVAL_PASSED_AWAITING_HUMAN' : 'STAGED';
 
       // 6. Commit WAL transaction
       this.wal.prepareTransaction(tx.txId, {

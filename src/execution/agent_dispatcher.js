@@ -21,6 +21,77 @@ const { EvidenceBus: _EvidenceBus } = require('./evidence_bus');
 
 const { validateDag } = require('./dag_validation');
 
+const CANONICAL_FAILURE_INPUTS = new Set([
+  'FAILURE',
+  'FAILED',
+  'ERROR',
+  'CANCELLED',
+  'TIMED_OUT',
+]);
+
+function normalizeAgentDispatchResult(task, res) {
+  if (!res || typeof res !== 'object') {
+    return {
+      classification: 'failed',
+      normalized: {
+        taskId: task.taskId,
+        agentId: task.agentId,
+        status: 'ERROR',
+        summary: 'PROTOCOL_VIOLATION: Runtime returned empty or non-object result.',
+        findings: [],
+        evidence: [],
+        artifacts: [],
+        recommendations: [],
+        errors: ['Empty or non-object agent result'],
+        durationMs: 0,
+      },
+    };
+  }
+  const rawStatus = typeof res.status === 'string' ? res.status.trim().toUpperCase() : '';
+  if (rawStatus === 'SUCCESS' || rawStatus === 'SUCCEEDED') {
+    return {
+      classification: 'succeeded',
+      normalized:
+        rawStatus === 'SUCCEEDED' ? { ...res, status: 'SUCCESS', sourceStatus: res.status } : res,
+    };
+  }
+  if (rawStatus === 'BLOCKED') {
+    return {
+      classification: 'blocked',
+      normalized: res.status === 'BLOCKED' ? res : { ...res, status: 'BLOCKED' },
+    };
+  }
+  if (CANONICAL_FAILURE_INPUTS.has(rawStatus)) {
+    const canonicalFail =
+      rawStatus === 'FAILED' ? 'FAILURE' : rawStatus === 'TIMED_OUT' ? 'ERROR' : rawStatus;
+    return {
+      classification: 'failed',
+      normalized:
+        res.status === canonicalFail
+          ? res
+          : {
+              ...res,
+              status: canonicalFail,
+              sourceStatus: res.status,
+            },
+    };
+  }
+  return {
+    classification: 'failed',
+    normalized: {
+      ...res,
+      taskId: res.taskId || task.taskId,
+      agentId: res.agentId || task.agentId,
+      status: 'ERROR',
+      sourceStatus: res.status,
+      errors: [
+        ...(Array.isArray(res.errors) ? res.errors : []),
+        `Unsupported agent result status: ${String(res.status)}`,
+      ],
+    },
+  };
+}
+
 class AgentDispatcher {
   /**
    * @param {Object} [options]
@@ -93,6 +164,9 @@ class AgentDispatcher {
     // 2. Wave-by-Wave Execution
     for (const wave of dagCheck.executionOrder) {
       if (signal && signal.aborted) {
+        if (this.evidenceBus && typeof this.evidenceBus.cancelSession === 'function') {
+          this.evidenceBus.cancelSession(sessionId, 'AbortSignal');
+        }
         for (const taskId of wave) {
           results.set(taskId, {
             taskId,
@@ -157,19 +231,30 @@ class AgentDispatcher {
       if (runnableTasks.length > 0) {
         const wavePromises = runnableTasks.map(async task => {
           try {
-            const res = await this.runtime.executeTask(task, {
+            const rawRes = await this.runtime.executeTask(task, {
               sessionId,
               signal,
             });
-            results.set(task.taskId, res);
+            const { classification, normalized } = normalizeAgentDispatchResult(task, rawRes);
+            results.set(task.taskId, normalized);
 
-            if (res.status === 'FAILURE' || res.status === 'ERROR' || res.status === 'CANCELLED') {
+            if (classification === 'failed') {
               failedTaskIds.add(task.taskId);
-            } else if (res.status === 'BLOCKED') {
+              if (this.evidenceBus && typeof this.evidenceBus.markTaskFailure === 'function') {
+                this.evidenceBus.markTaskFailure(
+                  sessionId,
+                  task.taskId,
+                  normalized.summary || 'Task failed',
+                );
+              }
+            } else if (classification === 'blocked') {
               blockedTaskIds.add(task.taskId);
             }
           } catch (taskErr) {
             failedTaskIds.add(task.taskId);
+            if (this.evidenceBus && typeof this.evidenceBus.markTaskFailure === 'function') {
+              this.evidenceBus.markTaskFailure(sessionId, task.taskId, taskErr.message);
+            }
             results.set(task.taskId, {
               taskId: task.taskId,
               agentId: task.agentId,
@@ -207,7 +292,9 @@ class AgentDispatcher {
 
     // 4. Synthesize Final Status
     const totalTasks = tasks.length;
-    const completedTasks = Array.from(results.values()).filter(r => r.status === 'SUCCESS').length;
+    const completedTasks = Array.from(results.values()).filter(
+      r => r.status === 'SUCCESS' || r.status === 'SUCCEEDED',
+    ).length;
     const failedTasks = failedTaskIds.size;
     const blockedTasks = blockedTaskIds.size;
 

@@ -1,8 +1,8 @@
 ---
 name: i18n-localization
-description: 'Use when executing, coordinating, planning, or reviewing i18n localization agent workflows, cognitive loops, and architecture standards.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Implements internationalization with ICU message catalogs, native Intl formatting, RTL CSS logical properties, and expansion-safe layouts without hardcoded strings.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - nextjs-react-expert
   - adapt
@@ -12,195 +12,94 @@ scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
 inputs:
-  task: 'string'
+  locales: 'array'
+  framework: 'string'
   target_file: 'string'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  i18n_code: 'string'
+  verification_status: 'string'
 trigger:
   - 'i18n'
   - 'localization'
+  - 'rtl layout'
+  - 'icu messages'
+  - 'intl formatting'
 ---
 
-# i18n & Localization — Global Scale Mastery
+# i18n & Localization — ICU, RTL & Expansion-Safe UI
 
-## Mandatory Pre-Flight Context Inspection
+Architect multi-locale interfaces using ICU plural/select rules, native `Intl` formatters, CSS logical properties for bidirectional layouts, and layouts resilient to 30–200% text expansion.
 
-Before reading, generating, or refactoring code in the `i18n-localization` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+For script-specific font stacks, line-height adjustments (`zh`/`ja`/`ko`/`ar`), CJK wrapping, and typographic details, pair this skill with `ui-multilingual-typography` and `references/domains/frontend/typography-multilingual-deep.md` when available.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when executing, coordinating, planning, or reviewing i18n localization agent workflows, cognitive loops, and architecture standards.
-- **DO NOT activate when:** The task falls outside the `i18n-localization` domain or is managed by a different dedicated specialist agent.
+- **Activate for:** Adding or auditing `next-intl` / `react-i18next` / `FormatJS` message extraction, ICU plural/gender/select formatting, `Intl.NumberFormat`/`DateTimeFormat`/`RelativeTimeFormat`, RTL (`dir="rtl"`) mirroring, and locale routing/fallback behavior.
+- **DO NOT activate for:** Single-locale English microcopy polish only (`ui-content-and-microcopy-designer`) or machine-translating marketing copy outside codebase localization plumbing.
 
-## 🔁 Multi-Pass Execution Protocol
+## Core Localization Rules
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+### 1. ICU Message Syntax & Zero String Concatenation
 
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
-## Hallucination Traps (Read First)
-
-- ❌ Concatenating translated strings (`'Hello ' + name`) -> ✅ Use interpolation: `t('greeting', { name })` to handle word order differences
-- ❌ Hardcoding date/number formats -> ✅ Use `Intl.DateTimeFormat` and `Intl.NumberFormat` with the user's locale
-- ❌ Assuming all languages read left-to-right -> ✅ Arabic, Hebrew, Farsi are RTL; use CSS `dir='auto'` and logical properties
-- ❌ Using string length for validation on translated text -> ✅ Translations can be 30-200% longer than English; design for expansion
-
----
-
-## 1. The i18n Architecture (Next.js / React)
-
-Do not hardcode strings inside UI components. Use a standardized library (e.g., `next-intl` or `react-i18next`).
-
-### Step 1: Dictionary Abstraction
+Never concatenate translated fragments (`t('hello') + ' ' + name + '!'`)—word order and grammatical agreement change across languages. Use full ICU sentences with named placeholders and plural/select blocks:
 
 ```json
-// messages/en.json
 {
-  "Dashboard": {
-    "welcomeMessage": "Welcome back, {name}!",
-    "unreadAlerts": "{count, plural, =0 {No unread alerts} one {You have 1 unread alert} other {You have # unread alerts}}"
+  "Inbox": {
+    "greeting": "Welcome back, {name}.",
+    "unreadCount": "{count, plural, =0 {No unread messages} one {1 unread message} other {# unread messages}}"
   }
 }
 ```
 
-### Step 2: Component Implementation
+- Use the repo's verified i18n library (`next-intl` `useTranslations`, `react-i18next`, `vue-i18n`, etc.) from `package.json`.
+- Keep HTML/JSX interpolation rich (`t.rich(...)` / `<Trans>`) rather than splitting links into separate keys before and after an anchor.
+- Audit components for hardcoded untranslated strings using the local checker when Python is available: `python .agent/skills/i18n-localization/scripts/i18n_checker.py <target_dir>`.
 
-```tsx
-// ❌ BAD: Hardcoded English text and manual variable interpolation
-export function Header({ user, alertCount }) {
-  return (
-    <h1>
-      Welcome back, {user.name}! You have {alertCount} alerts.
-    </h1>
-  );
+### 2. Native `Intl` Formatting Over Manual Parsing
+
+Use browser/Node standard `Intl` APIs keyed to the active locale—never regex currency builders or `moment.js` format strings:
+
+```ts
+export function formatLocalizedPrice(amount: number, locale: string, currency: string): string {
+  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount);
 }
 
-// ✅ GOOD: i18n Abstraction (using next-intl)
-import { useTranslations } from 'next-intl';
+export function formatLocalizedDate(date: Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date);
+}
 
-export function Header({ user, alertCount }) {
-  const t = useTranslations('Dashboard');
-
-  return (
-    <header>
-      <h1>{t('welcomeMessage', { name: user.name })}</h1>
-      <p>{t('unreadAlerts', { count: alertCount })}</p>
-    </header>
-  );
+export function formatRelativeDays(deltaDays: number, locale: string): string {
+  return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(deltaDays, 'day');
 }
 ```
 
----
+For SSR/edge locale detection, parse `Accept-Language` against canonical supported locales with a safe default fallback (e.g., `/dashboard` -> `/ja/dashboard`) and let users override locale explicitly.
 
-## 2. Advanced Native Formatting (`Intl`)
+### 3. Bidirectional (RTL) CSS Logical Properties
 
-Do not install `moment.js` or write massive regex string parsers to format currencies in Euros vs Dollars. The browser handles this natively with the `Intl` API.
+When supporting Arabic, Hebrew, Farsi, or Urdu:
 
-```typescript
-// Data/Currency Formatting correctly tied to the active locale
-const locale = 'de-DE';
+- Set `<html lang={locale} dir={isRtl ? 'rtl' : 'ltr'}>` dynamically at the document root; use `dir="auto"` on user-generated mixed-script inputs/snippets.
+- Replace physical properties with **CSS logical properties** (`margin-inline-start` / Tailwind `ms-*`, `padding-inline-end` / `pe-*`, `inset-inline-start` / `start-*`, `text-start`, `border-inline-start`).
+- Mirror directional icons (chevrons, back/next arrows, progress indicators) using `rtl:rotate-180` or directional variants; **never** flip non-directional icons (checkmarks, clocks, media play icons).
 
-// ✅ Currency
-const price = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(1200.5);
-// Output in Germany: "1.200,50 €"
+### 4. Text Expansion Resilience (30–200% Growth)
 
-// ✅ Dates
-const date = new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(new Date());
-// Output in Germany: "Freitag, 2. April 2026"
+German, Finnish, and French strings frequently run 30–100%+ longer than English; short English UI labels can double or triple:
 
-// ✅ Relative Time
-const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-rtf.format(-2, 'day'); // Output: "vorgestern" (the day before yesterday)
-```
+- Avoid fixed pixel widths (`w-[96px]`) and forced `whitespace-nowrap` on buttons, tabs, and nav pills—use `min-width`, flexible padding, and clean multi-line wrapping (`min-w-0`).
+- Test layouts with pseudo-localization (~40% padded strings + accented characters) and an RTL locale (`ar`) so clipping and overlaps surface before shipping.
 
----
+## Failure Handling & Honest Fallbacks
 
-## 3. Bidirectional Architecture (RTL)
+- **Missing translation key at runtime:** Configure explicit fallback locale resolution (`en` or namespace default) and log missing keys in dev/CI instead of rendering raw dot-paths (`Dashboard.nav.settings`) silently to end users.
+- **Unsupported locale / invalid BCP-47 tag:** Guard `new Intl.*(locale)` with a `try/catch` or `Intl.getCanonicalLocales` check falling back to the app's default locale so malformed `Accept-Language` headers never throw `RangeError`.
+- **No browser verification for RTL/pseudo-locale wrapping:** Run key-completeness checks, TypeScript, and unit tests for ICU/`Intl` helpers, and report RTL visual alignment as `STATUS: UNVERIFIED_NO_BROWSER`.
 
-For languages like Arabic and Hebrew, the UI must fundamentally flip horizontally. Right-To-Left (RTL) breaks standard CSS `marginLeft` and `marginRight`.
+## Verification Checklist
 
-**The Solution:** Logical CSS Properties.
-Tailwind v4 (and modern CSS) natively supports logical direction.
-
-```css
-/* ❌ BAD: Hardcoded physical space */
-.btn {
-  margin-left: 10px;
-} /* Will break layout in Hebrew */
-
-/* ✅ GOOD: Logical spacing (Tailwind: ms-4, me-4) */
-.btn {
-  margin-inline-start: 10px;
-} /* Automatically flips in RTL mode */
-```
-
-_In React HTML tag:_ `<html lang="ar" dir="rtl">`
-
----
-
-## 4. Routing and SSR Detection
-
-Users should not face English UI natively in Japan. Detect their browser headers at the edge routing layer.
-
-In Next.js Middleware:
-
-1. Parse the incoming `Accept-Language` header.
-2. Intercept requests to `/dashboard`.
-3. Rewrite URL to the detected locale (e.g., `/ja/dashboard`).
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `orchestrator` · `agent-organizer` · `logic-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Did I deconstruct the root objective before proposing architecture?
-✅ Did I identify dependencies, bottlenecks, and parallelizable sub-tasks?
-✅ Did I avoid over-engineering and select the simplest effective pattern?
-✅ Did I verify assumptions with concrete file reads instead of speculation?
-✅ Did I establish measurable verification criteria before completion?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- Zero hardcoded user-facing strings left in localized components; zero string concatenation across translations.
+- All pluralized counts use proper ICU `plural` rules rather than `count === 1 ? '' : 's'`.
+- Physical `ml-*`/`mr-*`/`left-*`/`right-*` replaced with logical equivalents where RTL is supported.
+- Cross-check script typography rules with `ui-multilingual-typography` and `references/domains/frontend/typography-multilingual-deep.md` when present.

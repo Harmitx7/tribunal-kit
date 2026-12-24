@@ -15,6 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { ControlledWriteService } = require('../../src/execution/controlled_write_service');
+const { ReviewExecutor } = require('../../src/execution/review_executor');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 const { CaseMemory } = require('../../src/intelligence/case_memory');
 const {
   redactSecrets: _redactSecrets,
@@ -86,48 +88,59 @@ describe('PHASE 6 TEST ARCHITECTURE & MUTATION WAR ROOM', () => {
   // ───────────────────────────────────────────────────────────────────────────
   describe('Mutation Resistance: Authorization & Approval Gates', () => {
     test('ControlledWriteService strictly rejects all automated/agent approver variations', async () => {
-      const service = new ControlledWriteService({ workspaceRoot: tmpDir });
-      service.reviewExecutor = {
-        executeReview: async () => ({
-          reviewRunId: 'p6-run',
-          results: [{ reviewerId: 'logic-reviewer', verdict: 'APPROVED', findings: [] }],
-        }),
-      };
+      const reviewServer = await startLocalReviewServer(() => ({
+        verdict: 'APPROVED',
+        confidence: 0.98,
+        findings: [],
+      }));
+      try {
+        const service = new ControlledWriteService({
+          workspaceRoot: tmpDir,
+          approvalSecret: 'phase6_sec_secret',
+          authorizedApprovers: ['valid-human-engineer'],
+          reviewExecutor: new ReviewExecutor({
+            provider: reviewServer.createProvider(),
+            repoRoot: path.resolve(__dirname, '../..'),
+          }),
+        });
 
-      const res = await service.requestWrite({
-        requestId: 'req-p6-1',
-        workspaceId: 'p6-ws',
-        agentId: 'autonomous-coder',
-        files: [{ path: '.agent/rules/GEMINI.md', operation: 'MODIFY', content: 'new rule' }],
-        reason: 'Attempt governance rewrite',
-      });
+        const res = await service.requestWrite({
+          requestId: 'req-p6-1',
+          workspaceId: 'p6-ws',
+          agentId: 'autonomous-coder',
+          files: [{ path: '.agent/rules/GEMINI.md', operation: 'MODIFY', content: 'new rule' }],
+          reason: 'Attempt governance rewrite',
+        });
 
-      expect(res.status).toBe('HUMAN_APPROVAL_REQUIRED');
+        expect(res.status).toBe('HUMAN_APPROVAL_REQUIRED');
 
-      const prohibitedApprovers = [
-        'ai',
-        'AI',
-        'agent',
-        'AGENT',
-        'mcp',
-        'mcp_client',
-        'automated',
-        'bot',
-        'unknown',
-        'agent-executor',
-        'ai-reviewer',
-      ];
+        const prohibitedApprovers = [
+          'ai',
+          'AI',
+          'agent',
+          'AGENT',
+          'mcp',
+          'mcp_client',
+          'automated',
+          'bot',
+          'unknown',
+          'agent-executor',
+          'ai-reviewer',
+        ];
 
-      for (const badApprover of prohibitedApprovers) {
+        for (const badApprover of prohibitedApprovers) {
+          expect(() => {
+            service.approveWrite(res.token, badApprover, 'SIG_ANY');
+          }).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/i);
+        }
+
+        // Proves that empty/missing signature is also rejected
         expect(() => {
-          service.approveWrite(res.token, badApprover, 'SIG_ANY');
-        }).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/i);
+          service.approveWrite(res.token, 'valid-human-engineer', '');
+        }).toThrow(/requires a valid, non-empty confirmation signature/i);
+      } finally {
+        await reviewServer.close();
       }
-
-      // Proves that empty/missing signature is also rejected
-      expect(() => {
-        service.approveWrite(res.token, 'valid-human-engineer', '');
-      }).toThrow(/requires a valid, non-empty confirmation signature/i);
     });
   });
 

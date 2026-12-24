@@ -178,10 +178,14 @@ function createAutopilotService({
   async function execute(input) {
     const { planId } = parse(runInput, input);
     const record = plans.get(planId);
-    if (!record || record.expires <= Date.now())
-      return { status: 'denied', reason: 'unknown-or-expired-plan' };
+    if (!record) return { status: 'denied', reason: 'unknown-or-expired-plan' };
     if (record.running) return { status: 'blocked', reason: 'already-running' };
     if (record.result) return redactSecrets(deepClone(record.result));
+    if (record.expires <= Date.now()) {
+      plans.delete(planId);
+      if (record.turnKey) turns.delete(record.turnKey);
+      return { status: 'denied', reason: 'unknown-or-expired-plan' };
+    }
     const { response } = record;
     const dag = validateDag(
       response.nodes.map(node => ({ taskId: node.id, dependencies: node.requires })),
@@ -219,6 +223,8 @@ function createAutopilotService({
       maxAttempts: 1,
       metadata: { envelope },
     });
+    record.tracker = tracker;
+    record.machine = machine;
     const results = new Map();
     const nodes = new Map(response.nodes.map(node => [node.id, node]));
     const tokenLimit = record.budget?.tokens ?? 2000;
@@ -330,16 +336,16 @@ function createAutopilotService({
         record.result = { status: 'blocked', reason: 'response-budget-exhausted' };
       }
       if (status === 'cancelled') {
-        machine.cancel();
+        if (!machine.isTerminal()) machine.cancel();
         tracker.cancel('Execution cancelled');
       } else if (record.result.status === 'blocked') {
-        machine.block('response-budget');
+        if (!machine.isTerminal()) machine.block('response-budget');
         tracker.blocked('Response budget exhausted');
       } else if (status === 'verified') {
-        machine.complete();
+        if (!machine.isTerminal()) machine.complete();
         tracker.complete('Required evidence verified');
       } else {
-        machine.block('required-evidence');
+        if (!machine.isTerminal()) machine.block('required-evidence');
         if (pending.includes('write-approval')) {
           tracker.approvalRequired(
             'Write approval required',
@@ -349,11 +355,11 @@ function createAutopilotService({
       }
     } catch {
       if (cancellation.isCancelled()) {
-        machine.cancel();
+        if (!machine.isTerminal()) machine.cancel();
         tracker.cancel('Execution cancelled');
         record.result = { status: 'cancelled' };
       } else {
-        machine.fail('Execution could not verify evidence');
+        if (!machine.isTerminal()) machine.fail('Execution could not verify evidence');
         tracker.failed('Autopilot execution blocked', 'Execution could not verify evidence');
         record.result = { status: 'blocked', reason: 'policy-or-verification-failure' };
       }
@@ -361,6 +367,8 @@ function createAutopilotService({
       cancellation.dispose();
       tracker.dispose();
       record.context = null;
+      record.tracker = null;
+      record.machine = null;
       record.running = false;
       registry.cleanup();
     }
@@ -370,9 +378,29 @@ function createAutopilotService({
   function cancel(input) {
     const { planId } = parse(runInput, input);
     const record = plans.get(planId);
-    if (!record || record.result) return { status: 'inactive' };
+    if (!record) return { status: 'inactive' };
+    if (record.result) {
+      return record.result.status === 'cancelled'
+        ? { status: 'cancelled' }
+        : { status: 'inactive' };
+    }
+    if (!record.running && record.expires <= Date.now()) {
+      plans.delete(planId);
+      if (record.turnKey) turns.delete(record.turnKey);
+      return { status: 'denied', reason: 'unknown-or-expired-plan' };
+    }
+    if (record.cancelling) {
+      return { status: 'cancelled' };
+    }
+    record.cancelling = true;
     if (record.context) record.context.cancel('Caller cancelled');
     else record.result = { status: 'cancelled' };
+    if (record.machine && !record.machine.isTerminal()) {
+      record.machine.cancel('Caller cancelled');
+    }
+    if (record.tracker) {
+      record.tracker.cancel('Caller cancelled');
+    }
     return { status: 'cancelled' };
   }
 

@@ -1,0 +1,3691 @@
+{
+  "schema_version": "1.0.0",
+  "generated_from": "phase2.1-evidence/P2V_13_INDEPENDENT_DEPENDENCY_GRAPH.json",
+  "generated_at_utc": "2026-12-16T12:25:40.229016+00:00",
+  "invariants": {
+    "complementary_skill_traversal_depth": 0,
+    "hard_dependency_acyclic": true,
+    "agent_handoff_terminal": true,
+    "shared_reference_lazy_leaf": true,
+    "max_hard_closure": [
+      "tribunal-frontend",
+      11
+    ]
+  },
+  "proposed_uninstalled_specialists": [
+    "ui-technical-illustration-engineer",
+    "ui-multilingual-typography",
+    "ui-conversion-psychology",
+    "ui-data-visualization-engineer"
+  ],
+  "mandatory_dependencies_restored": [
+    {
+      "from": "baseline-ui",
+      "to": "better-colors",
+      "previous_p2": "COMPLEMENTARY_SKILL",
+      "corrected_p2_1": "HARD_DEPENDENCY",
+      "reason": "Baseline UI accessible contrast & color surface contracts require `better-colors`; inverse is NOT required (acyclic)."
+    },
+    {
+      "from": "landing-page",
+      "to": "ui-layout-and-composition-engineer",
+      "previous_p2": "COMPLEMENTARY_SKILL",
+      "corrected_p2_1": "HARD_DEPENDENCY",
+      "reason": "Landing page composition directly relies on layout grid foundations cleanly."
+    },
+    {
+      "from": "60fps-animation",
+      "to": "motion-engineering",
+      "previous_p2": "COMPLEMENTARY_SKILL",
+      "corrected_p2_1": "HARD_DEPENDENCY",
+      "reason": "60fps timing constraints specialize core `motion-engineering` compositor principles (`motion-engineering` keeps 60fps-animation as MERGE/SUPERSEDES only, no cycle)."
+    },
+    {
+      "from": "accessible-animation",
+      "to": "motion-engineering",
+      "previous_p2": "COMPLEMENTARY_SKILL",
+      "corrected_p2_1": "HARD_DEPENDENCY",
+      "reason": "Accessible animation specializes `motion-engineering` reduced-motion guard without inverse cycle."
+    }
+  ],
+  "edge_types": [
+    "HARD_DEPENDENCY",
+    "OPTIONAL_DEPENDENCY",
+    "CONTEXTUAL_DEPENDENCY",
+    "SHARED_REFERENCE",
+    "GOVERNANCE_REQUIREMENT",
+    "VERIFICATION_DEPENDENCY",
+    "AGENT_HANDOFF",
+    "COMPLEMENTARY_SKILL",
+    "SUPERSEDES",
+    "CONFLICTS_WITH",
+    "EXAMPLE_REFERENCE"
+  ],
+  "edges_count": 602,
+  "edges_by_type": {
+    "GOVERNANCE_REQUIREMENT": 155,
+    "HARD_DEPENDENCY": 200,
+    "COMPLEMENTARY_SKILL": 190,
+    "OPTIONAL_DEPENDENCY": 26,
+    "SUPERSEDES": 3,
+    "VERIFICATION_DEPENDENCY": 12,
+    "AGENT_HANDOFF": 6,
+    "CONTEXTUAL_DEPENDENCY": 6,
+    "CONFLICTS_WITH": 3,
+    "SHARED_REFERENCE": 1
+  },
+  "edges": [
+    {
+      "from": "12-principles-of-animation",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "12-principles-of-animation",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "12-principles-of-animation",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "12-principles-of-animation",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "60fps-animation",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "60fps-animation",
+      "to": "accessible-animation",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "60fps-animation",
+      "to": "fixing-motion-performance",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "accessible-animation",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "accessible-animation",
+      "to": "60fps-animation",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "accessible-animation",
+      "to": "framer-motion-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "accessible-animation",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "adapt",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "adapt",
+      "to": "mobile-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "adapt",
+      "to": "building-native-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "adapt",
+      "to": "tailwind-patterns",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "animation-on-scroll",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "animation-on-scroll",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "animation-on-scroll",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "animation-on-scroll",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "animation-on-scroll",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "animation-systems",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "animation-systems",
+      "to": "motion-engineering",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "animation-systems",
+      "to": "60fps-animation",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "animation-systems",
+      "to": "baseline-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "animation-systems",
+      "to": "better-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "antfu-conventions",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "antfu-conventions",
+      "to": "clean-code",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "antfu-conventions",
+      "to": "typescript-advanced",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "antfu-conventions",
+      "to": "monorepo-management",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "anti-slop-enforcement",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "app-builder",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "app-builder",
+      "to": "nextjs-react-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "app-builder",
+      "to": "react-specialist",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "app-builder",
+      "to": "project-idioms",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "appflow-wireframe",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "apple-design",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "apple-design",
+      "to": "soft-skill",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "apple-design",
+      "to": "emil-design-eng",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "apple-design",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "audit-live",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-browser-verification-engineer",
+      "to": "audit-live",
+      "edge_type": "SUPERSEDES",
+      "notes": "Proposed consolidation superseding overlapping source"
+    },
+    {
+      "from": "audit-live",
+      "to": "audit-and-fix",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "automated-a11y-testing",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "automated-a11y-testing",
+      "to": "testing-patterns",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "automated-a11y-testing",
+      "to": "webapp-testing",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "automated-a11y-testing",
+      "to": "web-accessibility-auditor",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "baseline-ui",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "baseline-ui",
+      "to": "better-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "baseline-ui",
+      "to": "frontend-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "better-colors",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "better-colors",
+      "to": "better-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "better-colors",
+      "to": "baseline-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "better-colors",
+      "to": "colorize",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "better-typography",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "better-ui",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "better-ui",
+      "to": "baseline-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "better-ui",
+      "to": "better-colors",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "better-ui",
+      "to": "micro-interaction",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "bolder",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "bolder",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "bolder",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "bolder",
+      "to": "impeccable",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "browser-audit",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "browser-audit",
+      "to": "web-quality-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "browser-audit",
+      "to": "audit-and-fix",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "browser-audit",
+      "to": "agent/vitals-reviewer",
+      "edge_type": "AGENT_HANDOFF",
+      "notes": "Reclassified from malformed `skills:` dep `vitals-reviewer` (`PRE-03`)"
+    },
+    {
+      "from": "browser-native-ai",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "browser-native-ai",
+      "to": "generative-ui-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "browser-native-ai",
+      "to": "webgpu-performance",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "browser-native-ai",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "build-primitive",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "build-primitive",
+      "to": "react-specialist",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "build-primitive",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "build-primitive",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "building-native-ui",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "building-native-ui",
+      "to": "mobile-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "building-native-ui",
+      "to": "react-specialist",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "building-native-ui",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "clarify",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "clarify",
+      "to": "distill",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "clarify",
+      "to": "shape",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "clarify",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "cobejs",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "cobejs",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "cobejs",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "cobejs",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "colorize",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "colorize",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "colorize",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "colorize",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "compact-landing",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "compact-landing",
+      "to": "landing-page",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "compact-landing",
+      "to": "quieter",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "compact-landing",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "company-logos",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "company-logos",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "company-logos",
+      "to": "landing-page",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "company-logos",
+      "to": "marquee-loop",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "compare-web",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "compare-web",
+      "to": "browser-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "compare-web",
+      "to": "web-quality-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "component-test-strategy",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "component-test-strategy",
+      "to": "testing-patterns",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "component-test-strategy",
+      "to": "webapp-testing",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "component-test-strategy",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "create",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "create",
+      "to": "app-builder",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "create",
+      "to": "architecture",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "create",
+      "to": "codebase-design",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "create-design-md",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "create-design-md",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "create-design-md",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "create-design-md",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "critique",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "critique",
+      "to": "ui-ux-researcher",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "critique",
+      "to": "web-design-guidelines",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "critique",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "delight",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "delight",
+      "to": "whimsy-injector",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "delight",
+      "to": "micro-interaction",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "delight",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "design-lab",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "design-lab",
+      "to": "brainstorming",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "design-lab",
+      "to": "shape",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "design-lab",
+      "to": "frontend-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "distill",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "distill",
+      "to": "quieter",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "distill",
+      "to": "clarify",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "distill",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "edge-ai-mobile",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "edge-ai-mobile",
+      "to": "agent/mobile-developer",
+      "edge_type": "AGENT_HANDOFF",
+      "notes": "Reclassified from malformed `skills:` dep `mobile-developer` (`PRE-03`)"
+    },
+    {
+      "from": "edge-ai-mobile",
+      "to": "browser-native-ai",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "edge-ai-mobile",
+      "to": "performance-profiling",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "emil-design-eng",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "emil-design-eng",
+      "to": "apple-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "emil-design-eng",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "emil-design-eng",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "enhance",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "enhance",
+      "to": "clean-code",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "enhance",
+      "to": "codebase-design",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "enhance",
+      "to": "testing-patterns",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "expo-router-v4",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "expo-router-v4",
+      "to": "agent/mobile-developer",
+      "edge_type": "AGENT_HANDOFF",
+      "notes": "Reclassified from malformed `skills:` dep `mobile-developer` (`PRE-03`)"
+    },
+    {
+      "from": "expo-router-v4",
+      "to": "mobile-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "expo-router-v4",
+      "to": "react-specialist",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "extract-design-system",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "extract-design-system",
+      "to": "create-design-md",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "extract-design-system",
+      "to": "tailwind-patterns",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "extract-design-system",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "fixing-accessibility",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "fixing-accessibility",
+      "to": "audit-and-fix",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "fixing-accessibility",
+      "to": "build-primitive",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "fixing-accessibility",
+      "to": "baseline-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "fixing-metadata",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "fixing-metadata",
+      "to": "nextjs-react-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "fixing-metadata",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "fixing-metadata",
+      "to": "compact-landing",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "fixing-motion-performance",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "fixing-motion-performance",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "fixing-motion-performance",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "fixing-motion-performance",
+      "to": "gsap-performance",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "framer-motion-expert",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "framer-motion-expert",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "framer-motion-expert",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "framer-motion-expert",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "frontend-design",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "frontend-design",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "frontend-design",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "frontend-design",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "frontend-security-expert",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "frontend-security-expert",
+      "to": "backend-security-expert",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "frontend-security-expert",
+      "to": "api-security-auditor",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "frontend-security-expert",
+      "to": "vulnerability-scanner",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "generate",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "generate",
+      "to": "clean-code",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "generate",
+      "to": "codebase-design",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "generate",
+      "to": "lint-and-validate",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "generative-ui-expert",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "generative-ui-expert",
+      "to": "nextjs-react-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "generative-ui-expert",
+      "to": "react-specialist",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "generative-ui-expert",
+      "to": "browser-native-ai",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "geo-fundamentals",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "geo-fundamentals",
+      "to": "seo-fundamentals",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "geo-fundamentals",
+      "to": "browser-native-ai",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "geo-fundamentals",
+      "to": "readme-builder",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "gpt-taste",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "gpt-taste",
+      "to": "taste-skill",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gpt-taste",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gpt-taste",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-core",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "gsap-core",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-core",
+      "to": "gsap-react",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-core",
+      "to": "gsap-performance",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-frameworks",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "gsap-frameworks",
+      "to": "vue-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-frameworks",
+      "to": "gsap-core",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-frameworks",
+      "to": "gsap-react",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-performance",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "gsap-performance",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-performance",
+      "to": "fixing-motion-performance",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-performance",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-plugins",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "gsap-plugins",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-plugins",
+      "to": "gsap-react",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-plugins",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-react",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "gsap-react",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-react",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-react",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-scrolltrigger",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "gsap-scrolltrigger",
+      "to": "gsap-core",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-scrolltrigger",
+      "to": "animation-on-scroll",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-scrolltrigger",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-timeline",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "gsap-timeline",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-timeline",
+      "to": "gsap-react",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-timeline",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-utils",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "gsap-utils",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "gsap-utils",
+      "to": "gsap-react",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "gsap-utils",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "harden",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "harden",
+      "to": "polish",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "harden",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "harden",
+      "to": "agent/resilience-reviewer",
+      "edge_type": "AGENT_HANDOFF",
+      "notes": "Reclassified from malformed `skills:` dep `resilience-reviewer` (`PRE-03`)"
+    },
+    {
+      "from": "huggingface-gradio",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "huggingface-lora-space-builder",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "i18n-localization",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "i18n-localization",
+      "to": "nextjs-react-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "i18n-localization",
+      "to": "adapt",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "i18n-localization",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "impeccable",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "impeccable",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "impeccable",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "impeccable",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "improve-ui",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "improve-ui",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "improve-ui",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "improve-ui",
+      "to": "create-design-md",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "landing-page",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "landing-page",
+      "to": "compact-landing",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "landing-page",
+      "to": "company-logos",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "landing-page",
+      "to": "pricing-page",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "landing-page",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "lottie-animation",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "lottie-animation",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "lottie-animation",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "lottie-animation",
+      "to": "micro-interaction",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "marquee-loop",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "marquee-loop",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "marquee-loop",
+      "to": "company-logos",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "marquee-loop",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "masked-reveal",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "masked-reveal",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "masked-reveal",
+      "to": "framer-motion-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "masked-reveal",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "masked-reveal",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "masked-reveal",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "micro-interaction",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "micro-interaction",
+      "to": "delight",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "micro-interaction",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "micro-interaction",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "micro-interaction",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "mobile-design",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "mobile-design",
+      "to": "building-native-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "mobile-design",
+      "to": "adapt",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "mobile-design",
+      "to": "60fps-animation",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "morphing-icons",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "morphing-icons",
+      "to": "svg-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "morphing-icons",
+      "to": "micro-interaction",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "morphing-icons",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "morphing-icons",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "morphing-icons",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "motion-engineering",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "motion-engineering",
+      "to": "60fps-animation",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "motion-engineering",
+      "to": "accessible-animation",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "motion-engineering",
+      "to": "framer-motion-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "motion-engineering",
+      "to": "gsap-react",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "nextjs-react-expert",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "nextjs-react-expert",
+      "to": "react-specialist",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "nextjs-react-expert",
+      "to": "react-doctor",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "nextjs-react-expert",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "page-transition-animation",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "page-transition-animation",
+      "to": "framer-motion-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "page-transition-animation",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "page-transition-animation",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "performance-benchmarker",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "performance-benchmarker",
+      "to": "performance-profiling",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "performance-benchmarker",
+      "to": "web-quality-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "performance-benchmarker",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "performance-profiling",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "performance-profiling",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "performance-profiling",
+      "to": "gsap-performance",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "performance-profiling",
+      "to": "web-quality-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "playwright-ai-e2e",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "playwright-best-practices",
+      "to": "playwright-ai-e2e",
+      "edge_type": "SUPERSEDES",
+      "notes": "Proposed consolidation superseding overlapping source"
+    },
+    {
+      "from": "playwright-ai-e2e",
+      "to": "testing-patterns",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "playwright-best-practices",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "playwright-best-practices",
+      "to": "testing-patterns",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "playwright-best-practices",
+      "to": "webapp-testing",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "playwright-best-practices",
+      "to": "agent/qa-automation-engineer",
+      "edge_type": "AGENT_HANDOFF",
+      "notes": "Reclassified from malformed `skills:` dep `qa-automation-engineer` (`PRE-03`)"
+    },
+    {
+      "from": "polish",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "polish",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "polish",
+      "to": "harden",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "polish",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "preview",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "preview",
+      "to": "bash-linux",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "preview",
+      "to": "nextjs-react-expert",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "preview",
+      "to": "devops-engineer",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "pricing-page",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "pricing-page",
+      "to": "landing-page",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "pricing-page",
+      "to": "compact-landing",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "pricing-page",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "product-aware-heuristics",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "product-aware-heuristics",
+      "to": "ui-reasoning-engine",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "product-aware-heuristics",
+      "to": "frontend-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "product-aware-heuristics",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "product-aware-heuristics",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "progressive-blur",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "progressive-blur",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "progressive-blur",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "progressive-blur",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "quieter",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "quieter",
+      "to": "distill",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "quieter",
+      "to": "swiss-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "quieter",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "react-doctor",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "react-doctor",
+      "to": "react-specialist",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "react-doctor",
+      "to": "nextjs-react-expert",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "react-doctor",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "react-specialist",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "react-specialist",
+      "to": "nextjs-react-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "react-specialist",
+      "to": "react-doctor",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "react-specialist",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "redesign-skill",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "redesign-skill",
+      "to": "taste-skill",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "redesign-skill",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "redesign-skill",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "review-animations",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "review-animations",
+      "to": "emil-design-eng",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "review-animations",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "review-animations",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "seo-fundamentals",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "seo-fundamentals",
+      "to": "fixing-metadata",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "seo-fundamentals",
+      "to": "web-quality-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "seo-fundamentals",
+      "to": "nextjs-react-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "shadcn-ui-expert",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "shadcn-ui-expert",
+      "to": "build-primitive",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "shadcn-ui-expert",
+      "to": "react-specialist",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "shadcn-ui-expert",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "shape",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "shape",
+      "to": "brainstorming",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "shape",
+      "to": "plan-writing",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "shape",
+      "to": "ui-reasoning-engine",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "soft-skill",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "soft-skill",
+      "to": "taste-skill",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "soft-skill",
+      "to": "progressive-blur",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "soft-skill",
+      "to": "impeccable",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "sounds-on-the-web",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "sounds-on-the-web",
+      "to": "delight",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "sounds-on-the-web",
+      "to": "micro-interaction",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "sounds-on-the-web",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "svg-animation",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "svg-animation",
+      "to": "morphing-icons",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "svg-animation",
+      "to": "60fps-animation",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "svg-animation",
+      "to": "motion-engineering",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "svg-animation",
+      "to": "accessible-animation",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "svg-animation",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "swiftui-expert",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "swiftui-expert",
+      "to": "mobile-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "swiftui-expert",
+      "to": "building-native-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "swiftui-expert",
+      "to": "apple-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "swiss-design",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "swiss-design",
+      "to": "typeset",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "swiss-design",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "swiss-design",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "tailwind-patterns",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "tailwind-patterns",
+      "to": "baseline-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "tailwind-patterns",
+      "to": "better-colors",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L1); not auto-loaded recursively"
+    },
+    {
+      "from": "tailwind-patterns",
+      "to": "shadcn-ui-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L1 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "taste-skill",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "taste-skill",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "taste-skill",
+      "to": "impeccable",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "taste-skill",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "to-spring-or-not-to-spring",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "to-spring-or-not-to-spring",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "to-spring-or-not-to-spring",
+      "to": "framer-motion-expert",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "to-spring-or-not-to-spring",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "transitions-dev",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "transitions-dev",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "transitions-dev",
+      "to": "micro-interaction",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "transitions-dev",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "tribunal-frontend",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "tribunal-frontend",
+      "to": "ui-skill-packs",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-frontend",
+      "to": "react-specialist",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-frontend",
+      "to": "nextjs-react-expert",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-frontend",
+      "to": "frontend-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-frontend",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "tribunal-frontend",
+      "to": "emil-design-eng",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-full",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "tribunal-full",
+      "to": "clean-code",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "tribunal-full",
+      "to": "backend-security-expert",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "tribunal-full",
+      "to": "frontend-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-full",
+      "to": "database-design",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "tribunal-full",
+      "to": "mobile-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "tribunal-full",
+      "to": "performance-profiling",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-mobile",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "tribunal-mobile",
+      "to": "building-native-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-mobile",
+      "to": "mobile-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "tribunal-mobile",
+      "to": "swiftui-expert",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-performance",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "tribunal-performance",
+      "to": "performance-profiling",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-performance",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "tribunal-performance",
+      "to": "gsap-performance",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-speed",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "tribunal-speed",
+      "to": "performance-profiling",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-speed",
+      "to": "observability",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "tribunal-speed",
+      "to": "edge-computing",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "tribunal-ui",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "tribunal-ui",
+      "to": "ui-reasoning-engine",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-ui",
+      "to": "product-aware-heuristics",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-ui",
+      "to": "ui-ux-pro-max",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-ui",
+      "to": "frontend-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "tribunal-ui",
+      "to": "web-design-guidelines",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "typescript-advanced",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "typescript-advanced",
+      "to": "clean-code",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "typescript-advanced",
+      "to": "data-validation-schemas",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "typescript-advanced",
+      "to": "lint-and-validate",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "typeset",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-typography-specialist",
+      "to": "typeset",
+      "edge_type": "SUPERSEDES",
+      "notes": "Proposed consolidation superseding overlapping source"
+    },
+    {
+      "from": "ui-accessibility-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-accessibility-engineer",
+      "to": "web-accessibility-auditor",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-accessibility-engineer",
+      "to": "fixing-accessibility",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-accessibility-engineer",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-browser-verification-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-browser-verification-engineer",
+      "to": "browser-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-browser-verification-engineer",
+      "to": "playwright-ai-e2e",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-browser-verification-engineer",
+      "to": "webapp-testing",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-component-state-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-component-state-engineer",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-component-state-engineer",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-component-state-engineer",
+      "to": "web-accessibility-auditor",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-content-and-microcopy-designer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-content-and-microcopy-designer",
+      "to": "product-aware-heuristics",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "ui-content-and-microcopy-designer",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "ui-content-and-microcopy-designer",
+      "to": "critique",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "ui-conversion-psychology",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-creative-direction-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-creative-direction-engineer",
+      "to": "frontend-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-creative-direction-engineer",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-creative-direction-engineer",
+      "to": "emil-design-eng",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-design-debt-auditor",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-design-debt-auditor",
+      "to": "audit-and-fix",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "ui-design-debt-auditor",
+      "to": "clean-code",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "ui-design-debt-auditor",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "ui-design-director",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-design-director",
+      "to": "frontend-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-design-director",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-design-director",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-design-quality-benchmark-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-design-quality-benchmark-engineer",
+      "to": "browser-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-design-quality-benchmark-engineer",
+      "to": "critique",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "ui-design-quality-benchmark-engineer",
+      "to": "tribunal-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-design-system-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-design-system-engineer",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-design-system-engineer",
+      "to": "better-typography",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-design-system-engineer",
+      "to": "extract-design-system",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-design-system-migration-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-design-system-migration-engineer",
+      "to": "extract-design-system",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-design-system-migration-engineer",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-design-system-migration-engineer",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-implementation-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-implementation-engineer",
+      "to": "frontend-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-implementation-engineer",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-implementation-engineer",
+      "to": "adapt",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-interaction-motion-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-interaction-motion-engineer",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-interaction-motion-engineer",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-interaction-motion-engineer",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-layout-and-composition-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-layout-and-composition-engineer",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-layout-and-composition-engineer",
+      "to": "adapt",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-layout-and-composition-engineer",
+      "to": "shape",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-low-llm-quality-optimizer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-low-llm-quality-optimizer",
+      "to": "ui-reasoning-engine",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "ui-low-llm-quality-optimizer",
+      "to": "frontend-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "ui-low-llm-quality-optimizer",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "ui-low-llm-quality-optimizer",
+      "to": "critique",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "ui-multilingual-typography",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-performance-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-performance-engineer",
+      "to": "performance-profiling",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-performance-engineer",
+      "to": "agent/vitals-reviewer",
+      "edge_type": "AGENT_HANDOFF",
+      "notes": "Reclassified from malformed `skills:` dep `vitals-reviewer` (`PRE-03`)"
+    },
+    {
+      "from": "ui-performance-engineer",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-quality-gate-auditor",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-quality-gate-auditor",
+      "to": "tribunal-ui",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-quality-gate-auditor",
+      "to": "critique",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "ui-quality-gate-auditor",
+      "to": "web-accessibility-auditor",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-reasoning-engine",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-reasoning-engine",
+      "to": "product-aware-heuristics",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-reasoning-engine",
+      "to": "frontend-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-reasoning-engine",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-reasoning-engine",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-reference-analyst",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-reference-analyst",
+      "to": "extract-design-system",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "ui-reference-analyst",
+      "to": "browser-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-reference-analyst",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "ui-responsive-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-responsive-engineer",
+      "to": "adapt",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-responsive-engineer",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-responsive-engineer",
+      "to": "mobile-design",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-skill-packs",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-skill-packs",
+      "to": "taste-skill",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-skill-packs",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-skill-packs",
+      "to": "impeccable",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-skill-packs",
+      "to": "micro-interaction",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-skill-packs",
+      "to": "gpt-taste",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-skills-root",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-skills-root",
+      "to": "ui-skill-packs",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-skills-root",
+      "to": "ui-reasoning-engine",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-skills-root",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-skills-root",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-skills-root",
+      "to": "impeccable",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-technical-illustration-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-typography-specialist",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-typography-specialist",
+      "to": "better-typography",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-typography-specialist",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-ux-pro-max",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-ux-pro-max",
+      "to": "ui-reasoning-engine",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-ux-pro-max",
+      "to": "product-aware-heuristics",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-ux-pro-max",
+      "to": "frontend-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-ux-pro-max",
+      "to": "web-design-guidelines",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-ux-researcher",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-ux-researcher",
+      "to": "web-design-guidelines",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-ux-researcher",
+      "to": "frontend-design",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-ux-researcher",
+      "to": "trend-researcher",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "ui-visual-critic",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-visual-critic",
+      "to": "critique",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "ui-visual-critic",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "ui-visual-critic",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "ui-visual-regression-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "ui-visual-regression-engineer",
+      "to": "browser-audit",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-visual-regression-engineer",
+      "to": "playwright-best-practices",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "ui-visual-regression-engineer",
+      "to": "webapp-testing",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "visual-regression-testing",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "visual-regression-testing",
+      "to": "testing-patterns",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "visual-regression-testing",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "visual-regression-testing",
+      "to": "review-animations",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "vue-expert",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "vue-expert",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "vue-expert",
+      "to": "better-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "vue-expert",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "web-accessibility-auditor",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "web-accessibility-auditor",
+      "to": "fixing-accessibility",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "web-accessibility-auditor",
+      "to": "audit-and-fix",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "web-accessibility-auditor",
+      "to": "build-primitive",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "web-design-guidelines",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "web-design-guidelines",
+      "to": "baseline-ui",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "web-design-guidelines",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "web-design-guidelines",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "web-quality-audit",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "web-quality-audit",
+      "to": "web-design-guidelines",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "web-quality-audit",
+      "to": "fixing-accessibility",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L1)"
+    },
+    {
+      "from": "web-quality-audit",
+      "to": "fixing-metadata",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L3 -> L2)"
+    },
+    {
+      "from": "webapp-testing",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "webapp-testing",
+      "to": "testing-patterns",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "webapp-testing",
+      "to": "playwright-best-practices",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L3 -> L3); not auto-loaded recursively"
+    },
+    {
+      "from": "webapp-testing",
+      "to": "tdd-workflow",
+      "edge_type": "OPTIONAL_DEPENDENCY",
+      "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
+    },
+    {
+      "from": "webgpu-performance",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "webgpu-performance",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "webgpu-performance",
+      "to": "fixing-motion-performance",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "webgpu-performance",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "whimsy-injector",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "Symbolic L0 governance; runtime-injected only post-Phase 2.5"
+    },
+    {
+      "from": "whimsy-injector",
+      "to": "delight",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "whimsy-injector",
+      "to": "micro-interaction",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Decycled mutual/upward link (L2 -> L2); not auto-loaded recursively"
+    },
+    {
+      "from": "whimsy-injector",
+      "to": "60fps-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "whimsy-injector",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-technical-illustration-engineer",
+      "to": "ui-accessibility-engineer",
+      "edge_type": "CONTEXTUAL_DEPENDENCY",
+      "notes": "Accessibility landmarks & reduced-motion coordination"
+    },
+    {
+      "from": "ui-technical-illustration-engineer",
+      "to": "accessible-animation",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Requires reduced-motion snap & vestibular compliance (L2 -> L1)"
+    },
+    {
+      "from": "ui-technical-illustration-engineer",
+      "to": "validators/diagram-render-verifier",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Validate + look.mjs + read.mjs verification"
+    },
+    {
+      "from": "ui-multilingual-typography",
+      "to": "ui-typography-specialist",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Coordinates Latin scale/hierarchy with non-Latin rules without circular loading"
+    },
+    {
+      "from": "ui-multilingual-typography",
+      "to": "ui-accessibility-engineer",
+      "edge_type": "CONTEXTUAL_DEPENDENCY",
+      "notes": "Bidi focus & ARIA reading order"
+    },
+    {
+      "from": "ui-multilingual-typography",
+      "to": "validators/rtl-geometry-d1-d9",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "D1-D9 RTL geometry audit"
+    },
+    {
+      "from": "ui-conversion-psychology",
+      "to": "product-aware-heuristics",
+      "edge_type": "CONTEXTUAL_DEPENDENCY",
+      "notes": "Shares product-category tone context"
+    },
+    {
+      "from": "ui-conversion-psychology",
+      "to": "validators/dark-pattern-ethical-check",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Mandatory VAL-10 consent/cancel ethics verifier"
+    },
+    {
+      "from": "ui-design-system-engineer",
+      "to": "validators/ui-ast-linter",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Astryx 41 AST rule linter"
+    },
+    {
+      "from": "ui-browser-verification-engineer",
+      "to": "validators/chromium-render-verifier",
+      "edge_type": "VERIFICATION_DEPENDENCY",
+      "notes": "Hallmark 8-width pixel/render gates"
+    },
+    {
+      "from": "ui-creative-direction-engineer",
+      "to": "ui-design-director",
+      "edge_type": "CONTEXTUAL_DEPENDENCY",
+      "notes": "Consumes product DDR classification"
+    },
+    {
+      "from": "better-colors",
+      "to": "ui-layout-and-composition-engineer",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Dark-mode surface pairing"
+    },
+    {
+      "from": "landing-page",
+      "to": "ui-creative-direction-engineer",
+      "edge_type": "CONTEXTUAL_DEPENDENCY",
+      "notes": "Receives posture & macrostructure direction"
+    },
+    {
+      "from": "pricing-page",
+      "to": "ui-conversion-psychology",
+      "edge_type": "CONTEXTUAL_DEPENDENCY",
+      "notes": "Applies Leader/Filler/Killer & dark-pattern limits when pricing copy built"
+    },
+    {
+      "from": "soft-skill",
+      "to": "better-ui",
+      "edge_type": "CONFLICTS_WITH",
+      "notes": "Subdued ambient minimalism vs crisp bordered contrast (`CONF-01`)"
+    },
+    {
+      "from": "ui-technical-illustration-engineer",
+      "to": "anti-slop-enforcement",
+      "edge_type": "CONFLICTS_WITH",
+      "notes": "Technical interactive SVGs exempt from decorative SVG blob ban (`CONF-02`)"
+    },
+    {
+      "from": "tailwind-patterns",
+      "to": "ui-design-system-engineer",
+      "edge_type": "CONFLICTS_WITH",
+      "notes": "Tailwind v4 @theme static forbids `--spacing-*` override (`CONF-07`)"
+    },
+    {
+      "from": "baseline-ui",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Restored mandatory directional dependency in P2.1: Baseline UI accessible contrast & color surface contracts require `better-colors`; inverse is NOT required (acyclic)."
+    },
+    {
+      "from": "landing-page",
+      "to": "ui-layout-and-composition-engineer",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Restored mandatory directional dependency in P2.1: Landing page composition directly relies on layout grid foundations cleanly."
+    },
+    {
+      "from": "60fps-animation",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Restored mandatory directional dependency in P2.1: 60fps timing constraints specialize core `motion-engineering` compositor principles (`motion-engineering` keeps 60fps-animation as MERGE/SUPERSEDES only, no cycle)."
+    },
+    {
+      "from": "accessible-animation",
+      "to": "motion-engineering",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Restored mandatory directional dependency in P2.1: Accessible animation specializes `motion-engineering` reduced-motion guard without inverse cycle."
+    },
+    {
+      "from": "ui-data-visualization-engineer",
+      "to": "better-colors",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "Single-accent L-ramp & WCAG/colorblind palette validation"
+    },
+    {
+      "from": "ui-data-visualization-engineer",
+      "to": "ui-accessibility-engineer",
+      "edge_type": "HARD_DEPENDENCY",
+      "notes": "<details> data table fallback & redundant mark shapes"
+    },
+    {
+      "from": "ui-data-visualization-engineer",
+      "to": "governance/shared-runtime-contract",
+      "edge_type": "GOVERNANCE_REQUIREMENT",
+      "notes": "L0/L1 shared governance contract"
+    },
+    {
+      "from": "ui-data-visualization-engineer",
+      "to": "ui-layout-and-composition-engineer",
+      "edge_type": "COMPLEMENTARY_SKILL",
+      "notes": "Dashboard container alignment (advisory non-recursive)"
+    },
+    {
+      "from": "ui-data-visualization-engineer",
+      "to": "references/data-visualization-and-webgl",
+      "edge_type": "SHARED_REFERENCE",
+      "notes": "L3 Vega-Lite config, pointPick spatial hash & Okabe-Ito palettes"
+    }
+  ]
+}

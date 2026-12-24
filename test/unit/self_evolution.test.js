@@ -3,6 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const {
   createEvolutionProposal,
   validateEvolutionProposal,
@@ -10,6 +11,7 @@ const {
   loadEvolutionProposals,
   approveEvolutionProposal,
   rejectEvolutionProposal,
+  buildEvolutionApprovalPayload,
   FORBIDDEN_TARGETS,
   EVIDENCE_HIERARCHY,
 } = require('../../src/evolution/engine');
@@ -130,11 +132,37 @@ describe('Capability 4: Controlled Self-Evolution Engine', () => {
     expect(loaded[0].proposal_id).toBe(proposal.proposal_id);
     expect(loaded[0].status).toBe('PROPOSED');
 
-    // 3. Human Gate approval
+    // 3. Unsigned string-only approval must fail closed
+    expect(() =>
+      approveEvolutionProposal(proposal.proposal_id, 'Harmit (Lead Architect)', tmpAgentDir),
+    ).toThrow(/ERR_HUMAN_AUTHORIZATION_UNAVAILABLE/);
+
+    // 4. Cryptographically signed Human Gate approval
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const issuedAt = Date.now();
+    const expiresAt = issuedAt + 60000;
+    const approvalId = 'apr-self-evo-1';
+    const payload = buildEvolutionApprovalPayload(
+      proposal,
+      'Harmit (Lead Architect)',
+      tmpAgentDir,
+      { approvalId, issuedAt, expiresAt },
+    );
+    const signature = crypto.sign(null, payload, privateKey).toString('base64');
+
     const approved = approveEvolutionProposal(
       proposal.proposal_id,
       'Harmit (Lead Architect)',
       tmpAgentDir,
+      {
+        approvalId,
+        issuedAt,
+        expiresAt,
+        signature,
+        approvalPublicKey: pubPem,
+        authorizedApprovers: ['Harmit (Lead Architect)'],
+      },
     );
     expect(approved.status).toBe('APPROVED');
     expect(approved.approval.approved_by).toBe('Harmit (Lead Architect)');

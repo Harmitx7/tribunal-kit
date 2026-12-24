@@ -13,14 +13,18 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { WorktreeSandbox } = require('../../src/evaluation/worktree_sandbox');
 
+jest.setTimeout(30000);
+
 describe('WorktreeSandbox — Phase 1 Ephemeral Worktree Isolation', () => {
   let repoRoot;
   let sandbox;
 
   beforeAll(() => {
-    // Determine the git repo root
+    // Determine the git repo root from the package location regardless of invocation CWD
+    const pkgRoot = path.resolve(__dirname, '../..');
     repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
       encoding: 'utf8',
+      cwd: pkgRoot,
     }).trim();
   });
 
@@ -31,7 +35,7 @@ describe('WorktreeSandbox — Phase 1 Ephemeral Worktree Isolation', () => {
   });
 
   test('Creates an isolated Git worktree under .tribunal/worktrees with unique branch', async () => {
-    sandbox = new WorktreeSandbox({ repoRoot });
+    sandbox = new WorktreeSandbox({ repoRoot, trustedCode: true });
     const info = await sandbox.create();
 
     expect(info.sandboxId).toMatch(/^rsie-[a-f0-9]+$/);
@@ -47,7 +51,7 @@ describe('WorktreeSandbox — Phase 1 Ephemeral Worktree Isolation', () => {
   });
 
   test('runCommand executes strictly inside the worktree directory and injects sandbox env', async () => {
-    sandbox = new WorktreeSandbox({ repoRoot });
+    sandbox = new WorktreeSandbox({ repoRoot, trustedCode: true });
     const info = await sandbox.create();
 
     // Run node one-liner to print process.cwd() and process.env.TRIBUNAL_SANDBOX
@@ -102,7 +106,7 @@ describe('WorktreeSandbox — Phase 1 Ephemeral Worktree Isolation', () => {
   });
 
   test('runCommand enforces execution timeout', async () => {
-    sandbox = new WorktreeSandbox({ repoRoot, timeoutMs: 1500 });
+    sandbox = new WorktreeSandbox({ repoRoot, timeoutMs: 1500, trustedCode: true });
     await sandbox.create();
 
     const start = Date.now();

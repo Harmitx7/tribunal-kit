@@ -35,7 +35,12 @@ pub fn find_repo_root() -> Result<PathBuf> {
 /// Ensure and resolve the plan-scoped SDD workspace directory:
 /// `<repo-root>/.tribunal/sdd/<plan-slug>/`
 pub fn sdd_workspace(plan_file: &str) -> Result<PathBuf> {
-    let plan_path = Path::new(plan_file);
+    let repo_root = find_repo_root()?;
+    sdd_workspace_in_root(&repo_root, plan_file)
+}
+
+fn sdd_workspace_in_root(repo_root: &Path, plan_file: &str) -> Result<PathBuf> {
+    let plan_path = crate::commands::security::assert_within_root(repo_root, Path::new(plan_file))?;
     if !plan_path.exists() {
         return Err(anyhow!("No such plan file: {plan_file}"));
     }
@@ -44,10 +49,18 @@ pub fn sdd_workspace(plan_file: &str) -> Result<PathBuf> {
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or_else(|| anyhow!("Cannot derive workspace name from: {plan_file}"))?;
+    if file_stem.is_empty()
+        || file_stem == "."
+        || file_stem == ".."
+        || file_stem.contains('/')
+        || file_stem.contains('\\')
+    {
+        return Err(anyhow!("Invalid workspace name derived from: {plan_file}"));
+    }
 
-    let repo_root = find_repo_root()?;
     let base = repo_root.join(".tribunal").join("sdd");
-    let workspace = base.join(file_stem);
+    crate::commands::security::assert_no_symlink(&base)?;
+    let workspace = crate::commands::security::assert_within_root(&base, &base.join(file_stem))?;
 
     fs::create_dir_all(&workspace)
         .with_context(|| format!("Failed to create workspace at {workspace:?}"))?;
@@ -55,7 +68,7 @@ pub fn sdd_workspace(plan_file: &str) -> Result<PathBuf> {
     // Self-ignoring gitignore in .tribunal/sdd so plans never leak to git status
     let gitignore_path = base.join(".gitignore");
     if !gitignore_path.exists() {
-        let _ = fs::write(&gitignore_path, "*\n");
+        let _ = crate::commands::ownership_lock::write_file_atomic(&gitignore_path, b"*\n", None);
     }
 
     Ok(workspace)
@@ -76,37 +89,42 @@ fn is_matching_task_heading(heading_text: &str, task_num: u32) -> bool {
     false
 }
 
-fn resolve_safe_out_file(plan_path: &Path, out_file: &str) -> Result<PathBuf> {
-    let repo_root = find_repo_root().unwrap_or_else(|_| PathBuf::from("."));
+fn resolve_safe_out_file_in_root(repo_root: &Path, out_file: &str) -> Result<PathBuf> {
     let target = Path::new(out_file);
-    let plan_dir = plan_path.parent().unwrap_or(Path::new("."));
-
-    match crate::commands::security::assert_within_root(&repo_root, target) {
-        Ok(resolved) => Ok(resolved),
-        Err(e) => {
-            if plan_dir.exists() {
-                crate::commands::security::assert_within_root(plan_dir, target)
-            } else {
-                Err(e)
-            }
-        }
+    let resolved = crate::commands::security::assert_within_root(repo_root, target)?;
+    if resolved.is_dir() {
+        return Err(anyhow!(
+            "Path security violation: Output target cannot be a directory: {out_file}"
+        ));
     }
+    crate::commands::security::assert_no_symlink(&resolved)?;
+    Ok(resolved)
 }
 
 /// Extract task brief out-of-band to prevent coordinator context saturation
 pub fn sdd_brief(plan_file: &str, task_num: u32, out_file: Option<&str>) -> Result<PathBuf> {
-    let plan_path = Path::new(plan_file);
+    let repo_root = find_repo_root()?;
+    sdd_brief_in_root(&repo_root, plan_file, task_num, out_file)
+}
+
+fn sdd_brief_in_root(
+    repo_root: &Path,
+    plan_file: &str,
+    task_num: u32,
+    out_file: Option<&str>,
+) -> Result<PathBuf> {
+    let plan_path = crate::commands::security::assert_within_root(repo_root, Path::new(plan_file))?;
     if !plan_path.exists() {
         return Err(anyhow!("Plan file not found: {plan_file}"));
     }
 
-    let content = fs::read_to_string(plan_path)
+    let content = fs::read_to_string(&plan_path)
         .with_context(|| format!("Failed to read plan file: {plan_file}"))?;
 
     let target_out = match out_file {
-        Some(path) => resolve_safe_out_file(plan_path, path)?,
+        Some(path) => resolve_safe_out_file_in_root(repo_root, path)?,
         None => {
-            let ws = sdd_workspace(plan_file)?;
+            let ws = sdd_workspace_in_root(repo_root, plan_file)?;
             ws.join(format!("task-{task_num}-brief.md"))
         }
     };
@@ -146,12 +164,39 @@ pub fn sdd_brief(plan_file: &str, task_num: u32, out_file: Option<&str>) -> Resu
     }
 
     let brief_content = extracted_lines.join("\n") + "\n";
-    if let Some(parent) = target_out.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-
-    fs::write(&target_out, &brief_content)
+    crate::commands::ownership_lock::write_file_atomic(&target_out, brief_content.as_bytes(), None)
         .with_context(|| format!("Failed to write task brief to {target_out:?}"))?;
+
+    Ok(target_out)
+}
+
+/// Initialize per-task working scratchpad in the plan-scoped workspace or safe out path
+pub fn sdd_scratchpad(plan_file: &str, task_num: u32, out_file: Option<&str>) -> Result<PathBuf> {
+    let repo_root = find_repo_root()?;
+    sdd_scratchpad_in_root(&repo_root, plan_file, task_num, out_file)
+}
+
+fn sdd_scratchpad_in_root(
+    repo_root: &Path,
+    plan_file: &str,
+    task_num: u32,
+    out_file: Option<&str>,
+) -> Result<PathBuf> {
+    let target_out = match out_file {
+        Some(path) => resolve_safe_out_file_in_root(repo_root, path)?,
+        None => {
+            let ws = sdd_workspace_in_root(repo_root, plan_file)?;
+            ws.join(format!("task-{task_num}-scratchpad.md"))
+        }
+    };
+
+    if !target_out.exists() {
+        let initial = format!(
+            "# Scratchpad - Task {task_num}\n\n## 1. Goal\n\n## 2. Execution Plan\n\n## 3. Current Context\n\n## 4. Attempt Log\n"
+        );
+        crate::commands::ownership_lock::write_file_atomic(&target_out, initial.as_bytes(), None)
+            .with_context(|| format!("Failed to write scratchpad to {target_out:?}"))?;
+    }
 
     Ok(target_out)
 }
@@ -163,19 +208,29 @@ pub fn sdd_diff(
     head: &str,
     out_file: Option<&str>,
 ) -> Result<PathBuf> {
-    let plan_path = Path::new(plan_file);
+    let repo_root = find_repo_root()?;
+    sdd_diff_in_root(&repo_root, plan_file, base, head, out_file)
+}
+
+fn sdd_diff_in_root(
+    repo_root: &Path,
+    plan_file: &str,
+    base: &str,
+    head: &str,
+    out_file: Option<&str>,
+) -> Result<PathBuf> {
+    crate::commands::security::validate_git_revision(base, "BASE")?;
+    crate::commands::security::validate_git_revision(head, "HEAD")?;
+
     let target_out = match out_file {
-        Some(path) => resolve_safe_out_file(plan_path, path)?,
+        Some(path) => resolve_safe_out_file_in_root(repo_root, path)?,
         None => {
-            let ws = sdd_workspace(plan_file)?;
+            let ws = sdd_workspace_in_root(repo_root, plan_file)?;
             let short_base = if base.len() > 7 { &base[..7] } else { base };
             let short_head = if head.len() > 7 { &head[..7] } else { head };
             ws.join(format!("review-{short_base}..{short_head}.diff"))
         }
     };
-
-    crate::commands::security::validate_git_revision(base, "BASE")?;
-    crate::commands::security::validate_git_revision(head, "HEAD")?;
 
     // Verify revisions exist using -- to prevent option injection
     let verify_base = Command::new("git")
@@ -236,7 +291,7 @@ pub fn sdd_diff(
         let _ = fs::create_dir_all(parent);
     }
 
-    fs::write(&target_out, &package)
+    crate::commands::ownership_lock::write_file_atomic(&target_out, package.as_bytes(), None)
         .with_context(|| format!("Failed to write review package to {target_out:?}"))?;
 
     Ok(target_out)
@@ -278,7 +333,8 @@ mod tests {
         f.write_all(content.as_bytes()).unwrap();
 
         let out_file = temp_dir.join("task-2-brief.md");
-        let result = sdd_brief(
+        let result = sdd_brief_in_root(
+            &temp_dir,
             plan_file.to_str().unwrap(),
             2,
             Some(out_file.to_str().unwrap()),
@@ -294,7 +350,8 @@ mod tests {
 
         // Verify Task 1 does NOT match Task 10
         let out_file_1 = temp_dir.join("task-1-brief.md");
-        let result_1 = sdd_brief(
+        let result_1 = sdd_brief_in_root(
+            &temp_dir,
             plan_file.to_str().unwrap(),
             1,
             Some(out_file_1.to_str().unwrap()),
@@ -306,7 +363,8 @@ mod tests {
 
         // Verify Task 10 extracts cleanly
         let out_file_10 = temp_dir.join("task-10-brief.md");
-        let result_10 = sdd_brief(
+        let result_10 = sdd_brief_in_root(
+            &temp_dir,
             plan_file.to_str().unwrap(),
             10,
             Some(out_file_10.to_str().unwrap()),
@@ -315,6 +373,37 @@ mod tests {
         let brief_10 = fs::read_to_string(result_10).unwrap();
         assert!(brief_10.contains("Task 10: Deploy Production Infrastructure"));
         assert!(!brief_10.contains("Task 1: Initialize Database"));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_sdd_scratchpad_and_out_of_repo_plan_dir_rejection() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "tribunal_sdd_scratch_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::create_dir_all(&temp_dir);
+        let plan_file = temp_dir.join("sample-plan.md");
+        fs::write(&plan_file, "# Plan\n### Task 1: Demo\n").unwrap();
+
+        // Scratchpad creation inside root succeeds
+        let sp = sdd_scratchpad_in_root(&temp_dir, plan_file.to_str().unwrap(), 1, None).unwrap();
+        assert!(sp.exists());
+        assert!(fs::read_to_string(&sp).unwrap().contains("# Scratchpad - Task 1"));
+
+        // Public sdd_brief must reject out-of-repo plan_dir even when out_file sits next to plan_file
+        let outside_out = temp_dir.join("outside-brief.md");
+        let err = sdd_brief(
+            plan_file.to_str().unwrap(),
+            1,
+            Some(outside_out.to_str().unwrap()),
+        )
+        .expect_err("Out-of-repo plan_dir fallback must be rejected");
+        assert!(err.to_string().contains("Path security violation"));
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

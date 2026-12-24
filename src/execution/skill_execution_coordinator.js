@@ -32,11 +32,19 @@ const SKILL_STATES = Object.freeze({
 const TERMINAL_STATES = Object.freeze(
   new Set([
     SKILL_STATES.COMPLETED,
+    SKILL_STATES.CANCELLED,
+    SKILL_STATES.SKIPPED_OPTIONAL,
+  ]),
+);
+
+const SETTLED_STATES = Object.freeze(
+  new Set([
+    SKILL_STATES.COMPLETED,
+    SKILL_STATES.CANCELLED,
+    SKILL_STATES.SKIPPED_OPTIONAL,
     SKILL_STATES.FAILED,
     SKILL_STATES.BLOCKED,
     SKILL_STATES.TIMED_OUT,
-    SKILL_STATES.CANCELLED,
-    SKILL_STATES.SKIPPED_OPTIONAL,
   ]),
 );
 
@@ -129,7 +137,18 @@ class SkillExecutionCoordinator extends EventEmitter {
     if (newState === SKILL_STATES.RUNNING && !record.startedAt) {
       record.startedAt = Date.now();
     }
-    if (TERMINAL_STATES.has(newState) && !record.completedAt) {
+    if (newState === SKILL_STATES.READY) {
+      record.completedAt = null;
+    } else if (newState === SKILL_STATES.FAILED) {
+      record.lastFailedAt = Date.now();
+      record.completedAt = null;
+    } else if (newState === SKILL_STATES.TIMED_OUT) {
+      record.lastTimedOutAt = Date.now();
+      record.completedAt = null;
+    } else if (newState === SKILL_STATES.BLOCKED) {
+      record.lastBlockedAt = Date.now();
+      record.completedAt = null;
+    } else if (TERMINAL_STATES.has(newState) && !record.completedAt) {
       record.completedAt = Date.now();
     }
 
@@ -305,17 +324,24 @@ class SkillExecutionCoordinator extends EventEmitter {
     const uncompletedRequired = allRecords.filter(
       r => r.isRequired && r.state !== SKILL_STATES.COMPLETED,
     );
+    const unsettled = allRecords.filter(r => !SETTLED_STATES.has(r.state));
     const nonTerminal = allRecords.filter(r => !TERMINAL_STATES.has(r.state));
+    const cancelledCount = allRecords.filter(r => r.state === SKILL_STATES.CANCELLED).length;
 
     return {
       totalSkillsAccounted: allRecords.length,
-      allReachedTerminalState: nonTerminal.length === 0,
-      zeroSilentAbandonment: uncompletedRequired.every(
-        r =>
-          r.state === SKILL_STATES.FAILED ||
-          r.state === SKILL_STATES.BLOCKED ||
-          r.state === SKILL_STATES.TIMED_OUT,
-      ),
+      cancelledCount,
+      allReachedTerminalState: unsettled.length === 0,
+      strictlyTerminal: nonTerminal.length === 0,
+      zeroSilentAbandonment:
+        unsettled.length === 0 &&
+        uncompletedRequired.every(
+          r =>
+            r.state === SKILL_STATES.FAILED ||
+            r.state === SKILL_STATES.BLOCKED ||
+            r.state === SKILL_STATES.TIMED_OUT ||
+            r.state === SKILL_STATES.CANCELLED,
+        ),
       records: allRecords,
     };
   }
@@ -325,5 +351,6 @@ module.exports = {
   SkillExecutionCoordinator,
   SKILL_STATES,
   TERMINAL_STATES,
+  SETTLED_STATES,
   LEGAL_TRANSITIONS,
 };

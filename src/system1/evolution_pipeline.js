@@ -29,12 +29,17 @@ const path = require('path');
 const crypto = require('crypto');
 const {
   validateEvolutionProposal,
+  buildEvolutionApprovalPayload,
+  _verifyEvolutionAuthorization,
+  _withConsumedJournalLock,
+  _readConsumedJournal,
+  writeFileDurable: writeEngineDurable,
   ALLOWED_TARGETS,
   FORBIDDEN_TARGETS,
   EVIDENCE_HIERARCHY,
 } = require('../evolution/engine');
 const { PropertyInvariantEngine } = require('../evaluation/property_invariant_engine');
-const { WalTransactionManager } = require('../evolution/wal_transaction_manager');
+const TransactionManager = require('../execution/transaction_manager');
 
 const VALID_SOURCES = new Set([
   'SYSTEM1_CLASSIFICATION',
@@ -65,37 +70,25 @@ function validateCandidateId(id) {
   }
 }
 
-function writeFileSyncAtomic(filePath, data, encoding = 'utf8') {
+const {
+  acquireOwnershipLock,
+  releaseOwnershipLock,
+  writeFileAtomic,
+} = require('../utils/ownership_lock');
+
+function writeFileSyncAtomic(filePath, data, encoding = 'utf8', lockHandle = null) {
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const randomSuffix = crypto.randomBytes(4).toString('hex');
-  const tmpPath = path.join(
-    dir,
-    `.${path.basename(filePath)}.${process.pid}.${Date.now()}.${randomSuffix}.tmp`,
-  );
-  fs.writeFileSync(tmpPath, data, { encoding: /** @type {BufferEncoding} */ (encoding) });
-  try {
-    try {
-      fs.renameSync(tmpPath, filePath);
-    } catch (err) {
-      if (process.platform === 'win32' && (err.code === 'EEXIST' || err.code === 'EPERM')) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch (_) {}
-        fs.renameSync(tmpPath, filePath);
-      } else {
-        throw err;
-      }
-    }
-  } catch (err) {
-    try {
-      if (fs.existsSync(tmpPath)) {
-        fs.unlinkSync(tmpPath);
-      }
-    } catch (_) {}
-    throw err;
-  }
+  writeFileAtomic(filePath, data, {
+    encoding: /** @type {BufferEncoding} */ (encoding),
+    containmentRoot: dir,
+    lockHandle: lockHandle || undefined,
+    fsync: true,
+    mode: 0o600,
+  });
 }
+
+const _activeEvolutionLockHandles = new Map();
 
 function getEvolutionDir(agentDir = path.join(process.cwd(), '.agent')) {
   return path.join(agentDir, 'evolution');
@@ -105,37 +98,42 @@ function acquireEvolutionLock(agentDir) {
   const lockPath = path.join(getEvolutionDir(agentDir), 'evolution.lock');
   const dir = path.dirname(lockPath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const maxRetries = 30;
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      const fd = fs.openSync(lockPath, 'wx');
-      fs.closeSync(fd);
-      return lockPath;
-    } catch (err) {
-      if (err.code !== 'EEXIST') throw err;
-      const waitBuf = new Int32Array(new SharedArrayBuffer(4));
-      Atomics.wait(waitBuf, 0, 0, 30);
-    }
-  }
-  // Check for stale lock (> 15000ms old)
+  const realAgentRoot = fs.existsSync(path.resolve(agentDir))
+    ? (typeof fs.realpathSync.native === 'function'
+        ? fs.realpathSync.native(path.resolve(agentDir))
+        : fs.realpathSync(path.resolve(agentDir)))
+    : path.resolve(agentDir);
+  const resolvedLockPath = path.join(realAgentRoot, 'evolution', 'evolution.lock');
   try {
-    const stats = fs.statSync(lockPath);
-    if (Date.now() - stats.mtimeMs > 15000) {
-      fs.unlinkSync(lockPath);
-      const fd = fs.openSync(lockPath, 'wx');
-      fs.closeSync(fd);
-      return lockPath;
-    }
-  } catch (_) {}
-  throw new Error('Could not acquire concurrency lock for evolution pipeline');
+    const handle = acquireOwnershipLock(resolvedLockPath, {
+      ttlMs: 15000,
+      waitTimeoutMs: 900,
+      runtime: 'node',
+      operation: 'evolution-pipeline',
+      containmentRoot: realAgentRoot,
+      conflictMessage: 'Could not acquire concurrency lock for evolution pipeline',
+    });
+    // Preserve string return contract while storing nonce-bound handle for safe release
+    _activeEvolutionLockHandles.set(lockPath, handle);
+    _activeEvolutionLockHandles.set(resolvedLockPath, handle);
+    return lockPath;
+  } catch (err) {
+    if (err && err.code && err.code.startsWith('ERR_SYMLINK')) throw err;
+    throw new Error(`Could not acquire concurrency lock for evolution pipeline: ${err.message}`);
+  }
 }
 
 function releaseEvolutionLock(lockPath) {
-  try {
-    if (lockPath && fs.existsSync(lockPath)) {
-      fs.unlinkSync(lockPath);
-    }
-  } catch (_) {}
+  if (!lockPath) return;
+  const key = typeof lockPath === 'object' ? lockPath.lockPath : lockPath;
+  const handle = typeof lockPath === 'object' ? lockPath : _activeEvolutionLockHandles.get(key);
+  if (handle) {
+    _activeEvolutionLockHandles.delete(lockPath);
+    _activeEvolutionLockHandles.delete(handle.lockPath);
+    try {
+      releaseOwnershipLock(handle);
+    } catch (_) {}
+  }
 }
 
 function getCandidatesDir(agentDir) {
@@ -330,14 +328,40 @@ async function validateCandidateAgainstCorpus(candidate, testSuite = []) {
   };
 }
 
+function _candidateToApprovalView(candidate) {
+  if (!candidate || typeof candidate !== 'object') {
+    throw new Error('Integrity Violation: Missing candidate.');
+  }
+  return {
+    proposal_id: candidate.candidate_id,
+    target: candidate.target,
+    target_file: candidate.target_file || null,
+    current_behavior: candidate.current_behavior || null,
+    observed_evidence: candidate.evidence || null,
+    proposed_change: candidate.proposed_change || null,
+    expected_effect: null,
+    evidence_type: candidate.evidence_type || null,
+    tests_required: [],
+    regression_requirements: [],
+  };
+}
+
 /**
- * Human Gate: Explicitly approves a validated candidate
+ * Build canonical EVO_APPROVAL_V2 payload for a System-1 candidate approval signature.
+ */
+function buildCandidateApprovalPayload(candidate, approverName, agentDir = path.join(process.cwd(), '.agent'), options = {}) {
+  return buildEvolutionApprovalPayload(_candidateToApprovalView(candidate), approverName, path.resolve(agentDir), options);
+}
+
+/**
+ * Human Gate: Explicitly approves a validated candidate with cryptographic verification.
  * @param {Object} candidate
  * @param {string} approverName
  * @param {string} [agentDir]
+ * @param {Object} [options]
  * @returns {Object} Approved candidate
  */
-function approveCandidate(candidate, approverName, agentDir) {
+function approveCandidate(candidate, approverName, agentDir = path.join(process.cwd(), '.agent'), options = {}) {
   if (!approverName || typeof approverName !== 'string') {
     throw new Error('Human approval requires an explicit approver name/signature.');
   }
@@ -373,18 +397,39 @@ function approveCandidate(candidate, approverName, agentDir) {
     );
   }
 
+  const resolvedAgentDir = path.resolve(agentDir || path.join(process.cwd(), '.agent'));
+  const approvalView = _candidateToApprovalView(candidate);
+  const verifiedEnvelope = _verifyEvolutionAuthorization(approvalView, approverName, resolvedAgentDir, options);
+
+  _withConsumedJournalLock(resolvedAgentDir, (jPath, jLock) => {
+    const journal = _readConsumedJournal(resolvedAgentDir);
+    if (journal.consumedApprovals[verifiedEnvelope.approval_id]) {
+      throw new Error(
+        `Replay Violation: Candidate approval envelope "${verifiedEnvelope.approval_id}" has already been used.`,
+      );
+    }
+    journal.consumedApprovals[verifiedEnvelope.approval_id] = {
+      candidate_id: candidate.candidate_id,
+      approved_by: verifiedEnvelope.approved_by,
+      approved_at: new Date().toISOString(),
+    };
+    writeEngineDurable(jPath, JSON.stringify(journal, null, 2), 'utf8', jLock);
+  });
+
   candidate.status = 'APPROVED';
   candidate.approval = {
-    approved_by: approverName,
+    ...verifiedEnvelope,
     approved_at: new Date().toISOString(),
     human_gate_cleared: true,
+    cryptographic_verified: true,
+    policy_version: 2,
   };
   candidate.proof_certificate = invariantEngine.generateProofCertificate(candidate, {
-    approver: approverName,
+    approver: verifiedEnvelope.approved_by,
   });
 
   if (agentDir) {
-    saveCandidate(candidate, agentDir);
+    saveCandidate(candidate, resolvedAgentDir);
   }
 
   return candidate;
@@ -419,12 +464,17 @@ function promoteCandidate(candidate, agentDir = path.join(process.cwd(), '.agent
       `Target "${candidate.target}" is a protected or invalid evolution target. Promotion rejected.`,
     );
   }
+  if (!candidate.approval?.human_gate_cleared || !candidate.approval?.cryptographic_verified) {
+    throw new Error(
+      `Security Violation: Candidate ${candidate.candidate_id} lacks cryptographically verified Human Gate approval.`,
+    );
+  }
 
   const rollbacksDir = getRollbacksDir(agentDir);
   const activePath = getActiveEvolutionsPath(agentDir);
   if (!fs.existsSync(rollbacksDir)) fs.mkdirSync(rollbacksDir, { recursive: true });
 
-  const wal = new WalTransactionManager({ agentDir });
+  const wal = new TransactionManager({ agentDir });
   const tx = wal.beginTransaction(candidate.candidate_id, {
     action: 'PROMOTE',
     target: candidate.target,
@@ -469,6 +519,9 @@ function promoteCandidate(candidate, agentDir = path.join(process.cwd(), '.agent
       wal_tx_id: tx.txId,
     };
     writeFileSyncAtomic(activePath, JSON.stringify(active, null, 2), 'utf8');
+    if (wal.getTransaction(tx.txId)?.checkpoints?.some(c => c.filePath === path.resolve(activePath))) {
+      wal.recordPostState(tx.txId, activePath);
+    }
 
     candidate.status = 'PROMOTED';
     candidate.promoted_at = new Date().toISOString();
@@ -628,6 +681,7 @@ function loadAllCandidates(agentDir = path.join(process.cwd(), '.agent')) {
 module.exports = {
   createCandidateFromOutcome,
   validateCandidateAgainstCorpus,
+  buildCandidateApprovalPayload,
   approveCandidate,
   promoteCandidate,
   rollbackCandidate,

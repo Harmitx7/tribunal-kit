@@ -1,16 +1,11 @@
 ---
 name: 60fps-animation
-description: 'Use when implementing, optimizing, and timing 60fps/120fps 60fps animation animations, transitions, gesture physics, and reduced-motion fallbacks.'
-version: 6.0.0
-last-updated: 2026-09-29
-skills:
-  - motion-engineering
-  - accessible-animation
-  - fixing-motion-performance
+description: 'Enforce compositor-only CSS, WAAPI, and rAF pipelines sustaining 60fps/120fps by eliminating layout thrash, bounding will-change VRAM, and guarding @starting-style and scroll-timeline.'
+version: 1.0.0
+last-updated: 2026-12-21
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
 inputs:
   task: 'string'
   target_file: 'string'
@@ -18,148 +13,66 @@ outputs:
   result: 'string'
   verification_status: 'boolean'
 trigger:
-  - 'animation'
+  - '60fps'
+  - '120fps'
+  - 'compositor'
+  - 'will-change'
+  - 'layout thrashing'
+references:
+  - references/domains/motion/motion-performance.md
 ---
 
-# 60fps Animation — GPU Compositor & High-Performance Motion
+# 60fps Animation — Compositor Pipeline & Frame Budgeting
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `60fps-animation` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Frame budgets leave `16.6ms` at 60Hz and `8.3ms` at 120Hz for JS, Style, Layout, Paint, and Composite. Defer runtime profiling to `fixing-motion-performance`, curve choices to `motion-engineering` / `to-spring-or-not-to-spring`, and reduced-motion UX to `accessible-animation`. Read `references/domains/motion/motion-performance.md` for rendering pipeline diagrams.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when implementing, optimizing, and timing 60fps/120fps 60fps animation animations, transitions, gesture physics, and reduced-motion fallbacks.
-- **DO NOT activate when:** The task falls outside the `60fps-animation` domain or is managed by a different dedicated specialist agent.
+- **Activate when:** Authoring high-frame-rate CSS/WAAPI/rAF animations, converting geometry transitions to compositor properties, or scoping `will-change` memory budgets.
+- **DO NOT activate when:** Profiling an existing DevTools trace (`fixing-motion-performance`) or writing WebGPU shaders (`webgpu-performance`).
 
-## 🔁 Multi-Pass Execution Protocol
+## Compositor Pipeline Rules
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
-
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
-## 2026 Motion Performance & GPU Invariants
-
-1. **CSS `@starting-style` Native Transitions**:
+1. **Animate compositor properties only:** `transform` (`translate3d`, `scale`, `rotate`) and `opacity` (plus simple `clip-path` when profiled). Never animate `width`, `height`, `margin`, `padding`, `top`, `left`, or `border-width` on hot paths.
+2. **Replace geometry transitions with scale math:**
    ```css
-   /* Native entry animation without JS transition wrappers */
+   /* BAD: triggers layout reflow every frame */
+   .bar-bad { transition: width 220ms ease-out; }
+   /* GOOD: GPU compositor scale */
+   .bar-good {
+     transform-origin: left center;
+     transform: scaleX(var(--progress, 0));
+     transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+   }
+   ```
+3. **Avoid animating `box-shadow` directly:** Pre-render the elevated shadow on `::after` and transition its `opacity`.
+4. **Native `@starting-style` for entry from `display: none`:**
+   ```css
    dialog[open] {
      opacity: 1;
      transform: scale(1);
-     transition:
-       opacity 200ms ease,
-       transform 200ms ease;
-     @starting-style {
-       opacity: 0;
-       transform: scale(0.95);
-     }
+     transition: opacity 200ms ease-out, transform 200ms ease-out;
+     @starting-style { opacity: 0; transform: scale(0.96); }
    }
    ```
-2. **Native Scroll-Driven Animations**: Use CSS `animation-timeline: view()` or `scroll()` to run scroll animations directly on the compositor thread without firing JavaScript scroll event handlers.
-3. **No Layout Thrashing in JS**: Never interleave DOM reads (`element.getBoundingClientRect()`, `offsetHeight`) with DOM writes (`style.transform`). Batch reads first, then writes in `requestAnimationFrame()`.
+5. **Separate DOM reads and writes in `requestAnimationFrame`:** Batch all `getBoundingClientRect()` / `offsetHeight` calls before mutating `style.transform`.
+6. **Bound `will-change` VRAM:** Never apply `will-change: transform` globally (`*`, long lists, idle elements). Add it immediately before active motion and reset to `auto` on `transitionend`/`animationend`.
 
-## Hallucination Traps (Read First)
+## Decisions & Negative Constraints
 
-- ❌ Animating `top`, `left`, `width`, `height` → ✅ Animate `transform: translate3d(...)` and `scale(...)`
-- ❌ Using JavaScript scroll listeners for parallax/fade → ✅ Use native CSS `animation-timeline`
-- ❌ Setting `will-change: transform` globally on every element → ✅ Blows GPU VRAM; apply only during active interaction
-- ❌ Animating box-shadow directly → ✅ Animate `opacity` on a pseudo-element (`::after`) with pre-rendered shadow
+- **Avoid** JS `scroll` listeners where CSS `animation-timeline: scroll()` / `view()` suffices.
+- **Avoid** animating `filter: blur()` or `backdrop-filter` radius on large surfaces; cross-fade `opacity` of a pre-blurred static layer instead.
+- **Legitimate exceptions:** Brief (`<200ms`) `color`/`background-color`/`border-color` hover states rarely drop frames and do not require pseudo-element workarounds.
 
----
+## Failure Handling & Capability Fallbacks
 
-## 4 Performance Rules
+- **Unsupported `@starting-style` or `animation-timeline`:** Author base CSS so elements default to visible (`opacity: 1; transform: none`), guarding scroll animations inside `@supports (animation-timeline: view())`.
+- **Cancelled transitions (`will-change` stuck):** Clear `will-change` via `animation.finished.finally(...)` or a bounded timeout fallback alongside `transitionend`.
+- **Variable refresh rates (60Hz–120Hz):** Drive custom `rAF` physics with clamped delta-time (`Math.min(dt, 0.05)`), never fixed `1/60` increments.
 
-### 1. Compositor-Only Animation Pipeline
+## Verification Criteria
 
-Only animate properties handled strictly by the GPU compositor layer:
-
-- ✅ **Compositor Properties** (Zero Layout / Zero Paint): `transform` (`translate3d`, `scale`, `rotate`) and `opacity`.
-- ❌ **Forbidden Animating Properties** (Triggers Full Layout Re-calculation): `width`, `height`, `margin`, `padding`, `top`, `left`, `border-width`.
-
-### 2. Replacing Width/Height Transitions with Scale Math
-
-Instead of animating `width: 100px` to `200px`:
-
-```css
-/* BAD: Triggers Layout recalculation on every frame */
-.box-bad {
-  transition: width 300ms ease;
-}
-
-/* GOOD: GPU Compositor Hardware Accelerated */
-.box-good {
-  transform: scaleX(2);
-  transform-origin: left center;
-  transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-```
-
-### 3. `will-change` Management
-
-- Apply `will-change: transform, opacity` ONLY right before or during active animation.
-- Remove `will-change` when animation completes to free up GPU VRAM memory!
-
-### 4. Layout Thrashing Prevention in JS
-
-- Never interleave DOM reads (`element.offsetHeight`) with DOM writes (`element.style.height = ...`) inside requestAnimationFrame or scroll handlers. Batch all reads first, then perform all writes.
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `motion-reviewer` · `ui-ux-auditor`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Does animation maintain 60fps/120fps using transform (translate3d, scale) and opacity?
-✅ Is optical mass conserved across state interpolations without volume collapse?
-✅ Is duration capped within micro-interaction budgets (150ms–280ms)?
-✅ Is prefers-reduced-motion respected with graceful instant fallbacks?
-✅ Did I prevent layout thrashing and continuous geometry mutations?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
-
-## Verification (Auto-Remediated)
-
-- [ ] **Verify Execution**: Ensure the output matches the original task requirements.
-- [ ] **Safety Check**: Validate that no destructive actions occurred outside the requested scope.
+- Zero hot-path animations mutate `width`, `height`, `top`, `left`, `margin`, or `padding`.
+- `will-change` is scoped to active elements and cleared on completion; `rAF` loops batch reads before writes.
+- Unsupported browsers fall back cleanly to visible resting states.
+- Verify compositor execution / absence of Layout & Paint churn in DevTools Performance when a browser is available (otherwise mark runtime FPS `[UNVERIFIED]`).

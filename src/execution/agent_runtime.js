@@ -45,6 +45,9 @@ class AgentRuntime {
    */
   constructor(options = {}) {
     this.repoRoot = getRepoRoot(options.repoRoot);
+    this.workspaceRoot = options.workspaceRoot
+      ? getRepoRoot(options.workspaceRoot)
+      : this.repoRoot;
     this.provider = options.provider || new ProviderAdapter();
     this.scheduler = options.scheduler || new KernelScheduler();
     this.evidenceBus = options.evidenceBus || new EvidenceBus();
@@ -52,10 +55,28 @@ class AgentRuntime {
     this.writeService =
       options.writeService ||
       new ControlledWriteService({
-        workspaceRoot: this.repoRoot,
+        workspaceRoot: this.workspaceRoot,
         reviewExecutor: new ReviewExecutor({
           provider: this.provider,
           repoRoot: this.repoRoot,
+        }),
+        ...(options.approvalPublicKey !== undefined && {
+          approvalPublicKey: options.approvalPublicKey,
+        }),
+        ...(options.approvalSecret !== undefined && {
+          approvalSecret: options.approvalSecret,
+        }),
+        ...(options.authorizedApprovers !== undefined && {
+          authorizedApprovers: options.authorizedApprovers,
+        }),
+        ...(options.requireSignedApproval !== undefined && {
+          requireSignedApproval: options.requireSignedApproval,
+        }),
+        ...(options.agentDir !== undefined && { agentDir: options.agentDir }),
+        ...(options.ledger !== undefined && { ledger: options.ledger }),
+        ...(options.ledgerDir !== undefined && { ledgerDir: options.ledgerDir }),
+        ...(options.disablePersistence !== undefined && {
+          disablePersistence: options.disablePersistence,
         }),
       });
     this.enableExperimental = Boolean(options.enableExperimental);
@@ -381,7 +402,7 @@ Do NOT wrap the JSON in commentary or conversational greetings. Output only vali
       try {
         const writeReq = {
           requestId: `wr_${crypto.randomBytes(6).toString('hex')}`,
-          workspaceId: this.repoRoot,
+          workspaceId: this.workspaceRoot,
           reason: `Agent ${spec.name} proposed modifications for task ${task.taskId}: ${task.objective}`,
           files: proposedWrites.map(pw => ({
             path: pw.path || pw.filePath,

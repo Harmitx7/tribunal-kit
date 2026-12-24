@@ -243,89 +243,74 @@ function estimateCodeBpeTokens(text) {
 
   let tokens = 0;
 
-  // Split text into lines to process structure
   const lines = text.split(/\r?\n/);
   const lineCount = lines.length;
 
-  // Newlines themselves count as tokens (or merge into leading indentation)
-  tokens += Math.max(0, lineCount - 1);
+  // o200k_base absorbs single linefeeds into trailing tokens or list prefixes
+  tokens += Math.max(0, lineCount - 1) * 0.15;
 
-  // Common multi-character programming symbols that usually form single or double tokens
-  const COMPOUND_OPERATORS = /(?:===|!==|<=|>=|=>|->|\+\+|--|&&|\|\||\?\?|::|\.\.\.|\/\*|\*\/)/g;
+  const COMPOUND_OPERATORS = /(?:===|!==|<=|>=|=>|->|\+\+|--|&&|\|\||\?\?|::|\.\.\.|\/\*|\*\/|```|---)/g;
 
   for (let i = 0; i < lineCount; i++) {
     const line = lines[i];
     if (line.length === 0) continue;
 
-    // 1. Indentation whitespace accounting:
-    // Modern BPE tokenizers group tabs or runs of 2-4 spaces into single tokens
+    // 1. Indentation whitespace accounting
     const indentMatch = line.match(/^[ \t]+/);
     let remainingLine = line;
     if (indentMatch) {
       const indent = indentMatch[0];
       let spaces = 0;
       for (let c = 0; c < indent.length; c++) {
-        if (indent[c] === '\t') {
-          tokens += 1;
-        } else {
-          spaces++;
-        }
+        if (indent[c] === '\t') tokens += 0.5;
+        else spaces++;
       }
-      tokens += Math.ceil(spaces / 4);
+      tokens += Math.ceil(spaces / 10);
       remainingLine = line.slice(indent.length);
     }
 
     if (remainingLine.length === 0) continue;
 
-    // 2. Count compound operators and strip them for sub-token processing
+    // 2. Count compound operators (often merged with neighboring whitespace)
     const compoundMatches = remainingLine.match(COMPOUND_OPERATORS);
     if (compoundMatches) {
-      tokens += compoundMatches.length;
+      tokens += compoundMatches.length * 0.8;
       remainingLine = remainingLine.replace(COMPOUND_OPERATORS, ' ');
     }
 
-    // 3. Tokenize words, numbers, identifiers, and punctuation chunks
-    // Matches:
-    // - Alphabetic words with CamelCase boundaries: [A-Z]?[a-z]+ | [A-Z]+(?=[A-Z][a-z]|\b)
-    // - Numeric literals: \d+
-    // - Punctuation symbols: [^\s\w]
-    // - Non-ASCII Unicode characters: [^\x00-\x7F]
-    const wordRegex = /[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\b)|\d+|[^\s\w\x00-\x7F]+|[^\s\w]/g;
+    // 3. Tokenize words, identifiers, numbers, punctuation runs
+    const wordRegex = /[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\b)|\d+|[^\s\w\x00-\x7F]+|[^\s\w]+/g;
     let match;
     while ((match = wordRegex.exec(remainingLine)) !== null) {
       const chunk = match[0];
       const chunkLen = chunk.length;
 
-      // Check for non-ASCII Unicode (e.g. Emoji, CJK, accents)
       if (/[^\x00-\x7F]/.test(chunk)) {
-        // Multi-byte Unicode: in UTF-8 BPE, each CJK char or emoji is 2-3 tokens
         const bytes = Buffer.byteLength(chunk, 'utf8');
-        tokens += Math.max(1, Math.ceil(bytes / 2.5));
+        tokens += Math.max(1, Math.ceil(bytes / 3.8));
         continue;
       }
 
-      // Pure punctuation runs (e.g. brackets, braces, quotes)
       if (/^[^\s\w]+$/.test(chunk)) {
-        tokens += chunkLen;
+        // Dense JSON/code punctuation clusters (":{", "\",\"", "[]") frequently split into separate tokens in BPE
+        const isJsonDelimCluster = /[{}[\]":,]/.test(chunk);
+        if (chunkLen === 1) {
+          tokens += isJsonDelimCluster ? 0.68 : 0.55;
+        } else {
+          tokens += isJsonDelimCluster ? Math.ceil(chunkLen / 1.8) : Math.max(0.75, chunkLen / 2.6);
+        }
         continue;
       }
 
-      // Number runs: tokenizers split long numbers into 2-3 digit chunks
       if (/^\d+$/.test(chunk)) {
         tokens += Math.ceil(chunkLen / 3);
         continue;
       }
 
-      // Alphabetic/identifier subwords
-      if (chunkLen <= 4) {
-        // Short words/stems ('the', 'get', 'func', 'path') are usually 1 token
+      if (chunkLen <= 9) {
         tokens += 1;
-      } else if (chunkLen <= 8) {
-        // Medium words ('request', 'process', 'contain') typically 1-2 tokens
-        tokens += Math.ceil(chunkLen / 4.5);
       } else {
-        // Long identifiers ('untrustedContent', 'filesystemContainment') split into subwords
-        tokens += Math.ceil(chunkLen / 3.8);
+        tokens += Math.ceil(chunkLen / 7.2);
       }
     }
   }
@@ -403,6 +388,11 @@ function resolveModelProfile(modelName) {
  * }}
  */
 function countTokens(text, options = {}) {
+  if (typeof options === 'string') {
+    options = { model: options };
+  } else if (!options || typeof options !== 'object') {
+    options = {};
+  }
   if (text === null || text === undefined) {
     text = '';
   }
@@ -420,7 +410,10 @@ function countTokens(text, options = {}) {
   if (cachedVal !== undefined && !options.exactTokenizer && !options.accuracyOverride) {
     return {
       tokens: cachedVal.tokens,
+      tokenCount: cachedVal.tokens,
       accuracy: cachedVal.accuracy,
+      uncertaintyBoundPct: cachedVal.uncertaintyBoundPct,
+      isExactNativeTokenizer: cachedVal.accuracy === ACCURACY.EXACT,
       model: profile.modelName,
       tokenizer: profile.tokenizer,
       contentHash,
@@ -431,7 +424,10 @@ function countTokens(text, options = {}) {
   if (text.length === 0) {
     return {
       tokens: 0,
+      tokenCount: 0,
       accuracy: ACCURACY.EXACT,
+      uncertaintyBoundPct: 0,
+      isExactNativeTokenizer: true,
       model: profile.modelName,
       tokenizer: profile.tokenizer,
       contentHash,
@@ -441,6 +437,7 @@ function countTokens(text, options = {}) {
 
   let tokens;
   let accuracy;
+  let uncertaintyBoundPct;
 
   // 1. Exact tokenizer provided
   if (typeof options.exactTokenizer === 'function') {
@@ -449,26 +446,42 @@ function countTokens(text, options = {}) {
       if (typeof res === 'number' && Number.isFinite(res) && res >= 0) {
         tokens = Math.round(res);
         accuracy = ACCURACY.EXACT;
+        uncertaintyBoundPct = 0;
       }
     } catch (_) {
       // Fall through to heuristic if custom tokenizer throws
     }
   }
 
-  // 2. High-fidelity code BPE heuristic
+  // 2. Calibrated Code BPE heuristic (never mislabeled as native exact for cl100k/claude/gemini)
   if (tokens === undefined) {
     if (options.accuracyOverride === ACCURACY.FALLBACK_ESTIMATE) {
       tokens = fallbackEstimateTokens(text);
       accuracy = ACCURACY.FALLBACK_ESTIMATE;
+      uncertaintyBoundPct = 25;
     } else {
       tokens = estimateCodeBpeTokens(text);
       accuracy = ACCURACY.HEURISTIC_CODE_BPE;
+      const nonAsciiCount = (text.match(/[^\x00-\x7F]/g) || []).length;
+      const nonAsciiRatio = nonAsciiCount / Math.max(1, text.length);
+      const jsonPunctCount = (text.match(/[{}\[\]":,]/g) || []).length;
+      const jsonDensity = jsonPunctCount / Math.max(1, text.length);
+      if (nonAsciiRatio > 0.05) {
+        uncertaintyBoundPct = profile.tokenizer === 'o200k_base' ? 35 : 42;
+      } else if (jsonDensity > 0.12) {
+        uncertaintyBoundPct = profile.tokenizer === 'o200k_base' ? 22 : 28;
+      } else {
+        uncertaintyBoundPct = profile.tokenizer === 'o200k_base' ? 14 : 22;
+      }
     }
   }
 
   const result = {
     tokens,
+    tokenCount: tokens,
     accuracy,
+    uncertaintyBoundPct,
+    isExactNativeTokenizer: accuracy === ACCURACY.EXACT,
     model: profile.modelName,
     tokenizer: profile.tokenizer,
     contentHash,
@@ -476,7 +489,7 @@ function countTokens(text, options = {}) {
   };
 
   // Cache computed result
-  GLOBAL_TOKEN_CACHE.set(cacheKey, { tokens, accuracy });
+  GLOBAL_TOKEN_CACHE.set(cacheKey, { tokens, accuracy, uncertaintyBoundPct });
 
   return result;
 }

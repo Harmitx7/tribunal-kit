@@ -9,8 +9,22 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
-const os = require('os');
+
+let _spawnSync = null;
+function spawnSyncLazy(...args) {
+  if (!_spawnSync) _spawnSync = require('child_process').spawnSync;
+  return _spawnSync(...args);
+}
+let _os = null;
+function getOs() {
+  if (!_os) _os = require('os');
+  return _os;
+}
+let _crypto = null;
+function getCrypto() {
+  if (!_crypto) _crypto = require('crypto');
+  return _crypto;
+}
 
 // Commands that have been fully ported to Rust so far
 const RUST_COMMANDS = new Set([
@@ -41,45 +55,226 @@ const RUST_COMMANDS = new Set([
   'uninstall',
 ]);
 
-// Determine the path to the compiled Rust binary
-// In a full production release, this checks optionalDependencies in node_modules
-// For development, it checks the local target/release folder
-let _cachedBinaryPath = undefined;
+/**
+ * Freeze a Set against accidental or external mutation while preserving
+ * `instanceof Set` and read-only iteration semantics.
+ */
+function freezeSet(set) {
+  const immutableError = method => () => {
+    throw new TypeError(`Cannot call .${method}() on immutable wrapper command registry`);
+  };
+  Object.defineProperties(set, {
+    add: { value: immutableError('add'), enumerable: false },
+    delete: { value: immutableError('delete'), enumerable: false },
+    clear: { value: immutableError('clear'), enumerable: false },
+  });
+  return Object.freeze(set);
+}
 
-function getBinaryPath() {
-  if (process.env.TRIBUNAL_FORCE_JS === '1' || process.env.TRIBUNAL_FORCE_JS === 'true') {
+freezeSet(RUST_COMMANDS);
+
+// Stage 1 / 1.2, Wave 0 & RC-A4 Containment: force authoritative JS engines (or fail closed
+// for unimplemented native-only legacy tools) when native handlers bypass governance, containment,
+// memory locking, or CLI parity, or are uncertified legacy commands.
+const QUARANTINED_NATIVE_COMMANDS = freezeSet(
+  new Set([
+    'impact-tier',
+    'optimize-step',
+    'memory',
+    'dag-schedule',
+    'hook',
+    'uninstall',
+    'init',
+    'sync',
+    'sdd',
+    'pollinate',
+    'purge',
+    'benchmark',
+    'genome',
+    'heatmap',
+    'leaderboard',
+    'telemetry-summary',
+    'fitness',
+  ]),
+);
+
+// Known stale/defective pre-RC frozen binary SHA-256 digests that must never execute unsafely.
+const BLOCKED_BINARY_SHA256 = new Set([
+  'e4a3f9237ac6c207408f2b8c287d99454c466dea2ff7dbb4a68724b54639e956',
+  'f7d4ea1966f0a1e2638842d2d5e88b121de1905908297b08c4b1805f5e094853',
+  '555ea608a66641ccd942d6b994ff982d36ff06316dc2028b780f5f060effe919',
+]);
+
+function isCommandQuarantined(command) {
+  return typeof command === 'string' && QUARANTINED_NATIVE_COMMANDS.has(command);
+}
+
+function isPathContainedWithin(rootDir, targetPath) {
+  try {
+    const realRoot = fs.realpathSync(rootDir);
+    const realTarget = fs.realpathSync(targetPath);
+    const rel = path.relative(realRoot, realTarget);
+    if (!rel) return true;
+    return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  } catch {
+    return false;
+  }
+}
+
+function isGenuineDevRepoRoot(rootDir) {
+  try {
+    if (!fs.existsSync(path.join(rootDir, 'Cargo.toml'))) return false;
+    if (!fs.existsSync(path.join(rootDir, 'crates', 'core', 'Cargo.toml'))) return false;
+    const pkgPath = path.join(rootDir, 'package.json');
+    if (!fs.existsSync(pkgPath)) return false;
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return Boolean(pkg && pkg.name === 'tribunal-kit');
+  } catch {
+    return false;
+  }
+}
+
+function resolveChecksumExpected(checksumsObj, platform, arch, binPath) {
+  if (!checksumsObj || typeof checksumsObj !== 'object') return null;
+  const key = `${platform}-${arch}`;
+  const raw = checksumsObj[key] || checksumsObj[path.basename(binPath)];
+  if (typeof raw === 'string' && /^[a-f0-9]{64}$/i.test(raw.trim())) {
+    return raw.trim().toLowerCase();
+  }
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    typeof raw.sha256 === 'string' &&
+    /^[a-f0-9]{64}$/i.test(raw.sha256.trim())
+  ) {
+    return raw.sha256.trim().toLowerCase();
+  }
+  return null;
+}
+
+function verifyBinaryIntegrity(binPath, options = {}) {
+  if (!binPath || typeof binPath !== 'string') {
+    return false;
+  }
+  const resolvedBin = path.resolve(binPath);
+  try {
+    if (!fs.existsSync(resolvedBin) || !fs.statSync(resolvedBin).isFile()) {
+      return false;
+    }
+
+    const fileBuf = fs.readFileSync(resolvedBin);
+    const actualHash = getCrypto().createHash('sha256').update(fileBuf).digest('hex').toLowerCase();
+
+    // Always block stale/defective pre-RC binary digests, even inside tests.
+    if (BLOCKED_BINARY_SHA256.has(actualHash)) {
+      return false;
+    }
+
+    const platform = getOs().platform();
+    const arch = getOs().arch();
+    const kitRoot = path.resolve(__dirname, '..');
+
+    // Confine synthetic test hash override strictly to genuine dev repo Jest test runner context.
+    const isJestRunner =
+      process.env.NODE_ENV === 'test' &&
+      typeof process.env.JEST_WORKER_ID === 'string' &&
+      process.env.JEST_WORKER_ID.trim().length > 0;
+    const isDevTestContext =
+      isJestRunner &&
+      isGenuineDevRepoRoot(kitRoot) &&
+      fs.existsSync(path.join(kitRoot, 'test'));
+    if (isDevTestContext && process.env.TRIBUNAL_TEST_EXPECTED_HASH) {
+      return actualHash === process.env.TRIBUNAL_TEST_EXPECTED_HASH.trim().toLowerCase();
+    }
+
+    if (options && options.pkgDir) {
+      if (!isPathContainedWithin(options.pkgDir, resolvedBin)) {
+        return false;
+      }
+      if (options.expectedPkgName) {
+        const pkgJsonPath = path.join(options.pkgDir, 'package.json');
+        if (!fs.existsSync(pkgJsonPath)) return false;
+        const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+        if (!pkg || pkg.name !== options.expectedPkgName) return false;
+        if (Array.isArray(pkg.os) && !pkg.os.includes(platform)) return false;
+        if (Array.isArray(pkg.cpu) && !pkg.cpu.includes(arch)) return false;
+      }
+
+      const pkgManifests = [
+        path.join(options.pkgDir, 'checksums.json'),
+        path.join(options.pkgDir, 'bin', 'checksums.json'),
+      ];
+      for (const manifestPath of pkgManifests) {
+        if (fs.existsSync(manifestPath)) {
+          const checksums = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+          const expected = resolveChecksumExpected(checksums, platform, arch, resolvedBin);
+          if (!expected) {
+            return false;
+          }
+          return actualHash === expected;
+        }
+      }
+      // Production optional packages must be positively authenticated via checksums.json.
+      return false;
+    }
+
+    const kitManifestPath = path.join(kitRoot, 'bin', 'checksums.json');
+    if (fs.existsSync(kitManifestPath)) {
+      const checksums = JSON.parse(fs.readFileSync(kitManifestPath, 'utf8'));
+      const expected = resolveChecksumExpected(checksums, platform, arch, resolvedBin);
+      if (!expected) {
+        return false;
+      }
+      return actualHash === expected;
+    }
+
+    if (isGenuineDevRepoRoot(kitRoot)) {
+      const targetRoots = [
+        path.join(kitRoot, 'target'),
+        path.join(kitRoot, 'crates', 'core', 'target'),
+      ];
+      return targetRoots.some(
+        rootDir => fs.existsSync(rootDir) && isPathContainedWithin(rootDir, resolvedBin),
+      );
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function getBinaryPath(command = null) {
+  if (isCommandQuarantined(command)) {
     return null;
   }
 
-  if (process.env.TRIBUNAL_CORE_PATH && fs.existsSync(process.env.TRIBUNAL_CORE_PATH)) {
-    return process.env.TRIBUNAL_CORE_PATH;
+  if (
+    process.env.TRIBUNAL_FORCE_JS === '1' ||
+    process.env.TRIBUNAL_FORCE_JS === 'true' ||
+    process.env.TK_DISABLE_RUST === '1' ||
+    process.env.TK_DISABLE_RUST === 'true'
+  ) {
+    return null;
   }
 
-  if (_cachedBinaryPath !== undefined) {
-    return _cachedBinaryPath;
-  }
-
-  const isWindows = os.platform() === 'win32';
+  const isWindows = getOs().platform() === 'win32';
   const ext = isWindows ? '.exe' : '';
-  const platform = os.platform();
-  const arch = os.arch();
+  const platform = getOs().platform();
+  const arch = getOs().arch();
+  const kitRoot = path.resolve(__dirname, '..');
 
-  // If running in development repository (Cargo.toml present at root), check local workspace target first
-  const cargoTomlPath = path.resolve(__dirname, '..', 'Cargo.toml');
-  const isDevRepo = fs.existsSync(cargoTomlPath);
-
+  // If running in verified development repository, check local workspace target first.
+  const isDevRepo = isGenuineDevRepoRoot(kitRoot);
   if (isDevRepo) {
     const devCandidates = [
-      path.resolve(__dirname, '..', 'target', 'release', `tribunal-core${ext}`),
-      path.resolve(__dirname, '..', 'target', 'debug', `tribunal-core${ext}`),
-      path.resolve(__dirname, '..', 'crates', 'core', 'target', 'release', `tribunal-core${ext}`),
-      path.resolve(__dirname, '..', 'crates', 'core', 'target', 'debug', `tribunal-core${ext}`),
-      path.resolve(__dirname, '..', '..', 'target', 'release', `tribunal-core${ext}`),
-      path.resolve(__dirname, '..', '..', 'target', 'debug', `tribunal-core${ext}`),
+      path.join(kitRoot, 'target', 'release', `tribunal-core${ext}`),
+      path.join(kitRoot, 'target', 'debug', `tribunal-core${ext}`),
+      path.join(kitRoot, 'crates', 'core', 'target', 'release', `tribunal-core${ext}`),
+      path.join(kitRoot, 'crates', 'core', 'target', 'debug', `tribunal-core${ext}`),
     ];
     for (const candidate of devCandidates) {
-      if (fs.existsSync(candidate)) {
-        _cachedBinaryPath = candidate;
+      if (fs.existsSync(candidate) && verifyBinaryIntegrity(candidate)) {
         return candidate;
       }
     }
@@ -91,13 +286,17 @@ function getBinaryPath() {
     const pkgPath = require.resolve(`${pkgName}/package.json`);
     const pkgDir = path.dirname(pkgPath);
     const binPath = path.resolve(pkgDir, `bin/tribunal-core${ext}`);
-    if (fs.existsSync(binPath)) {
-      _cachedBinaryPath = binPath;
+    if (
+      fs.existsSync(binPath) &&
+      verifyBinaryIntegrity(binPath, { pkgDir, expectedPkgName: pkgName })
+    ) {
       return binPath;
     }
     const rootBinPath = path.resolve(pkgDir, `tribunal-core${ext}`);
-    if (fs.existsSync(rootBinPath)) {
-      _cachedBinaryPath = rootBinPath;
+    if (
+      fs.existsSync(rootBinPath) &&
+      verifyBinaryIntegrity(rootBinPath, { pkgDir, expectedPkgName: pkgName })
+    ) {
       return rootBinPath;
     }
   } catch (err) {
@@ -112,35 +311,25 @@ function getBinaryPath() {
     }
   }
 
-  // Second, try to find the binary in local dev target directories
-  const candidatePaths = [
-    path.resolve(__dirname, '..', 'target', 'release', `tribunal-core${ext}`),
-    path.resolve(__dirname, '..', 'target', 'debug', `tribunal-core${ext}`),
-    path.resolve(__dirname, '..', 'crates', 'core', 'target', 'release', `tribunal-core${ext}`),
-    path.resolve(__dirname, '..', 'crates', 'core', 'target', 'debug', `tribunal-core${ext}`),
-    path.resolve(__dirname, '..', '..', 'target', 'release', `tribunal-core${ext}`),
-    path.resolve(__dirname, '..', '..', 'target', 'debug', `tribunal-core${ext}`),
-  ];
-
-  for (const candidate of candidatePaths) {
-    if (fs.existsSync(candidate)) {
-      _cachedBinaryPath = candidate;
-      return candidate;
-    }
-  }
-
-  // Third, attempt on-demand compilation if Cargo.toml exists locally and explicitly requested
-  if (process.env.TK_AUTO_BUILD === '1' && fs.existsSync(cargoTomlPath)) {
+  // On-demand compilation only when explicitly opted into dev mode inside a verified dev repo.
+  const isExplicitDevMode =
+    (process.env.TK_DEV_MODE === '1' || process.env.TRIBUNAL_DEV_MODE === '1') &&
+    process.env.NODE_ENV !== 'production';
+  if (process.env.TK_AUTO_BUILD === '1' && isExplicitDevMode && isDevRepo) {
     try {
-      console.log('\x1b[90m⚡ Building Rust core engine (TK_AUTO_BUILD=1)...\x1b[0m');
-      const buildResult = spawnSync('cargo', ['build', '--release'], {
-        cwd: path.resolve(__dirname, '..'),
+      console.log('\x1b[90m⚡ Building Rust core engine (TK_AUTO_BUILD=1, dev mode)...\x1b[0m');
+      const buildResult = spawnSyncLazy('cargo', ['build', '--release'], {
+        cwd: kitRoot,
         stdio: 'inherit',
         timeout: 60000,
       });
       if (buildResult.status === 0) {
-        for (const candidate of candidatePaths) {
-          if (fs.existsSync(candidate)) {
+        const builtCandidates = [
+          path.join(kitRoot, 'target', 'release', `tribunal-core${ext}`),
+          path.join(kitRoot, 'crates', 'core', 'target', 'release', `tribunal-core${ext}`),
+        ];
+        for (const candidate of builtCandidates) {
+          if (fs.existsSync(candidate) && verifyBinaryIntegrity(candidate)) {
             return candidate;
           }
         }
@@ -164,7 +353,7 @@ function getBinaryPath() {
 
 function runRustBinary(binPath, args) {
   // On Unix-like platforms, ensure the binary has execute permissions
-  if (os.platform() !== 'win32') {
+  if (getOs().platform() !== 'win32') {
     try {
       fs.chmodSync(binPath, 0o755);
     } catch (err) {
@@ -175,7 +364,7 @@ function runRustBinary(binPath, args) {
   }
 
   const stdio = ['inherit', 'inherit', 'inherit'];
-  const result = spawnSync(binPath, args, {
+  const result = spawnSyncLazy(binPath, args, {
     stdio: stdio,
     env: process.env,
   });
@@ -191,7 +380,7 @@ function runRustBinary(binPath, args) {
   }
 
   if (result.signal) {
-    const signalCode = os.constants?.signals?.[result.signal] || 1;
+    const signalCode = getOs().constants?.signals?.[result.signal] || 1;
     process.exit(128 + signalCode);
   }
 
@@ -222,15 +411,37 @@ function main() {
   // Extract the command (the first non-flag argument)
   const command = args.find(a => !a.startsWith('-'));
 
+  // Backward-compatible explicit JS UI routing & context-delivery mode:
+  // `tribunal-kit context-broker --js --task "..." [--file ...] [--output prompt|json|names|report]`
+  // Preserves the native Rust `cli:context-broker` contract and dispatch inventory unchanged.
+  if (command === 'context-broker' && args.includes('--js')) {
+    const brokerScript = path.resolve(__dirname, '..', '.agent', 'scripts', 'context_broker.js');
+    if (fs.existsSync(brokerScript)) {
+      const fwdArgs = args.filter(a => a !== 'context-broker' && a !== '--js');
+      const brokerRes = spawnSyncLazy(process.execPath, [brokerScript, ...fwdArgs], {
+        stdio: 'inherit',
+        env: process.env,
+      });
+      if (brokerRes.error) {
+        console.error(`\x1b[91m✖ Failed to launch JS context broker:\x1b[0m ${brokerRes.error.message}`);
+        process.exit(1);
+      }
+      process.exit(brokerRes.status !== null && brokerRes.status !== undefined ? brokerRes.status : 1);
+    }
+  }
+
+  // Compute a per-invocation copy so module-global RUST_COMMANDS is never mutated.
+  const activeRustCommands = new Set(RUST_COMMANDS);
+
   // SYSTEM-1 LAYA INTERCEPTION
   // If Laya is explicitly enabled globally, route impact-tier to JS fallback
   if (command === 'impact-tier') {
     try {
-      const layaConfigPath = path.join(os.homedir(), '.tribunal-kit', 'laya', 'config.json');
+      const layaConfigPath = path.join(getOs().homedir(), '.tribunal-kit', 'laya', 'config.json');
       if (fs.existsSync(layaConfigPath)) {
         const layaConfig = JSON.parse(fs.readFileSync(layaConfigPath, 'utf8'));
         if (layaConfig.enabled) {
-          RUST_COMMANDS.delete('impact-tier');
+          activeRustCommands.delete('impact-tier');
         }
       }
     } catch {
@@ -238,8 +449,8 @@ function main() {
     }
   }
 
-  if (command && RUST_COMMANDS.has(command)) {
-    const binPath = getBinaryPath();
+  if (command && activeRustCommands.has(command) && !isCommandQuarantined(command)) {
+    const binPath = getBinaryPath(command);
 
     if (binPath) {
       // Normalize --path <val> or --path=<val> to positional argument ONLY for commands that expect a positional path
@@ -256,15 +467,22 @@ function main() {
         if (pathIdx !== -1) {
           let pathVal;
           if (args[pathIdx].startsWith('--path=')) {
-            pathVal = args[pathIdx].split('=').slice(1).join('=');
+            pathVal = args[pathIdx].slice('--path='.length);
+            if (!pathVal || pathVal.startsWith('-')) {
+              console.error('\x1b[91m✖ Invalid or missing --path value.\x1b[0m');
+              process.exit(1);
+            }
             args.splice(pathIdx, 1);
           } else {
-            pathVal = args[pathIdx + 1];
+            const candidate = args[pathIdx + 1];
+            if (!candidate || candidate.startsWith('-')) {
+              console.error('\x1b[91m✖ Missing value for --path flag.\x1b[0m');
+              process.exit(1);
+            }
+            pathVal = candidate;
             args.splice(pathIdx, 2);
           }
-          if (pathVal) {
-            args.push(pathVal);
-          }
+          args.push(pathVal);
         }
       }
 
@@ -301,6 +519,11 @@ if (require.main === module) {
 
 module.exports = {
   getBinaryPath,
+  verifyBinaryIntegrity,
+  BLOCKED_BINARY_SHA256,
+  isCommandQuarantined,
   runRustBinary,
   RUST_COMMANDS,
+  QUARANTINED_NATIVE_COMMANDS,
+  main,
 };

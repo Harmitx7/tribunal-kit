@@ -420,10 +420,34 @@ function ruleImportPhantom(content, _manifest, ctx) {
     try {
       const absPath = path.resolve(projectRoot || process.cwd(), filePath);
       let corePath = null;
+      let isQuarantined = false;
       try {
-        const { getBinaryPath } = require('./_utils');
-        corePath = getBinaryPath();
+        const wrapperPath = path.resolve(__dirname, '..', '..', 'bin', 'wrapper.js');
+        let wrapper = null;
+        if (fs.existsSync(wrapperPath)) {
+          wrapper = require(wrapperPath);
+        } else {
+          try {
+            wrapper = require('tribunal-kit/bin/wrapper.js');
+          } catch (_) {}
+        }
+        if (
+          wrapper &&
+          ((typeof wrapper.isCommandQuarantined === 'function' &&
+            wrapper.isCommandQuarantined('ast-extract')) ||
+            (wrapper.QUARANTINED_NATIVE_COMMANDS &&
+              wrapper.QUARANTINED_NATIVE_COMMANDS.has('ast-extract')) ||
+            (wrapper.RUST_COMMANDS && !wrapper.RUST_COMMANDS.has('ast-extract')))
+        ) {
+          isQuarantined = true;
+        }
       } catch (_) {}
+      if (!isQuarantined) {
+        try {
+          const { getBinaryPath } = require('./_utils');
+          corePath = getBinaryPath();
+        } catch (_) {}
+      }
       if (corePath && fs.existsSync(corePath)) {
         const result = require('child_process').execFileSync(
           corePath,

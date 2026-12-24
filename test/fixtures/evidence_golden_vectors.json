@@ -1,0 +1,539 @@
+[
+  {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_golden_001",
+    "idempotencyKey": "idem-golden-1",
+    "timestampMs": 1700000000000,
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "evidenceClass": "GOVERNED",
+    "domain": "WRITE_TX",
+    "evidenceType": "WRITE_INTENT",
+    "workspace": {
+      "workspaceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repoRootHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "workspaceDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "context": {
+      "runId": "run-1",
+      "taskId": "task-1",
+      "reviewRunId": null,
+      "proposalId": null,
+      "txId": "tx-1",
+      "sessionId": null,
+      "parentEventIds": [
+        "evt_0"
+      ]
+    },
+    "execution": {
+      "executionMode": "DETERMINISTIC_LOCAL",
+      "executionEnvironment": "PRODUCTION_WORKSPACE",
+      "executionMethod": "SYSTEM_TX",
+      "authoritative": true
+    },
+    "producer": {
+      "producerId": "tx-mgr",
+      "producerKind": "SYSTEM",
+      "producerVersion": "9.5.1",
+      "trustedSealVerified": true
+    },
+    "transport": {
+      "provider": null,
+      "endpointTrust": "NONE",
+      "transportVerified": false,
+      "httpStatus": null,
+      "tokenUsage": null
+    },
+    "verification": {
+      "verificationStatus": "VERIFIED",
+      "verificationMethod": "SYSTEM_2PC",
+      "checkOutcome": "PASSED",
+      "reportedConfidence": 1,
+      "calibratedConfidence": "HIGH",
+      "oracleDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "authorization": {
+      "required": true,
+      "granted": true,
+      "authorityType": "HUMAN_SIGNED",
+      "approverId": "human-1",
+      "approvalId": "app-1",
+      "expiresAtMs": null,
+      "policyDigest": null,
+      "candidateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "targetPath": "src/a.js",
+      "signatureVerified": true
+    },
+    "freshness": {
+      "sourceFingerprints": {},
+      "workspaceDigestAtIssue": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "ttlMs": null,
+      "invalidated": false,
+      "invalidationReason": null
+    },
+    "supersession": {
+      "supersedesEventIds": [],
+      "supersededByEventId": null,
+      "epoch": 0
+    },
+    "sensitivity": {
+      "classification": "INTERNAL",
+      "redactionApplied": false,
+      "redactedFieldCount": 0,
+      "redactedPaths": []
+    },
+    "integrity": {
+      "artifactDigests": {},
+      "payloadDigest": "ce81e924cc673fdcbbae48407ab1bf63aaaf2c20e302aa96dd11dcee558d63d7",
+      "logicalDigest": "5c1d4b31b3a250486f87127220768585a8a73adc1bae0d716f69785f1f62f294",
+      "eventDigest": "1ec310c15b658f4826e96f652a803859540f976480ecfff352e9ec8cd947a67a",
+      "durability": {
+        "state": "PENDING",
+        "durabilityClass": "GOVERNED",
+        "writerId": null,
+        "writerSeq": null,
+        "segmentId": null,
+        "prevSegmentHash": null
+      }
+    },
+    "payload": {
+      "nested": {
+        "a": [
+          true,
+          null,
+          1,
+          2.5
+        ],
+        "z": 1
+      },
+      "op": "WRITE"
+    }
+  },
+  {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_golden_002",
+    "idempotencyKey": null,
+    "timestampMs": 1700000001000,
+    "timestamp": "2023-11-14T22:13:21.000Z",
+    "evidenceClass": "TELEMETRY",
+    "domain": "EXECUTION",
+    "evidenceType": "MOCK_RUN",
+    "workspace": {
+      "workspaceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "repoRootHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "workspaceDigest": null
+    },
+    "context": {
+      "runId": null,
+      "taskId": null,
+      "reviewRunId": null,
+      "proposalId": null,
+      "txId": null,
+      "sessionId": null,
+      "parentEventIds": []
+    },
+    "execution": {
+      "executionMode": "MOCK_SIMULATED",
+      "executionEnvironment": "TEST_HARNESS",
+      "executionMethod": "MOCK",
+      "authoritative": false
+    },
+    "producer": {
+      "producerId": "mock-runner",
+      "producerKind": "CLI",
+      "producerVersion": "1.0.0",
+      "trustedSealVerified": false
+    },
+    "transport": {
+      "provider": null,
+      "endpointTrust": "MOCK",
+      "transportVerified": false,
+      "httpStatus": null,
+      "tokenUsage": null
+    },
+    "verification": {
+      "verificationStatus": "UNVERIFIED",
+      "verificationMethod": "NONE",
+      "checkOutcome": "SKIPPED",
+      "reportedConfidence": null,
+      "calibratedConfidence": "UNTRUSTED",
+      "oracleDigest": null
+    },
+    "authorization": {
+      "required": false,
+      "granted": false,
+      "authorityType": "NONE",
+      "approverId": null,
+      "approvalId": null,
+      "expiresAtMs": null,
+      "policyDigest": null,
+      "candidateDigest": null,
+      "targetPath": null,
+      "signatureVerified": false
+    },
+    "freshness": {
+      "sourceFingerprints": {},
+      "workspaceDigestAtIssue": null,
+      "ttlMs": null,
+      "invalidated": false,
+      "invalidationReason": null
+    },
+    "supersession": {
+      "supersedesEventIds": [],
+      "supersededByEventId": null,
+      "epoch": 0
+    },
+    "sensitivity": {
+      "classification": "REDACTED",
+      "redactionApplied": true,
+      "redactedFieldCount": 1,
+      "redactedPaths": [
+        "payload.note"
+      ]
+    },
+    "integrity": {
+      "artifactDigests": {},
+      "payloadDigest": "218b9db4c75ef8f78b6b7eb95d0f1cfbe34fbdc4e4f7cf106c1777f17c9da3c1",
+      "logicalDigest": "2c7381b196204bc71f8427ab71f3297a38649979acf54f8ed3030110dcd0852b",
+      "eventDigest": "c47a9ecf4e5b8d5a53be7a04ffcb32d306846b369a4a2acfa7ce8fa3539664c1",
+      "durability": {
+        "state": "PENDING",
+        "durabilityClass": "TELEMETRY",
+        "writerId": null,
+        "writerSeq": null,
+        "segmentId": null,
+        "prevSegmentHash": null
+      }
+    },
+    "payload": {
+      "note": "[REDACTED_API_KEY]"
+    }
+  },
+  {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_golden_003_unicode",
+    "idempotencyKey": "idem-golden-unicode",
+    "timestampMs": 1700000000000,
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "evidenceClass": "GOVERNED",
+    "domain": "WRITE_TX",
+    "evidenceType": "WRITE_INTENT",
+    "workspace": {
+      "workspaceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repoRootHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "workspaceDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "context": {
+      "runId": "run-1",
+      "taskId": "task-1",
+      "reviewRunId": null,
+      "proposalId": null,
+      "txId": "tx-1",
+      "sessionId": null,
+      "parentEventIds": [
+        "evt_0"
+      ]
+    },
+    "execution": {
+      "executionMode": "DETERMINISTIC_LOCAL",
+      "executionEnvironment": "PRODUCTION_WORKSPACE",
+      "executionMethod": "SYSTEM_TX",
+      "authoritative": true
+    },
+    "producer": {
+      "producerId": "tx-mgr",
+      "producerKind": "SYSTEM",
+      "producerVersion": "9.5.1",
+      "trustedSealVerified": true
+    },
+    "transport": {
+      "provider": null,
+      "endpointTrust": "NONE",
+      "transportVerified": false,
+      "httpStatus": null,
+      "tokenUsage": null
+    },
+    "verification": {
+      "verificationStatus": "VERIFIED",
+      "verificationMethod": "SYSTEM_2PC",
+      "checkOutcome": "PASSED",
+      "reportedConfidence": 1,
+      "calibratedConfidence": "HIGH",
+      "oracleDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "authorization": {
+      "required": true,
+      "granted": true,
+      "authorityType": "HUMAN_SIGNED",
+      "approverId": "human-1",
+      "approvalId": "app-1",
+      "expiresAtMs": null,
+      "policyDigest": null,
+      "candidateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "targetPath": "src/a.js",
+      "signatureVerified": true
+    },
+    "freshness": {
+      "sourceFingerprints": {},
+      "workspaceDigestAtIssue": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "ttlMs": null,
+      "invalidated": false,
+      "invalidationReason": null
+    },
+    "supersession": {
+      "supersedesEventIds": [],
+      "supersededByEventId": null,
+      "epoch": 0
+    },
+    "sensitivity": {
+      "classification": "INTERNAL",
+      "redactionApplied": false,
+      "redactedFieldCount": 0,
+      "redactedPaths": []
+    },
+    "integrity": {
+      "artifactDigests": {},
+      "payloadDigest": "263601441eeeaf0a306904a8c81ee0e59da2525ee814f116580a2966f131603e",
+      "logicalDigest": "1e69a27e6776ba84e2715e0655d8f8cf77cb3dfe4f5303161027bac02c5af74f",
+      "eventDigest": "8d5f9f78e8f5b28745e31c2a60a61ecdb5724add5b9e7cbd720e21f02263791f",
+      "durability": {
+        "state": "PENDING",
+        "durabilityClass": "GOVERNED",
+        "writerId": null,
+        "writerSeq": null,
+        "segmentId": null,
+        "prevSegmentHash": null
+      }
+    },
+    "payload": {
+      "z_emoji": "🛡✨🚀",
+      "a_cjk": "永続性監査",
+      "m_accent": "café-naïve-résumé"
+    }
+  },
+  {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_golden_004_numeric",
+    "idempotencyKey": "idem-golden-numeric",
+    "timestampMs": 1700000000000,
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "evidenceClass": "GOVERNED",
+    "domain": "WRITE_TX",
+    "evidenceType": "WRITE_INTENT",
+    "workspace": {
+      "workspaceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repoRootHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "workspaceDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "context": {
+      "runId": "run-1",
+      "taskId": "task-1",
+      "reviewRunId": null,
+      "proposalId": null,
+      "txId": "tx-1",
+      "sessionId": null,
+      "parentEventIds": [
+        "evt_0"
+      ]
+    },
+    "execution": {
+      "executionMode": "DETERMINISTIC_LOCAL",
+      "executionEnvironment": "PRODUCTION_WORKSPACE",
+      "executionMethod": "SYSTEM_TX",
+      "authoritative": true
+    },
+    "producer": {
+      "producerId": "tx-mgr",
+      "producerKind": "SYSTEM",
+      "producerVersion": "9.5.1",
+      "trustedSealVerified": true
+    },
+    "transport": {
+      "provider": null,
+      "endpointTrust": "NONE",
+      "transportVerified": false,
+      "httpStatus": null,
+      "tokenUsage": null
+    },
+    "verification": {
+      "verificationStatus": "VERIFIED",
+      "verificationMethod": "SYSTEM_2PC",
+      "checkOutcome": "PASSED",
+      "reportedConfidence": 1,
+      "calibratedConfidence": "HIGH",
+      "oracleDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "authorization": {
+      "required": true,
+      "granted": true,
+      "authorityType": "HUMAN_SIGNED",
+      "approverId": "human-1",
+      "approvalId": "app-1",
+      "expiresAtMs": null,
+      "policyDigest": null,
+      "candidateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "targetPath": "src/a.js",
+      "signatureVerified": true
+    },
+    "freshness": {
+      "sourceFingerprints": {},
+      "workspaceDigestAtIssue": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "ttlMs": null,
+      "invalidated": false,
+      "invalidationReason": null
+    },
+    "supersession": {
+      "supersedesEventIds": [],
+      "supersededByEventId": null,
+      "epoch": 0
+    },
+    "sensitivity": {
+      "classification": "INTERNAL",
+      "redactionApplied": false,
+      "redactedFieldCount": 0,
+      "redactedPaths": []
+    },
+    "integrity": {
+      "artifactDigests": {},
+      "payloadDigest": "a04d27efd35c7bb35238e7103cbaedd47c59fc4116c8f53e94125f1688a65090",
+      "logicalDigest": "1989cf489f40a246d57c43465eecb480e732e8f3b73482d9a40fafb9ce17c556",
+      "eventDigest": "96a01d0bf7392b6423f9af03d199a8f2427e637f27146537bb4f15b4f4ba9f57",
+      "durability": {
+        "state": "PENDING",
+        "durabilityClass": "GOVERNED",
+        "writerId": null,
+        "writerSeq": null,
+        "segmentId": null,
+        "prevSegmentHash": null
+      }
+    },
+    "payload": {
+      "maxSafe": 9007199254740991,
+      "negZero": 0,
+      "floatInt": 42,
+      "frac": 3.14159,
+      "zero": 0,
+      "deep": [
+        null,
+        {},
+        [],
+        {
+          "b": false,
+          "a": true
+        }
+      ]
+    }
+  },
+  {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_golden_005_logical_stability",
+    "idempotencyKey": "idem-golden-1",
+    "timestampMs": 1700000999000,
+    "timestamp": "2023-11-14T22:29:59.000Z",
+    "evidenceClass": "GOVERNED",
+    "domain": "WRITE_TX",
+    "evidenceType": "WRITE_INTENT",
+    "workspace": {
+      "workspaceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repoRootHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "workspaceDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "context": {
+      "runId": "run-1",
+      "taskId": "task-1",
+      "reviewRunId": null,
+      "proposalId": null,
+      "txId": "tx-1",
+      "sessionId": null,
+      "parentEventIds": [
+        "evt_0"
+      ]
+    },
+    "execution": {
+      "executionMode": "DETERMINISTIC_LOCAL",
+      "executionEnvironment": "PRODUCTION_WORKSPACE",
+      "executionMethod": "SYSTEM_TX",
+      "authoritative": true
+    },
+    "producer": {
+      "producerId": "tx-mgr",
+      "producerKind": "SYSTEM",
+      "producerVersion": "9.5.1",
+      "trustedSealVerified": true
+    },
+    "transport": {
+      "provider": "anthropic",
+      "endpointTrust": "CLOUD_TLS",
+      "transportVerified": true,
+      "httpStatus": 200,
+      "tokenUsage": {
+        "input": 10,
+        "output": 5,
+        "total": 15
+      }
+    },
+    "verification": {
+      "verificationStatus": "VERIFIED",
+      "verificationMethod": "SYSTEM_2PC",
+      "checkOutcome": "PASSED",
+      "reportedConfidence": 1,
+      "calibratedConfidence": "HIGH",
+      "oracleDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "authorization": {
+      "required": true,
+      "granted": true,
+      "authorityType": "HUMAN_SIGNED",
+      "approverId": "human-1",
+      "approvalId": "app-1",
+      "expiresAtMs": null,
+      "policyDigest": null,
+      "candidateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "targetPath": "src/a.js",
+      "signatureVerified": true
+    },
+    "freshness": {
+      "sourceFingerprints": {},
+      "workspaceDigestAtIssue": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "ttlMs": null,
+      "invalidated": false,
+      "invalidationReason": null
+    },
+    "supersession": {
+      "supersedesEventIds": [],
+      "supersededByEventId": null,
+      "epoch": 0
+    },
+    "sensitivity": {
+      "classification": "INTERNAL",
+      "redactionApplied": false,
+      "redactedFieldCount": 0,
+      "redactedPaths": []
+    },
+    "integrity": {
+      "artifactDigests": {},
+      "payloadDigest": "ce81e924cc673fdcbbae48407ab1bf63aaaf2c20e302aa96dd11dcee558d63d7",
+      "logicalDigest": "5c1d4b31b3a250486f87127220768585a8a73adc1bae0d716f69785f1f62f294",
+      "eventDigest": "9b55ec59bdbd3c03e46a2361b8178b08b571c9e41fd6730aa0078e96974371cf",
+      "durability": {
+        "state": "FSYNCED",
+        "durabilityClass": "GOVERNED",
+        "writerId": "w-alt",
+        "writerSeq": 42,
+        "segmentId": "seg-e1",
+        "prevSegmentHash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      }
+    },
+    "payload": {
+      "nested": {
+        "a": [
+          true,
+          null,
+          1,
+          2.5
+        ],
+        "z": 1
+      },
+      "op": "WRITE"
+    }
+  }
+]

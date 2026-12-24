@@ -91,25 +91,27 @@ describe('Phase 9 — Documentation Integrity & Developer Experience Validation'
       expect(pkg.dependencies.ws).toMatch(/^\^8\./);
     });
 
-    test('SECURITY.md accurately reflects single production runtime dependency', () => {
+    test('SECURITY.md accurately reflects production runtime dependencies (zod, ws)', () => {
       const securityPath = path.join(repoRoot, 'SECURITY.md');
       const content = fs.readFileSync(securityPath, 'utf8');
-      expect(content).toContain('Exactly 1 production runtime dependency');
+      expect(content).toContain('Exactly 2 production runtime dependencies');
       expect(content).toContain('zod: "^4.6.7"');
+      expect(content).toContain('ws: "^8.21.3"');
     });
 
-    test('README.md accurately reflects single production runtime dependency', () => {
+    test('README.md accurately reflects production runtime dependencies (zod, ws)', () => {
       const readmePath = path.join(repoRoot, 'README.md');
       const content = fs.readFileSync(readmePath, 'utf8');
-      expect(content).toContain('Exactly 1 vetted production runtime dependency');
+      expect(content).toContain('Exactly 2 vetted production runtime dependencies');
       expect(content).toContain('zod: "^4.6.7"');
+      expect(content).toContain('ws: "^8.21.3"');
     });
 
-    test('GETTING_STARTED.md accurately reflects minimal dependencies', () => {
+    test('GETTING_STARTED.md accurately reflects minimal dependencies (zod, ws)', () => {
       const gettingStartedPath = path.join(repoRoot, 'docs', 'GETTING_STARTED.md');
       const content = fs.readFileSync(gettingStartedPath, 'utf8');
       expect(content).toContain('Minimal dependencies');
-      expect(content).toContain('exactly 1 production dependency (`zod`)');
+      expect(content).toContain('exactly 2 production dependencies (`zod` and `ws`)');
     });
   });
 
@@ -167,7 +169,7 @@ describe('Phase 9 — Documentation Integrity & Developer Experience Validation'
         .readdirSync(path.join(repoRoot, '.agent', 'workflows'))
         .filter(f => f.endsWith('.md')).length;
 
-      expect(skillsCount).toBe(398);
+      expect(skillsCount).toBe(403); // 398 baseline + 5 qualified UI specialists
       expect(agentsCount).toBe(summary.total);
       expect(workflowsCount).toBe(52);
 
@@ -178,7 +180,7 @@ describe('Phase 9 — Documentation Integrity & Developer Experience Validation'
       );
       expect(gettingStarted).toContain(`${summary.total} specialist agents`);
       expect(gettingStarted).toContain('28 parallel reviewers');
-      expect(gettingStarted).toContain('398 reusable skills');
+      expect(gettingStarted).toContain('403 reusable skills');
       expect(gettingStarted).toContain('52 slash workflows');
     });
   });

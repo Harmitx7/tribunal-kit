@@ -24,6 +24,17 @@
 
 const path = require('path');
 const { parseArgs } = require('./_utils');
+const { HIGH_RISK_PATTERNS, HIGH_RISK_EXTENSIONS } = require('../../src/system1/constants');
+
+let _cachedMonotonicResolver = null;
+function getMonotonicResolver() {
+  if (!_cachedMonotonicResolver) {
+    // Lazy resolve to prevent circular require with intent_context.js -> impact_classifier.js
+    _cachedMonotonicResolver =
+      require('../../src/system1/decision_engine').resolveMonotonicImpactTier;
+  }
+  return _cachedMonotonicResolver;
+}
 
 // Critical file patterns that automatically force Tier 3
 const CRITICAL_PATTERNS = [
@@ -66,28 +77,55 @@ const FAST_PASS_EXTENSIONS = ['.css', '.scss', '.less', '.md', '.txt', '.svg', '
  */
 function classifyImpact(opts = {}) {
   if (!opts || typeof opts !== 'object') opts = {};
+  const stripZeroWidth = value =>
+    typeof value === 'string' ? value.replace(/[\u200B-\u200D\uFEFF]/g, '') : '';
   const rawFiles = opts.files;
   const files = Array.isArray(rawFiles)
-    ? rawFiles.filter(f => typeof f === 'string' && f.length > 0)
-    : typeof rawFiles === 'string' && rawFiles.length > 0
-      ? [rawFiles]
+    ? rawFiles.map(f => (typeof f === 'string' ? stripZeroWidth(f).trim() : '')).filter(Boolean)
+    : typeof rawFiles === 'string' && stripZeroWidth(rawFiles).trim().length > 0
+      ? [stripZeroWidth(rawFiles).trim()]
       : [];
-  const diff = typeof opts.diff === 'string' ? opts.diff : '';
-  const task = typeof opts.task === 'string' ? opts.task : '';
-  const lineCount =
-    typeof opts.lineCount === 'number' && Number.isFinite(opts.lineCount) && opts.lineCount >= 0
-      ? opts.lineCount
-      : diff.length > 0
-        ? diff.split('\n').length
-        : 0;
+  const diff = stripZeroWidth(opts.diff);
+  const rawTaskInput = opts.task;
+  const task = stripZeroWidth(
+    typeof rawTaskInput === 'string'
+      ? rawTaskInput
+      : rawTaskInput && typeof rawTaskInput === 'object'
+        ? rawTaskInput.task || rawTaskInput.spec || ''
+        : '',
+  );
+  const hasExplicitLineCount =
+    typeof opts.lineCount === 'number' && Number.isFinite(opts.lineCount) && opts.lineCount >= 0;
+  const lineCount = hasExplicitLineCount
+    ? opts.lineCount
+    : diff.length > 0
+      ? diff.split('\n').length
+      : 0;
+
+  // Fail-closed on completely empty governance contexts (including malformed non-finite without files/task/diff)
+  if (files.length === 0 && !diff && !task && !hasExplicitLineCount) {
+    return {
+      tier: 3,
+      score: 1.0,
+      maxReviewers: 8,
+      requireGate: true,
+      reasoning: ['Fail-closed: No valid files, diff, task, or lineCount governance evidence supplied'],
+      fastPass: false,
+    };
+  }
 
   let score = 0.2; // Base baseline score
   const reasoning = [];
 
+  const isCriticalPatternMatch = value =>
+    CRITICAL_PATTERNS.some(pat => pat.test(value)) ||
+    HIGH_RISK_PATTERNS.test(value) ||
+    HIGH_RISK_EXTENSIONS.test(value);
+
   // Check 1: Critical File Patterns & Diff
-  const isCriticalFile = files.some(file => CRITICAL_PATTERNS.some(pat => pat.test(file)));
-  const isCriticalTask = CRITICAL_PATTERNS.some(pat => pat.test(task));
-  const isCriticalDiff = diff && CRITICAL_PATTERNS.some(pat => pat.test(diff));
+  const isCriticalFile = files.some(file => isCriticalPatternMatch(file));
+  const isCriticalTask = isCriticalPatternMatch(task);
+  const isCriticalDiff = diff && isCriticalPatternMatch(diff);
 
   if (isCriticalFile || isCriticalTask || isCriticalDiff) {
     score += 0.6;
@@ -128,12 +166,7 @@ function classifyImpact(opts = {}) {
   }
 
   // Check 4: Task Keywords
-  const taskStr =
-    typeof task === 'string'
-      ? task
-      : task && typeof task === 'object'
-        ? task.task || task.spec || ''
-        : String(task || '');
+  const taskStr = task;
   const taskLower = taskStr.toLowerCase();
   if (/typo|fix comment|format|lint|rename|css|style|docs|readme/i.test(taskLower)) {
     score -= 0.2;
@@ -147,33 +180,46 @@ function classifyImpact(opts = {}) {
   // Clamp score between 0.0 and 1.0
   score = Math.max(0.0, Math.min(1.0, score));
 
-  // Determine Impact Tier (Critical paths unconditionally force Tier 3)
+  // Determine legacy tier
   let tier = 1;
-  let maxReviewers = 1;
-  let requireGate = false;
-
   if (isCriticalFile || isCriticalTask || isCriticalDiff) {
     tier = 3;
     score = Math.max(score, 0.85);
-    maxReviewers = 8;
-    requireGate = true;
   } else if (score < 0.15 && allFastPass) {
     tier = 0;
-    maxReviewers = 0;
-    requireGate = false;
   } else if (score < 0.35) {
     tier = 1;
-    maxReviewers = 1;
-    requireGate = false;
   } else if (score < 0.7) {
     tier = 2;
-    maxReviewers = 2;
-    requireGate = true; // Conditional gate
   } else {
     tier = 3;
-    maxReviewers = 8;
-    requireGate = true;
   }
+
+  // Monotonic alignment with canonical decision_engine.js (M503 fast-pass safe, critical risk upward-monotonic).
+  // Preserve single-file Express Pass (Tier 1) when monotonicTier is strictly a 2-word ambiguity bump on <=50 lines.
+  const resolveMonotonicImpactTier = getMonotonicResolver();
+  const monotonicTier = resolveMonotonicImpactTier({
+    files,
+    lines: lineCount,
+    task: taskStr,
+    diff,
+  });
+  const singleNonCriticalFileExpress =
+    tier === 1 &&
+    monotonicTier === 2 &&
+    files.length === 1 &&
+    lineCount <= 50 &&
+    !isCriticalFile &&
+    !isCriticalTask &&
+    !isCriticalDiff;
+  if (!singleNonCriticalFileExpress && monotonicTier > tier) {
+    tier = monotonicTier;
+    score = Math.max(score, tier === 3 ? 0.85 : tier === 2 ? 0.45 : 0.2);
+    reasoning.push(`Monotonic safety alignment upgraded tier to Tier ${tier}`);
+  }
+
+  const maxReviewers = tier === 0 ? 0 : tier === 1 ? 1 : tier === 2 ? 2 : 8;
+  const requireGate = tier >= 2;
 
   return {
     tier,
@@ -184,6 +230,8 @@ function classifyImpact(opts = {}) {
     fastPass: tier === 0,
   };
 }
+
+module.exports = { classifyImpact };
 
 // Direct CLI Execution
 if (require.main === module) {
@@ -273,5 +321,3 @@ if (require.main === module) {
     process.exit(1);
   }
 }
-
-module.exports = { classifyImpact };

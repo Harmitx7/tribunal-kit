@@ -12,6 +12,9 @@ const UNIMPLEMENTED = ['similar', 'risk', 'evidence-plan', 'policy-proposals'];
 const NATIVE = words(
   'init validate status sync memory min-context dag-schedule context-compress context-broker optimize-step impact-tier sdd fitness telemetry-record telemetry-summary resolve-skills heatmap pollinate leaderboard benchmark genome purge ast-extract hook uninstall',
 );
+const QUARANTINED = words(
+  'impact-tier optimize-step memory dag-schedule hook uninstall init sync sdd pollinate purge benchmark genome heatmap leaderboard telemetry-summary fitness',
+);
 
 // Explicitly reviewed maximum effects. The wrapper can build and launch a subprocess
 // even for queries implemented as local reads inside the native binary.
@@ -19,15 +22,15 @@ const CLI_EFFECTS = {
   read: 'help --help -h --version -v context context-rank activity understand tribunal-understand cockpit tui monitor',
   write:
     'align learn compile intelligence cases similar failures risk review-plan evidence-plan reviewer-stats governance-drift simulate-policy policy-proposals',
-  exec: 'guardrail update case graph arch mutate marathon minimal optimize-skill redteam evalopt evolve auto-tune contract browse audit-web compare-web deconstruct heal review skill-intel skill-intelligence adapt tk-adapt autopilot',
+  exec: 'guardrail update case graph arch mutate marathon minimal optimize-skill redteam evalopt evolve auto-tune contract browse audit-web compare-web deconstruct heal review skill-intel skill-intelligence adapt tk-adapt autopilot mcp',
   policy: 'system1 rsi',
 };
 
 const MCP_EFFECTS = {
-  read: 'tribunal_preview_write tribunal_get_resolution_certificate list_tribunal_agents get_tribunal_agent list_tribunal_skills get_tribunal_skill align_output exit_plan_mode tk_format_activity tribunal_understand',
+  read: 'tribunal_preview_write tribunal_get_resolution_certificate list_tribunal_agents get_tribunal_agent list_tribunal_skills get_tribunal_skill align_output exit_plan_mode tk_format_activity tribunal_understand query_evidence_graph',
   write:
     'tribunal_analyze_finding tribunal_plan_correction recall_memory store_memory tribunal_commit_write',
-  exec: 'tribunal_request_write tribunal_execute_correction tribunal_verify_correction tribunal_run_validation run_tribunal_audit search_case_law get_sparse_context verify_contracts query_semantic_graph tk_browser_navigate tk_browser_audit tk_browser_compare tk_browser_screenshot tk_deconstruct_component tk_heal_runtime_errors tk_codify_browser_audit tribunal_get_context dispatch_swarm get_ast_context validate_payload tribunal_autopilot_plan tribunal_autopilot_execute',
+  exec: 'tribunal_request_write tribunal_execute_correction tribunal_verify_correction tribunal_run_validation run_tribunal_audit search_case_law get_sparse_context verify_contracts query_semantic_graph tk_browser_navigate tk_browser_audit tk_browser_compare tk_browser_screenshot tk_deconstruct_component tk_heal_runtime_errors tk_codify_browser_audit tribunal_get_context dispatch_swarm get_ast_context validate_payload tribunal_autopilot_plan tribunal_autopilot_execute tribunal_run_audit tribunal_security_scan tribunal_lint_runner tribunal_schema_validator tribunal_test_runner tribunal_dependency_analyzer tribunal_dispatch_dag',
   policy: 'tribunal_approve_write sync_ide_bridges tribunal_autopilot_cancel',
 };
 
@@ -160,14 +163,14 @@ function checkNativeSource(root, nativeNames) {
   // Rust sources ship in the checkout, while npm distributes precompiled optional packages.
   const file = 'crates/core/src/main.rs';
   if (!fs.existsSync(assertWithinRoot(root, file))) return;
-  const main = read(root, file);
+  const main = read(root, file).split(/#\[cfg\(test\)\]\s*mod\s+\w+\b/)[0];
   const kebab = name => name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase();
   const expected = [...nativeNames, 'compile', 'graph', 'cockpit'];
   const dispatched = matches(main, /^\s*Commands::(\w+)\s*\{/gm).map(kebab);
   compare('Rust dispatcher (graph and compile use JS in the wrapper)', dispatched, expected);
   for (const [type, actions] of Object.entries({
-    MemoryAction: 'store recall gc stats export',
-    SddAction: 'workspace brief diff',
+    MemoryAction: 'store recall get delete clear-working gc stats export',
+    SddAction: 'workspace brief scratchpad diff',
   })) {
     const pattern = new RegExp('^\\s*' + type + '::(\\w+)\\s*(?:\\{|=>)', 'gm');
     compare(type, matches(main, pattern).map(kebab), words(actions));
@@ -189,6 +192,15 @@ function collectCli(root) {
   );
   compare(WRAPPER, nativeNames, NATIVE);
   checkNativeSource(root, nativeNames);
+  const quarantinedNames = quoted(
+    section(
+      wrapper,
+      /QUARANTINED_NATIVE_COMMANDS\s*=\s*(?:freezeSet\(\s*)?new Set\(\[([\s\S]*?)\]\)/,
+      `${WRAPPER} (quarantine)`,
+    ),
+  );
+  compare(`${WRAPPER} quarantine`, quarantinedNames, QUARANTINED);
+  const quarantinedSet = new Set(quarantinedNames);
   const metadata = effects(CLI_EFFECTS);
   for (const name of nativeNames) metadata.set(name, 'exec');
   const all = [...new Set([...jsNames, ...nativeNames])];
@@ -201,16 +213,22 @@ function collectCli(root) {
     nativeNames.filter(name => !jsNames.includes(name)),
     nativeOnly,
   );
-  const adapter = name =>
-    nativeNames.includes(name)
+  const adapter = name => {
+    if (quarantinedSet.has(name)) {
+      return jsNames.includes(name) ? 'cli-js' : 'cli-native';
+    }
+    return nativeNames.includes(name)
       ? jsNames.includes(name)
         ? 'cli-native-or-js'
         : 'cli-native'
       : 'cli-js';
+  };
   const intActions = words(ACTIONS.intelligence.write);
   const result = all.map(name => {
     const canonical =
       intActions.includes(name) && name !== 'case' ? 'intelligence ' + name : ALIASES[name] || name;
+    const isAvailable =
+      !UNIMPLEMENTED.includes(name) && !(quarantinedSet.has(name) && !jsNames.includes(name));
     return descriptor(
       'cli',
       name,
@@ -219,7 +237,7 @@ function collectCli(root) {
       metadata.get(name),
       adapter(name),
       canonical,
-      !UNIMPLEMENTED.includes(name),
+      isAvailable,
     );
   });
 
@@ -306,6 +324,30 @@ function collectCli(root) {
   compare('autopilot CLI actions', autopilotActions, ['plan', 'inspect']);
   for (const action of autopilotActions) {
     result.push(descriptor('cli', 'autopilot ' + action, autopilotFile, action, 'exec', 'cli-js'));
+  }
+  const memorySubcommands = [
+    { action: 'get', effect: 'read', defKey: '_memoryGet' },
+    { action: 'delete', effect: 'write', defKey: '_memoryDelete' },
+    { action: 'clear-working', effect: 'write', defKey: '_memoryClearWorking' },
+    { action: 'ledger', effect: 'write', defKey: '_exportMemoryProjectionToLedger' },
+  ];
+  const memorySource = read(root, 'src/commands/memory.js');
+  for (const sub of memorySubcommands) {
+    if (!memorySource.includes(sub.defKey)) {
+      throw new Error(`Missing memory export "${sub.defKey}" in src/commands/memory.js`);
+    }
+    result.push(
+      descriptor(
+        'cli',
+        `memory ${sub.action}`,
+        'src/commands/memory.js',
+        sub.defKey,
+        sub.effect,
+        'cli-js',
+        `memory ${sub.action}`,
+        false,
+      ),
+    );
   }
   return result;
 }

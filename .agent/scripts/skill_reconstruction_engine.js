@@ -1,11 +1,24 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { classifySkill } = require('./skill_behavior_classifier');
 const { deriveScenarios } = require('./skill_scenario_engine');
 const { runBehavioralTest } = require('./skill_behavior_harness');
 const { evaluateAllSkills } = require('./skill_quality_engine');
 const { loadSkills } = require('./context_broker');
 const { assertWithinRoot } = require('./_utils');
+
+let writeFileAtomic;
+try {
+  ({ writeFileAtomic } = require('../../src/utils/ownership_lock'));
+} catch {
+  writeFileAtomic = (targetPath, content) => {
+    const tmp = `${targetPath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+    fs.writeFileSync(tmp, content, 'utf8');
+    fs.renameSync(tmp, targetPath);
+  };
+}
 
 let validateResourceId;
 try {
@@ -74,19 +87,32 @@ function generateQueue(writeToDisk = !process.env.JEST_WORKER_ID) {
   return queue;
 }
 
-function reconstructSkill(skillName) {
+function reconstructSkill(skillName, options = {}) {
   validateResourceId(skillName);
-  const skills = loadSkills(AGENT_DIR);
+  const agentDir = options.agentDir ? path.resolve(options.agentDir) : AGENT_DIR;
+  const skillsDir = options.skillsDir ? path.resolve(options.skillsDir) : path.join(agentDir, 'skills');
+  const historyPath = options.historyPath ? path.resolve(options.historyPath) : HISTORY_PATH;
+  const evidenceHistoryPath = options.evidenceHistoryPath
+    ? path.resolve(options.evidenceHistoryPath)
+    : EVIDENCE_HISTORY_PATH;
+
+  const skills = loadSkills(agentDir);
   const skill = skills.find(s => s.name === skillName);
   if (!skill) throw new Error('Skill not found');
 
-  const beforeReport = evaluateAllSkills();
+  const evaluator =
+    typeof options.evaluator === 'function' ? options.evaluator : targetAgentDir => evaluateAllSkills(targetAgentDir, { noCache: true });
+
+  const beforeReport = evaluator(agentDir, 'before');
   const beforeQuality = beforeReport.skills[skillName];
 
   const classification = classifySkill(skillName, skill);
   const scenarios = deriveScenarios(skill, classification);
 
-  const testResults = runBehavioralTest(skill, classification, scenarios);
+  const testResults =
+    typeof options.behavioralRunner === 'function'
+      ? options.behavioralRunner(skill, classification, scenarios)
+      : runBehavioralTest(skill, classification, scenarios);
 
   if (testResults.status === 'UNPROVABLE') {
     return {
@@ -97,8 +123,8 @@ function reconstructSkill(skillName) {
   }
 
   // Simulate reconstruction
-  const skillFile = path.join(AGENT_DIR, 'skills', skillName, 'SKILL.md');
-  assertWithinRoot(path.join(AGENT_DIR, 'skills'), skillFile);
+  const skillFile = path.join(skillsDir, skillName, 'SKILL.md');
+  assertWithinRoot(skillsDir, skillFile);
   const originalContent = fs.existsSync(skillFile) ? fs.readFileSync(skillFile, 'utf8') : '';
 
   // Extract assertions from evidence
@@ -121,38 +147,55 @@ function reconstructSkill(skillName) {
     };
   }
 
-  // Mock patching the file with evidence-backed assertions
+  // Patch candidate in memory
   let newContent = originalContent;
   if (!originalContent.includes('verification:')) {
-    newContent = originalContent.replace(
-      /---\n$/,
-      `verification:\n  declared: true\n  assertions:\n${newAssertions.map(a => `    - ${a}`).join('\n')}\n---\n`,
-    );
+    if (/---\r?\n$/.test(originalContent)) {
+      newContent = originalContent.replace(
+        /---\r?\n$/,
+        `verification:\n  declared: true\n  assertions:\n${newAssertions.map(a => `    - ${a}`).join('\n')}\n---\n`,
+      );
+    } else if (/^(---\r?\n[\s\S]*?\r?\n)(---\r?\n?)/.test(originalContent)) {
+      newContent = originalContent.replace(
+        /^(---\r?\n[\s\S]*?\r?\n)(---\r?\n?)/,
+        `$1verification:\n  declared: true\n  assertions:\n${newAssertions.map(a => `    - ${a}`).join('\n')}\n$2`,
+      );
+    }
   }
 
   if (newContent === originalContent) {
     return { status: 'REJECTED', reason: 'NO_OP', message: 'AST unchanged' };
   }
 
-  // Verify Quality Regression
-  fs.writeFileSync(skillFile, newContent);
+  // Evaluate quality strictly inside an isolated temp workspace BEFORE touching live SKILL.md
+  const tmpEvalRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-reconstruct-eval-'));
   let afterReport;
   let regression = false;
   try {
-    afterReport = evaluateAllSkills();
+    const evalAgentDir = path.join(tmpEvalRoot, '.agent');
+    const evalSkillDir = path.join(evalAgentDir, 'skills', skillName);
+    fs.mkdirSync(evalSkillDir, { recursive: true });
+    fs.writeFileSync(path.join(evalSkillDir, 'SKILL.md'), newContent, 'utf8');
+
+    afterReport = evaluator(evalAgentDir, 'after');
     const afterQuality = afterReport.skills[skillName];
-    if (afterQuality.overall_score < beforeQuality.overall_score) {
+    if (!afterQuality || (beforeQuality && afterQuality.overall_score < beforeQuality.overall_score)) {
       regression = true;
     }
   } finally {
-    if (regression) {
-      fs.writeFileSync(skillFile, originalContent); // Rollback immediately
-    }
+    fs.rmSync(tmpEvalRoot, { recursive: true, force: true });
   }
 
   if (regression) {
     return { status: 'REJECTED', reason: 'QUALITY_REGRESSION' };
   }
+
+  // Commit live SKILL.md atomically ONLY after isolated quality gate passes
+  const writer = typeof options.atomicWriter === 'function' ? options.atomicWriter : writeFileAtomic;
+  writer(path.resolve(skillFile), newContent, {
+    containmentRoot: path.resolve(skillsDir),
+    fsync: true,
+  });
 
   // Log history
   const evidenceRecord = {
@@ -161,11 +204,14 @@ function reconstructSkill(skillName) {
     skill_id: skillName,
     source_evidence: testResults.evidence.map(e => e.id),
     behavioral_results: testResults.status,
-    quality_delta: afterReport.skills[skillName].overall_score - beforeQuality.overall_score,
+    quality_delta:
+      afterReport.skills[skillName].overall_score - (beforeQuality ? beforeQuality.overall_score : 0),
   };
 
-  fs.appendFileSync(HISTORY_PATH, JSON.stringify(evidenceRecord) + '\n');
-  fs.appendFileSync(EVIDENCE_HISTORY_PATH, JSON.stringify(testResults) + '\n');
+  fs.mkdirSync(path.dirname(historyPath), { recursive: true });
+  fs.appendFileSync(historyPath, JSON.stringify(evidenceRecord) + '\n');
+  fs.mkdirSync(path.dirname(evidenceHistoryPath), { recursive: true });
+  fs.appendFileSync(evidenceHistoryPath, JSON.stringify(testResults) + '\n');
 
   return { status: 'RECONSTRUCTED', record: evidenceRecord };
 }

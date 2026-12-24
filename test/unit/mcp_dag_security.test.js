@@ -3,9 +3,10 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { PassThrough } = require('stream');
 const { SwarmOrchestrator } = require('../../.agent/scripts/swarm_dispatcher');
 const { DAGPayloadSchema, validatePayload } = require('../../.agent/scripts/payload_schemas');
-const { McpServer } = require('../../.agent/scripts/mcp_server');
+const { McpServer } = require('../../bin/mcp-server');
 
 describe('TK-SEC-004: MCP Server & DAG Execution Hardening', () => {
   describe('DAG Payload Limits & Security Constraints', () => {
@@ -69,21 +70,49 @@ describe('TK-SEC-004: MCP Server & DAG Execution Hardening', () => {
   });
 
   describe('MCP Server Security Boundaries', () => {
+    const sessionLogPath = path.resolve(__dirname, '../../.agent/.tribunal/session.jsonl');
+    let originalSessionLog = null;
+    let prevSessionLogEnv;
+    let tempSessionFile = null;
     let server;
     let writtenMessages = [];
     let tempDir;
 
+    beforeAll(() => {
+      prevSessionLogEnv = process.env.TRIBUNAL_SESSION_LOG_PATH;
+      if (fs.existsSync(sessionLogPath)) {
+        originalSessionLog = fs.readFileSync(sessionLogPath, 'utf8');
+      }
+    });
+
+    afterAll(() => {
+      if (prevSessionLogEnv === undefined) delete process.env.TRIBUNAL_SESSION_LOG_PATH;
+      else process.env.TRIBUNAL_SESSION_LOG_PATH = prevSessionLogEnv;
+      if (originalSessionLog !== null) {
+        fs.writeFileSync(sessionLogPath, originalSessionLog, 'utf8');
+      } else if (fs.existsSync(sessionLogPath)) {
+        fs.rmSync(sessionLogPath, { force: true });
+      }
+    });
+
     beforeEach(() => {
       writtenMessages = [];
       tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-test-'));
-      server = new McpServer();
+      tempSessionFile = path.join(tempDir, 'session.jsonl');
+      process.env.TRIBUNAL_SESSION_LOG_PATH = tempSessionFile;
+      server = new McpServer({
+        input: new PassThrough(),
+        output: new PassThrough(),
+      });
       server.send = msg => {
         writtenMessages.push(msg);
       };
     });
 
     afterEach(() => {
-      if (server && server.rl) {
+      if (server && typeof server.close === 'function') {
+        server.close();
+      } else if (server && server.rl) {
         server.rl.close();
       }
       if (tempDir && fs.existsSync(tempDir)) {

@@ -27,7 +27,7 @@ node bin/wrapper.js --help
 - **npm** >= 9
 - **Rust** (optional) — Only needed if modifying the Rust core engine in `crates/`
 
-The published package has one production runtime dependency: `zod` for schema validation. Development dependencies are installed with `npm install` and are listed separately in `package.json`.
+The published package has two production runtime dependencies: `zod` for schema validation and `ws` for the local WebSocket proxy. Development dependencies are installed with `npm install` and are listed separately in `package.json`.
 
 ### Project Structure
 
@@ -40,16 +40,16 @@ tribunal-kit/
 │   ├── tk-proxy.js         # Interception proxy for agent workflows
 │   └── tribunal-kit.js     # Direct JavaScript CLI entrypoint
 ├── src/                   # Modular CLI (lazy-loaded commands)
-│   ├── cli.js              # CLI core with command routing
-│   ├── commands/           # 35 individual command modules
+│   ├── cli.js              # CLI core with command routing (67 routes)
+│   ├── commands/           # 39 individual command modules
 │   ├── utils/              # Logger, helpers, version checker, hasher
 │   └── index.d.ts          # TypeScript declarations
 ├── crates/core/            # Rust core engine (Tokio, Clap, Serde, OXC)
 ├── .agent/                 # The intelligence payload (agents, skills, workflows)
-│   ├── agents/             # 60 specialist and reviewer agent definitions
+│   ├── agents/             # 64 specialist and reviewer agent definitions
 │   ├── skills/             # 398 schema-validated engineering skills
 │   ├── workflows/          # 52 workflow definitions
-│   └── scripts/            # Automation scripts
+│   └── scripts/            # 105 automation scripts
 ├── test/
 │   ├── unit/               # Unit tests (Jest)
 │   └── integration/        # Integration tests
@@ -124,7 +124,7 @@ Tribunal Kit's value comes from its agent and skill library. To contribute:
 - **Naming**: `camelCase` for functions/variables, `UPPER_SNAKE` for constants
 - **Error handling**: Always handle errors in async functions
 - **Comments**: Explain _why_, not _what_
-- **No new dependencies**: Zero production dependencies is a feature, not a limitation
+- **No new dependencies**: Minimal production runtime dependencies (strictly `zod` and `ws`) is a feature, not a limitation
 
 ## Review Process
 

@@ -67,6 +67,17 @@ describe('cmdOptimizeStep security & path containment', () => {
   });
 
   describe('cmdOptimizeStep CLI execution', () => {
+    let prevExitCode;
+
+    beforeEach(() => {
+      prevExitCode = process.exitCode;
+      process.exitCode = undefined;
+    });
+
+    afterEach(() => {
+      process.exitCode = prevExitCode;
+    });
+
     test('fails on traversal attempt without modifying target', () => {
       const outsideFile = path.resolve(cwd, 'test_traversal_target.txt');
       const processArgs = [

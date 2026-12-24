@@ -8,7 +8,7 @@ skills:
   - clean-code
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
-  - .agent/scripts/memory_engine.js
+  - src/commands/memory.js
   - .agent/scripts/verify_all.js
   - .agent/scripts/lint_runner.js
 inputs:

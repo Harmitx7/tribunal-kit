@@ -23,7 +23,7 @@ flowchart TD
         Jest["Jest Test Runner"] --> UnitTests["test/unit/ (hundreds of suites)"]
         Jest --> IntegrationTests["test/integration/ (release certification)"]
         PayloadCheck["validate-payload.js"] --> FileCount["670 Governance Files Verified"]
-        RefCheck["validate-references.js"] --> SkillsAudit["398 Skills & 129 Links Audited"]
+        RefCheck["validate-references.js"] --> SkillsAudit["403 Skills & 129 Links Audited"]
         Tsc["tsc --noEmit"] --> TypeSafety["Strict TypeScript Parity (0 errors)"]
         Eslint["eslint ."] --> LintCheck["Static Analysis & Import Defense"]
     end
@@ -43,7 +43,7 @@ Every command below was executed directly during this zero-trust audit session:
 | `tsc --noEmit` (`npm run typecheck`)                    | TypeScript Types      | **0**     | Passed cleanly. 0 type errors.                                           | ~2.3s    |
 | `npx jest test/unit/cli_contract.test.js --no-coverage` | CLI Contract Routing  | **0**     | `Test Suites: 1 passed, 1 total; Tests: 4 passed, 4 total`               | 1.023s   |
 | `eslint .` (`npm run lint`)                             | Static Analysis       | **0**     | `0 errors, 519 warnings (unused variables)`                              | ~8.4s    |
-| `node src/cli.js status`                                | Architecture Cockpit  | **0**     | `64 specialists, 52 workflows, 398 skills, 108 scripts, 4/4 IDE bridges` | ~0.4s    |
+| `node src/cli.js status`                                | Architecture Cockpit  | **0**     | `64 specialists, 52 workflows, 403 skills, 108 scripts, 4/4 IDE bridges` | ~0.4s    |
 | `node src/cli.js understand overview`                   | Codebase Intelligence | **0**     | `Workspaces: 1, Endpoints: 16, Fan-In Top Hub: logger.js (45)`           | ~1.2s    |
 | `node scripts/sync-skills.js --check`                   | Skill Mirror Parity   | **0**     | `All skill & reference mirrors verified in 100% parity (0 mutations)`    | ~0.8s    |
 

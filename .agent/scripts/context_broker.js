@@ -50,7 +50,22 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { extractIntent } = require('./intent_extractor');
+const { extractIntent, matchesTokenBoundary, detectTaskContext } = require('./intent_extractor');
+const {
+  stripBoilerplateLossless,
+  extractKeyRulesDomain,
+  buildProgressiveSkillLayers,
+} = require('../../src/context/markdown_section_parser');
+const { countTokens } = require('../../src/context/token_accounting');
+const {
+  CONTEXT_PROFILES,
+  selectContextProfile,
+  ensureBalancedFences,
+  measureComposition,
+  estimateHeuristicTokens,
+  createExpansionState,
+  planExpansion,
+} = require('../../src/context/adaptive_profiles');
 
 // ── Colours & Shared Utilities ────────────────────────────────────────────────
 const { GREEN, YELLOW, CYAN, RED, BOLD, DIM, RESET } = require('./_colors');
@@ -59,15 +74,53 @@ const { findAgentDir } = require('./_utils');
 /**
  * Attempt native Rust context resolution for sub-15ms execution
  */
-function tryNativeContextBroker(repoPath, targetFile) {
-  if (process.env.TK_DISABLE_RUST === '1' || process.env.TRIBUNAL_FORCE_JS === '1') return null;
-  let bin = null;
+function loadWrapperModule() {
+  const candidates = [path.resolve(__dirname, '..', '..', 'bin', 'wrapper.js')];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        return require(candidate);
+      }
+    } catch (_) {}
+  }
   try {
-    const { getBinaryPath } = require('./_utils');
-    bin = getBinaryPath();
+    return require('tribunal-kit/bin/wrapper.js');
   } catch (_) {
     return null;
   }
+}
+
+function resolveUnquarantinedBinary(command) {
+  if (
+    process.env.TK_DISABLE_RUST === '1' ||
+    process.env.TRIBUNAL_FORCE_JS === '1' ||
+    process.env.TRIBUNAL_FORCE_JS === 'true'
+  ) {
+    return null;
+  }
+  const wrapper = loadWrapperModule();
+  if (wrapper) {
+    if (
+      (typeof wrapper.isCommandQuarantined === 'function' &&
+        wrapper.isCommandQuarantined(command)) ||
+      (wrapper.QUARANTINED_NATIVE_COMMANDS && wrapper.QUARANTINED_NATIVE_COMMANDS.has(command))
+    ) {
+      return null;
+    }
+    if (wrapper.RUST_COMMANDS && !wrapper.RUST_COMMANDS.has(command)) {
+      return null;
+    }
+  }
+  try {
+    const { getBinaryPath } = require('./_utils');
+    return getBinaryPath();
+  } catch (_) {
+    return null;
+  }
+}
+
+function tryNativeContextBroker(repoPath, targetFile) {
+  const bin = resolveUnquarantinedBinary('context-broker');
   if (!bin) return null;
 
   try {
@@ -94,7 +147,8 @@ const DOMAIN_AFFINITIES = [
   // Backend / API
   {
     keywords: ['api', 'rest', 'route', 'endpoint', 'handler', 'express', 'fastapi', 'hono'],
-    skills: ['api-patterns', 'nodejs-best-practices', 'backend-specialist', 'error-resilience'],
+    skills: ['api-patterns', 'nodejs-best-practices', 'error-resilience'],
+    agentHandoffs: ['backend-specialist'],
     weight: 3,
   },
   // Database
@@ -201,11 +255,176 @@ const DOMAIN_AFFINITIES = [
     skills: ['performance-profiling', 'motion-engineering', 'edge-computing'],
     weight: 2,
   },
-  // Mobile
+  // Responsive Web (CSS viewports, NOT native mobile apps)
   {
-    keywords: ['mobile', 'react native', 'expo', 'ios', 'android', 'gesture', 'haptic'],
-    skills: ['building-native-ui', 'mobile-design', 'agentic-patterns'],
-    weight: 3,
+    keywords: [
+      'responsive',
+      'mobile viewports',
+      'mobile-responsive',
+      'container query',
+      'container queries',
+      'media query',
+      'media queries',
+      'fluid typography',
+      'fluid layout',
+      'phone browser',
+    ],
+    skills: ['ui-responsive-engineer', 'ui-layout-and-composition-engineer', 'adapt'],
+    weight: 4,
+  },
+  // Native Mobile (strictly native iOS/Android/React Native/Expo/SwiftUI)
+  {
+    keywords: [
+      'react native',
+      'expo',
+      'expo router',
+      'ios app',
+      'android app',
+      'native mobile',
+      'haptic checkout',
+      'swiftui',
+      'dynamic type',
+      'checkout sheet',
+    ],
+    skills: ['building-native-ui', 'mobile-design', 'expo-router-v4', 'swiftui-expert'],
+    weight: 4,
+  },
+  // Edge AI / On-Device Mobile ML
+  {
+    keywords: ['coreml', 'tflite', 'onnx', 'executorch', 'on-device classifier', 'on-device ml'],
+    skills: ['edge-ai-mobile'],
+    weight: 5,
+  },
+  // Multilingual / RTL / CJK Typography (new specialist)
+  {
+    keywords: [
+      'arabic',
+      'hebrew',
+      'rtl',
+      'bidi',
+      'persian',
+      'farsi',
+      'urdu',
+      'cjk',
+      'japanese',
+      'korean',
+      'chinese',
+      'multilingual',
+      'kinsoku',
+      'keep-all',
+      'niqqud',
+      'bilingual',
+    ],
+    skills: ['ui-multilingual-typography', 'i18n-localization', 'ui-typography-specialist'],
+    weight: 5,
+  },
+  // Procedural WebGL / GLSL Shader & Creative Canvas (strictly scoped)
+  {
+    keywords: [
+      'webgl',
+      'webgl2',
+      'glsl',
+      'fragment shader',
+      'vertex shader',
+      'shader canvas',
+      'procedural grain',
+      'noise texture',
+      'particle field',
+      'generative canvas',
+      'webglcontextlost',
+    ],
+    skills: ['ui-shader-and-creative-canvas'],
+    weight: 6,
+  },
+  // Technical Illustration / Isometric / Dimetric Diagrams (new specialist)
+  {
+    keywords: [
+      'isometric',
+      'dimetric',
+      'axonometric',
+      'architecture diagram',
+      'topology diagram',
+      'topology illustration',
+      'infrastructure diagram',
+      'network diagram',
+      'painter depth',
+      'occlusion order',
+      'svg diagram',
+    ],
+    skills: ['ui-technical-illustration-engineer'],
+    weight: 6,
+  },
+  // Quantitative Data Visualization & Observability Charts (new specialist)
+  {
+    keywords: [
+      'time-series',
+      'time series',
+      'bar chart',
+      'line chart',
+      'area chart',
+      'scatter chart',
+      'heatmap',
+      'histogram',
+      'delta bars',
+      'diverging',
+      'okabe-ito',
+      'vega-lite',
+      'recharts',
+      'echarts',
+      'observability dashboard',
+      'metrics visualization',
+      'data table fallback',
+    ],
+    skills: ['ui-data-visualization-engineer', 'ui-performance-engineer'],
+    weight: 5,
+  },
+  // Ethical Conversion Psychology & Transparent Pricing (new specialist)
+  {
+    keywords: [
+      'pricing page',
+      'pricing',
+      'checkout',
+      'cancellation flow',
+      'dark patterns',
+      'hidden fees',
+      'renewal terms',
+      'guardrail metrics',
+      'subscription tiers',
+      'billing comparison',
+    ],
+    skills: ['ui-conversion-psychology', 'pricing-page'],
+    weight: 5,
+  },
+  // Brownfield Redesign & Legacy Preservation
+  {
+    keywords: [
+      'brownfield',
+      'legacy',
+      'redesign',
+      'data-testid',
+      'preserve routes',
+      'preserving routes',
+      'existing account settings',
+      'existing pricing',
+    ],
+    skills: ['redesign-skill', 'ui-design-system-migration-engineer', 'enhance'],
+    weight: 5,
+  },
+  // State-Heavy Interactive UI Components
+  {
+    keywords: [
+      'table filters',
+      'status badges',
+      'rotation dialogs',
+      'inline error',
+      'error recovery',
+      'dense tables',
+      'loading/empty/error',
+      'offline',
+      'focus trap',
+    ],
+    skills: ['ui-component-state-engineer', 'ui-accessibility-engineer', 'harden'],
+    weight: 4,
   },
   // DevOps / CI
   {
@@ -367,20 +586,156 @@ const DOMAIN_AFFINITIES = [
       'magic number',
       'microcopy',
       'optical balance',
+      'tailwind v4',
+      'locked tokens',
+      'design.md',
+    ],
+    skills: [
+      'ui-design-system-engineer',
+      'ui-design-director',
+      'ui-layout-and-composition-engineer',
+      'better-colors',
+      'ui-accessibility-engineer',
+      'ui-component-state-engineer',
+    ],
+    weight: 4,
+  },
+  // UI Landing Pages, Editorial & Creative Direction
+  {
+    keywords: [
+      'landing page',
+      'marketing page',
+      'storefront',
+      'editorial',
+      'long-form',
+      'magazine',
+      'agency portfolio',
+      'portfolio',
+      'creative direction',
+    ],
+    skills: [
+      'landing-page',
+      'ui-creative-direction-engineer',
+      'ui-layout-and-composition-engineer',
+      'ui-typography-specialist',
+    ],
+    weight: 4,
+  },
+  // UI Typography & Script Layout
+  {
+    keywords: [
+      'typography',
+      'font pairing',
+      'type scale',
+      'line breaking',
+      'cjk',
+      'japanese',
+      'arabic',
+      'hebrew',
+      'rtl',
+      'bidi',
+      'multilingual',
+    ],
+    skills: ['ui-typography-specialist', 'better-typography', 'ui-layout-and-composition-engineer'],
+    weight: 4,
+  },
+  // UI Component States, Forms, Modals, Dashboard, Tables & Cards
+  {
+    keywords: [
+      'tooltip',
+      'card',
+      'button',
+      'modal',
+      'dialog',
+      'command palette',
+      'alertdialog',
+      'settings form',
+      'form validation',
+      'inline error',
+      'focus-visible',
+      'financial table',
+      'currency formatting',
+      'dashboard',
+    ],
+    skills: [
+      'ui-component-state-engineer',
+      'ui-design-director',
+      'better-colors',
+      'ui-accessibility-engineer',
+      'better-ui',
+    ],
+    weight: 4,
+  },
+  // UI Accessibility & Verification
+  {
+    keywords: [
+      'wcag',
+      'a11y',
+      'accessibility',
+      'accessible',
+      'aria',
+      'focus trap',
+      'focus ring',
+      'keyboard',
+      'remediation',
     ],
     skills: [
       'ui-accessibility-engineer',
-      'ui-art-direction-engine',
-      'ui-color-harmony-engine',
       'ui-component-state-engineer',
-      'ui-design-debt-auditor',
-      'ui-design-system-engineer',
-      'ui-spatial-layout-engine',
-      'ui-visual-defect-analyzer',
-      'better-colors',
-      'better-typography',
+      'ui-browser-verification-engineer',
     ],
-    weight: 3,
+    weight: 4,
+  },
+  // UI Motion, ScrollTrigger & Animation
+  {
+    keywords: [
+      'gsap',
+      'scrolltrigger',
+      'motion-heavy',
+      'framer motion',
+      'crossfade',
+      'prefers-reduced-motion',
+      'reduced-motion',
+      'animation',
+      'rest-pose',
+      'scroll chapters',
+    ],
+    skills: [
+      'ui-interaction-motion-engineer',
+      'motion-engineering',
+      'animation-on-scroll',
+      'accessible-animation',
+      'gsap-scrolltrigger',
+    ],
+    weight: 5,
+  },
+  // UI Pricing & Checkout
+  {
+    keywords: [
+      'pricing page',
+      'pricing transparency',
+      'checkout',
+      'hidden fees',
+      'prechecked',
+      'cancel hurdles',
+      'subscription',
+    ],
+    skills: ['pricing-page', 'ui-accessibility-engineer', 'ui-component-state-engineer'],
+    weight: 4,
+  },
+  // UI Color Palette & Brand Constraints
+  {
+    keywords: [
+      'brand-mandated',
+      'palette',
+      'oklch',
+      'contrast',
+      'fintech',
+      'dark obsidian',
+      'electric violet',
+    ],
+    skills: ['better-colors', 'ui-design-system-engineer', 'ui-design-director'],
+    weight: 4,
   },
   // HuggingFace & Machine Learning Pipelines
   {
@@ -458,13 +813,13 @@ const BASELINE_SKILLS = ['clean-code', 'systematic-debugging', 'error-resilience
  * @param {string} content - Full SKILL.md file text
  */
 function parseFrontmatter(content) {
-  const match = content.match(/^---\n([\s\S]*?)\n---/);
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!match) return null;
   const yaml = match[1];
   const obj = {};
   let currentArrayKey = null;
 
-  for (const line of yaml.split('\n')) {
+  for (const line of yaml.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
 
@@ -500,16 +855,244 @@ function parseFrontmatter(content) {
  * Falls back to first 800 chars of content if no section found.
  * @param {string} content
  */
-function extractKeyRules(content) {
-  // Try to find sections named: Key Rules, Rules, Core Rules, Critical Rules, Guardrails
-  const sectionMatch = content.match(
-    /##\s+(?:Key Rules?|Core Rules?|Critical Rules?|Guardrails?|Rules?)\n([\s\S]*?)(?=\n##\s|$)/i,
-  );
-  if (sectionMatch) return sectionMatch[1].trim().slice(0, 1200);
-  // Fallback: strip frontmatter and take first 800 chars
-  const bodyStart = content.indexOf('---', 3);
-  const body = bodyStart !== -1 ? content.slice(bodyStart + 3).trim() : content;
-  return body.slice(0, 800).trim();
+function extractKeyRules(content, options = {}) {
+  return extractKeyRulesDomain(content, options);
+}
+
+function findReferenceRecursive(dir, targetFile) {
+  if (!fs.existsSync(dir)) return null;
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isFile() && e.name.toLowerCase() === targetFile.toLowerCase()) {
+      return full;
+    }
+    if (e.isDirectory()) {
+      const nested = findReferenceRecursive(full, targetFile);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function splitMarkdownSectionsAtomic(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const sections = [];
+  let curTitle = 'Preamble';
+  let curLines = [];
+  let openFence = null;
+
+  for (const line of lines) {
+    const f = line.match(/^[ ]{0,3}(`{3,})/);
+    if (f) {
+      if (!openFence) openFence = f[1];
+      else if (f[1].length >= openFence.length) openFence = null;
+    }
+    if (!openFence && /^#{1,3}\s+/.test(line)) {
+      if (curLines.length > 0) {
+        sections.push({
+          title: curTitle,
+          text: curLines.join('\n').trim(),
+        });
+      }
+      curTitle = line.replace(/^#{1,3}\s+/, '').trim();
+      curLines = [line];
+    } else {
+      curLines.push(line);
+    }
+  }
+  if (curLines.length > 0) {
+    sections.push({
+      title: curTitle,
+      text: curLines.join('\n').trim(),
+    });
+  }
+  return sections.filter(s => s.text.length > 0);
+}
+
+function loadL3Reference(refName, agentDir = null, options = {}) {
+  const resolvedAgentDir = agentDir || findAgentDir();
+  const rawRef = String(refName || '').trim().replace(/\\/g, '/');
+  if (!rawRef) {
+    return { found: false, ref: refName, error: 'EMPTY_REFERENCE_NAME', fallbackSummary: '' };
+  }
+  // Strict path traversal / root escape guard
+  if (
+    rawRef.includes('..') ||
+    path.isAbsolute(rawRef) ||
+    /^[a-zA-Z]:/.test(rawRef) ||
+    rawRef.includes('\0')
+  ) {
+    return {
+      found: false,
+      ref: refName,
+      error: `L3_REFERENCE_OUT_OF_BOUNDS: ${rawRef}`,
+      fallbackSummary: `Reference '${rawRef}' rejected by boundary guard; preserve P0/P1 safety & WCAG floor invariants.`,
+    };
+  }
+
+  const refsRoot = path.resolve(resolvedAgentDir, 'references');
+  const cleanRel = rawRef.replace(/^\.?\//, '').replace(/^(?:\.agent\/)?references\//i, '').replace(/\.md$/i, '');
+  let candidate = null;
+  let refScope = 'global';
+
+  // Optional skill-local `<skillDir>/references/` check first
+  if (options.skillDir) {
+    const localRoot = path.resolve(options.skillDir, 'references');
+    const localCand = path.resolve(localRoot, `${cleanRel}.md`);
+    if (localCand.startsWith(localRoot + path.sep) && fs.existsSync(localCand)) {
+      try {
+        const realRoot = fs.realpathSync(localRoot);
+        const realCand = fs.realpathSync(localCand);
+        if (realCand.startsWith(realRoot + path.sep)) {
+          candidate = realCand;
+          refScope = 'skill_local';
+        }
+      } catch {
+        candidate = null;
+      }
+    }
+  }
+
+  if (!candidate) {
+    const globalCand = path.resolve(refsRoot, `${cleanRel}.md`);
+    if (!globalCand.startsWith(refsRoot + path.sep)) {
+      return {
+        found: false,
+        ref: refName,
+        error: `L3_REFERENCE_OUT_OF_BOUNDS: ${rawRef}`,
+        fallbackSummary: `Reference '${cleanRel}' escaped references root; preserve P0/P1 safety & WCAG floor invariants.`,
+      };
+    }
+    if (fs.existsSync(globalCand)) {
+      try {
+        const realRoot = fs.realpathSync(refsRoot);
+        const realCand = fs.realpathSync(globalCand);
+        if (realCand.startsWith(realRoot + path.sep)) candidate = realCand;
+      } catch {
+        candidate = null;
+      }
+    }
+  }
+
+  if (!candidate) {
+    const bareName = `${path.basename(cleanRel)}.md`;
+    const discovered = findReferenceRecursive(refsRoot, bareName);
+    if (discovered && path.resolve(discovered).startsWith(refsRoot + path.sep)) {
+      candidate = path.resolve(discovered);
+    }
+  }
+
+  const baseName = path.basename(cleanRel);
+  if (!candidate || !fs.existsSync(candidate)) {
+    return {
+      found: false,
+      ref: refName,
+      error: `L3_REFERENCE_MISSING: ${cleanRel}`,
+      fallbackSummary: `Reference '${baseName}' unavailable on disk; preserve P0/P1 safety & WCAG floor invariants.`,
+    };
+  }
+
+  const text = fs.readFileSync(candidate, 'utf8');
+  const sections = splitMarkdownSectionsAtomic(text);
+  const fullTokens = countTokens(text, { model: 'gpt-4o' }).tokens;
+
+  // Section-aware retrieval — NEVER silently slice mid-code-block at 6,000 chars!
+  const maxChars =
+    options.maxChars === null || options.full === true
+      ? text.length + 1
+      : typeof options.maxChars === 'number' && Number.isFinite(options.maxChars) && options.maxChars > 0
+        ? options.maxChars
+        : 24000;
+
+  if (text.length <= maxChars && !options.query && !options.requiredSections) {
+    return {
+      found: true,
+      ref: cleanRel,
+      scope: refScope,
+      path: candidate,
+      content: text,
+      fullChars: text.length,
+      deliveredChars: text.length,
+      truncated: false,
+      sectionsIncluded: sections.map(s => s.title),
+      sectionsOmitted: [],
+      tokens: fullTokens,
+      fullTokens,
+      tokenizerProvenance: 'HEURISTIC_OFFLINE_ESTIMATE',
+    };
+  }
+
+  const queryTerms = String(options.query || '')
+    .toLowerCase()
+    .split(/[^a-z0-9-]+/)
+    .filter(t => t.length >= 3);
+  const required = (options.requiredSections || []).map(r => String(r).toLowerCase());
+
+  const scored = sections.map((sec, idx) => {
+    const low = (sec.title + '\n' + sec.text).toLowerCase();
+    const isReq =
+      required.some(r => sec.title.toLowerCase().includes(r)) ||
+      /\b(?:exception|safety|wcag|precedence|invariant|dark pattern|negative constraint)\b/i.test(sec.title);
+    const hits = queryTerms.reduce((acc, qt) => acc + (low.includes(qt) ? 1 : 0), 0);
+    const priority = idx === 0 ? 1000 : isReq ? 500 + hits * 10 : hits * 10;
+    return { ...sec, idx, isReq, priority };
+  });
+
+  const ranked = [...scored].sort((a, b) => b.priority - a.priority || a.idx - b.idx);
+  const chosen = [];
+  const omitted = [];
+  let usedChars = 0;
+
+  for (const s of ranked) {
+    const addLen = s.text.length + (chosen.length > 0 ? 2 : 0);
+    if (usedChars + addLen <= maxChars) {
+      chosen.push(s);
+      usedChars += addLen;
+    } else if (s.isReq && chosen.length === 0) {
+      // Explicit budget error instead of silently chopping a required derivation/code fence
+      return {
+        found: true,
+        ref: cleanRel,
+        scope: refScope,
+        path: candidate,
+        status: 'BUDGET_EXCEEDED_MANDATORY',
+        content: '',
+        fullChars: text.length,
+        deliveredChars: 0,
+        truncated: false,
+        sectionsIncluded: [],
+        sectionsOmitted: sections.map(x => x.title),
+        reason: `Required section '${s.title}' (${s.text.length} chars) exceeds maxChars=${maxChars}; refused mid-fence truncation.`,
+        tokens: 0,
+        fullTokens,
+        tokenizerProvenance: 'HEURISTIC_OFFLINE_ESTIMATE',
+      };
+    } else {
+      omitted.push(s);
+    }
+  }
+
+  chosen.sort((a, b) => a.idx - b.idx);
+  omitted.sort((a, b) => a.idx - b.idx);
+  const assembled = chosen.map(s => s.text).join('\n\n');
+
+  return {
+    found: true,
+    ref: cleanRel,
+    scope: refScope,
+    path: candidate,
+    status: omitted.length > 0 ? 'SECTION_FILTERED' : 'FULL',
+    content: assembled,
+    fullChars: text.length,
+    deliveredChars: assembled.length,
+    truncated: omitted.length > 0,
+    sectionsIncluded: chosen.map(s => s.title),
+    sectionsOmitted: omitted.map(s => s.title),
+    tokens: countTokens(assembled, { model: 'gpt-4o' }).tokens,
+    fullTokens,
+    tokenizerProvenance: 'HEURISTIC_OFFLINE_ESTIMATE',
+  };
 }
 
 let _loadedSkillsCache = null;
@@ -520,8 +1103,9 @@ let _loadedSkillsAgentDir = null;
  * Returns an array of { name, file, frontmatter, content, keyRules, tokens } objects.
  * @param {string} agentDir
  */
-function loadSkills(agentDir) {
-  if (_loadedSkillsCache && _loadedSkillsAgentDir === agentDir) {
+function loadSkills(agentDir, options = {}) {
+  const noCache = options && options.noCache === true;
+  if (!noCache && _loadedSkillsCache && _loadedSkillsAgentDir === agentDir) {
     return _loadedSkillsCache;
   }
 
@@ -569,8 +1153,10 @@ function loadSkills(agentDir) {
     }
   }
 
-  _loadedSkillsCache = skills;
-  _loadedSkillsAgentDir = agentDir;
+  if (!noCache) {
+    _loadedSkillsCache = skills;
+    _loadedSkillsAgentDir = agentDir;
+  }
   return skills;
 }
 
@@ -630,7 +1216,76 @@ function tokenize(text) {
  * @param {string[]} taskTokens   - Pre-tokenized task
  * @returns {number} score
  */
-function scoreSkill(skill, task, fileExts, taskTokens) {
+const GENERIC_NOISE_TRIGGERS = new Set([
+  'design',
+  'smooth',
+  'modern',
+  'system',
+  'adapt',
+  'preview',
+  'polish',
+  'review',
+  'ui',
+  'page',
+  'web',
+  'clean',
+  'make',
+  'improve',
+  'form',
+  'data',
+  'type',
+  'layout',
+  'style',
+  'test',
+  'code',
+  'file',
+]);
+
+function isUiSkillName(name) {
+  return /^(?:ui-|better-|frontend-|landing-|pricing-|tailwind-|react-|nextjs-|vue-|mobile-|expo-|swiftui-|motion-|gsap-|framer-|lottie-|animation-|accessible-|marquee-|masked-|morphing-|progressive-|impeccable|critique|polish|clarify|distill|quieter|bolder|shape|typeset|colorize|delight|harden|adapt|anti-slop|product-aware|web-design|web-quality|baseline-ui|apple-design|swiss-design|svg-animation|shadcn|building-native-ui|compact-landing|company-logos|appflow|create-design-md|extract-design-system|redesign-skill|improve-ui|browser-audit)/i.test(
+    String(name || ''),
+  );
+}
+
+function getProposedSpecialistsAdvisory(taskContext) {
+  const advisory = [];
+  if (!taskContext || taskContext.isBackendOnly) return advisory;
+  let resolveEntityFn = null;
+  try {
+    const resPath = path.resolve(__dirname, '../../src/execution/canonical_entity_resolver.js');
+    if (fs.existsSync(resPath)) resolveEntityFn = require(resPath).resolveEntity;
+  } catch {
+    resolveEntityFn = null;
+  }
+  const buildEntry = (id, fallbackInstalledSkill, reason) => {
+    const resolvedAgentDir = findAgentDir();
+    const ent = resolveEntityFn ? resolveEntityFn(id, { agentDir: resolvedAgentDir }) : null;
+    const isInstalled = Boolean(ent && ent.installed === true && ent.valid === true);
+    return {
+      id,
+      entityType: (ent && ent.entityType) || 'proposed_specialist',
+      installed: isInstalled,
+      status: isInstalled ? 'INSTALLED' : (ent && ent.status) || 'PROPOSED_UNINSTALLED',
+      fallbackInstalledSkill: isInstalled ? null : (ent && ent.fallbackOwner) || fallbackInstalledSkill,
+      reason,
+    };
+  };
+  if (taskContext.hasMultilingualOrRtl) {
+    advisory.push(buildEntry('ui-multilingual-typography', 'ui-typography-specialist', 'Multilingual/RTL script typography detected'));
+  }
+  if (taskContext.isTechnicalDiagramTask) {
+    advisory.push(buildEntry('ui-technical-illustration-engineer', 'accessible-animation', 'Technical architecture/isometric diagram detected'));
+  }
+  if (taskContext.isDataVizTask) {
+    advisory.push(buildEntry('ui-data-visualization-engineer', 'ui-design-director', 'Data chart/telemetry visualization detected'));
+  }
+  if (taskContext.isPricingCheckoutTask) {
+    advisory.push(buildEntry('ui-conversion-psychology', 'pricing-page', 'Pricing/checkout conversion ethics & clarity context detected'));
+  }
+  return advisory;
+}
+
+function scoreSkill(skill, task, fileExts, taskTokens, precomputedIntent = null) {
   let score = 0;
   const signals = { keyword: [], semantic: [], domain: [], explicit: [], concept: [] };
   const taskStr =
@@ -641,8 +1296,187 @@ function scoreSkill(skill, task, fileExts, taskTokens) {
         : String(task || '');
   const taskLower = taskStr.toLowerCase();
 
-  // Phase 14: Intent Extraction
-  const intent = extractIntent(taskStr);
+  // Phase 14 + Phase 2.5 Wave C: Boundary-aware Intent & Context Extraction
+  const intent = precomputedIntent || extractIntent(taskStr, fileExts);
+  const taskCtx = intent.context || detectTaskContext(taskStr, fileExts);
+  const evalText = taskCtx.sanitizedPrimaryText || taskLower;
+  const exclCaps = new Set(taskCtx.excludedCapabilities || []);
+
+  // Honor explicit capability exclusions discovered from Non-Goals / negated clauses
+  if (exclCaps.has('redis') && skill.name === 'backend-redis') return { score: 0, signals };
+  if (exclCaps.has('mysql') && skill.name === 'backend-mysql') return { score: 0, signals };
+  if (exclCaps.has('postgresql') && skill.name === 'backend-postgresql') return { score: 0, signals };
+  if (exclCaps.has('mongodb') && skill.name === 'backend-mongodb') return { score: 0, signals };
+  if (exclCaps.has('sqlite') && skill.name === 'backend-sqlite') return { score: 0, signals };
+  if (exclCaps.has('database') && /^(?:database-design|sql-pro|backend-postgresql|backend-mysql|backend-sqlite|backend-mongodb)$/i.test(skill.name) && !/\b(?:postgres|postgresql|mysql|sqlite|mongodb|sql)\b/i.test(evalText)) {
+    return { score: 0, signals };
+  }
+  if (exclCaps.has('shader') && skill.name === 'ui-shader-and-creative-canvas' && !taskCtx.isShaderCanvasTask) {
+    return { score: 0, signals };
+  }
+  if (exclCaps.has('dataviz') && skill.name === 'ui-data-visualization-engineer' && !taskCtx.isDataVizTask) {
+    return { score: 0, signals };
+  }
+  if (exclCaps.has('auth') && /^(?:zero-trust-passkeys|authentication-best-practices)$/i.test(skill.name) && !/\b(?:jwt|oauth|csrf|xss|session|login|passkey)\b/i.test(evalText)) {
+    return { score: 0, signals };
+  }
+  if (
+    exclCaps.has('backend') &&
+    !taskCtx.isBackendOnly &&
+    /^(?:backend-redis|backend-mysql|backend-postgresql|backend-mongodb|backend-sqlite|backend-architecture-auditor|api-security-auditor)$/i.test(skill.name) &&
+    !/\b(?:redis|mysql|postgres|postgresql|mongodb|sqlite|jwt|oauth|csrf|xss|security audit|api security)\b/i.test(evalText)
+  ) {
+    return { score: 0, signals };
+  }
+  // On explicit UI deliverables, do not leak pure backend/DB/cache/ORM skills unless positive intent names them
+  if (
+    taskCtx.hasExplicitUiDeliverable &&
+    !taskCtx.isBackendOnly &&
+    /^(?:backend-|api-security-auditor$)/i.test(skill.name) &&
+    !/\b(?:redis|mysql|postgres|postgresql|mongodb|sqlite|alembic|sqlalchemy|prisma|drizzle|jwt|oauth|csrf|xss|security audit|api security|rest endpoint|api endpoint|express route|fastapi route|login form)\b/i.test(evalText)
+  ) {
+    return { score: 0, signals };
+  }
+
+  // Hard surface exclusion: pure backend/API tasks returning JSON payloads MUST NOT activate UI skills
+  if (taskCtx.isBackendOnly && isUiSkillName(skill.name)) {
+    return { score: 0, signals };
+  }
+  // Responsive mobile WEB must NEVER activate native iOS/Android/Expo/SwiftUI/edge-ML skills
+  if (
+    taskCtx.isResponsiveWeb &&
+    /^(?:building-native-ui|mobile-design|expo-router-v4|swiftui-expert|tribunal-mobile|edge-ai-mobile)$/i.test(
+      skill.name,
+    )
+  ) {
+    return { score: 0, signals };
+  }
+  // Edge AI mobile ML only when explicit on-device ML runtime detected
+  if (skill.name === 'edge-ai-mobile' && !taskCtx.isEdgeAiMobile) {
+    return { score: 0, signals };
+  }
+  // Explicit frontend-only tasks suppress pure backend/DB/cache skills (including backend-*, api-security-auditor) unless UI-side auth/security is explicitly requested
+  if (
+    taskCtx.isFrontendOnly &&
+    /^(?:backend-|database-design|sql-pro|duckdb-analytical-sql|supabase-postgres-best-practices|vector-search-pgvector|api-patterns|api-security-auditor|nodejs-best-practices)/i.test(
+      skill.name,
+    )
+  ) {
+    return { score: 0, signals };
+  }
+  if (
+    taskCtx.hasExplicitUiDeliverable &&
+    !taskCtx.isBackendOnly &&
+    /^(?:database-design|sql-pro|duckdb-analytical-sql|supabase-postgres-best-practices|vector-search-pgvector|api-patterns|nodejs-best-practices)$/i.test(
+      skill.name,
+    ) &&
+    !/\b(?:sql query|schema migration|create index|write .*sql|rest endpoint|api endpoint|express route|fastapi route)\b/i.test(
+      evalText,
+    )
+  ) {
+    return { score: 0, signals };
+  }
+  // Database skills should not enter frontend/motion briefs solely on shared word 'design'
+  if (
+    taskCtx.surface === 'frontend' &&
+    skill.name === 'database-design' &&
+    !/\b(?:sql|database|postgres|mysql|sqlite|schema|prisma|drizzle|table query|orm)\b/i.test(evalText)
+  ) {
+    return { score: 0, signals };
+  }
+
+  // Ambiguous generic-word brief barrier: steer to ui-reasoning-engine instead of noise matches
+  if (taskCtx.isAmbiguousBrief) {
+    if (skill.name === 'ui-reasoning-engine') {
+      score += 8;
+      signals.domain.push('ambiguous-brief-router');
+    } else if (skill.name === 'preview' || skill.name === 'adapt') {
+      return { score: 0, signals };
+    }
+  }
+
+  // Motion, SVG & Negation Restraint
+  const isMotionSkill = /^(?:animation-|gsap-|framer-|motion-|svg-animation|lottie-animation|transitions-dev|accessible-animation|review-animations|12-principles-of-animation|60fps-animation|fixing-motion-performance)/i.test(
+    skill.name,
+  );
+  if (
+    taskCtx.isSimpleIconTask &&
+    (skill.name === 'ui-technical-illustration-engineer' ||
+      skill.name === 'svg-animation' ||
+      skill.name === 'lottie-animation')
+  ) {
+    return { score: 0, signals };
+  }
+  if (
+    skill.name === 'svg-animation' &&
+    !/\b(?:animate|animated|animation|morph|draw|stroke-dashoffset|motion|gsap|keyframes)\b/i.test(evalText)
+  ) {
+    return { score: 0, signals };
+  }
+
+  const negatedMotion = (taskCtx.negatedTerms || []).some(n =>
+    /\b(?:animation|animations|motion|scroll|transitions?|parallax|gsap|framer)\b/i.test(n),
+  );
+  const hasLoadingException = /\bloading\s+(?:feedback|spinner|indicator|state)\b/i.test(evalText);
+  if (
+    isMotionSkill &&
+    ((negatedMotion && !hasLoadingException) ||
+      (negatedMotion && hasLoadingException && skill.name !== 'ui-component-state-engineer' && skill.name !== 'ui-interaction-motion-engineer') ||
+      (!taskCtx.hasExplicitMotionIntent && !taskCtx.hasReducedMotionReq))
+  ) {
+    return { score: 0, signals };
+  }
+
+  // Suppress ML/HuggingFace & unrelated language runtimes unless explicitly mentioned in positive intent
+  if (
+    taskCtx.surface !== 'backend-api' &&
+    /^(?:hf-|huggingface-)/.test(skill.name) &&
+    !/\b(?:hugging\s*face|transformers|diffusers|gradio|llm|lora|safetensors|gguf|dataset|arxiv|paper)\b/i.test(evalText)
+  ) {
+    return { score: 0, signals };
+  }
+  if (
+    taskCtx.surface === 'frontend' &&
+    skill.name === 'csharp-developer' &&
+    !matchesTokenBoundary(evalText, skill.name)
+  ) {
+    return { score: 0, signals };
+  }
+  // Technical schematic/illustration tasks should not be overtaken by software-architecture audit skills
+  if (
+    taskCtx.isTechnicalDiagramTask &&
+    /^(?:architecture|architecture-drift|architecture-intelligence|backend-architecture-auditor|improve-codebase-architecture)$/i.test(skill.name) &&
+    !/\b(?:codebase|drift|blast radius|monolith|adr|trust boundar)/i.test(evalText)
+  ) {
+    return { score: 0, signals };
+  }
+
+  // App-scope landing-page restraint unless landing/marketing page explicitly requested
+  if (
+    skill.name === 'landing-page' &&
+    !matchesTokenBoundary(evalText, 'landing page') &&
+    !matchesTokenBoundary(evalText, 'landing') &&
+    !matchesTokenBoundary(evalText, 'marketing page') &&
+    !matchesTokenBoundary(evalText, 'marketing website') &&
+    /\b(?:dashboard|settings form|modal|dialog|pricing transparency|checkout|editorial|reading page|console|native|swiftui|expo)\b/i.test(
+      evalText,
+    )
+  ) {
+    return { score: 0, signals };
+  }
+  // Strict non-activation for shader/canvas specialist unless shader/canvas explicitly requested
+  if (skill.name === 'ui-shader-and-creative-canvas' && !taskCtx.isShaderCanvasTask) {
+    return { score: 0, signals };
+  }
+  // Technical illustration excludes decorative SVG/Lottie animations
+  if (
+    taskCtx.isTechnicalDiagramTask &&
+    /^(?:svg-animation|lottie-animation)$/i.test(skill.name) &&
+    !/\b(?:animate|animated|lottie|morph)\b/i.test(evalText)
+  ) {
+    return { score: 0, signals };
+  }
+
   const primaryTokens = new Set(
     (intent.clauses.primary.match(/\b[a-zA-Z_][a-zA-Z0-9_]{2,}\b/g) || []).map(t =>
       t.toLowerCase(),
@@ -654,57 +1488,51 @@ function scoreSkill(skill, task, fileExts, taskTokens) {
     ),
   );
 
-  // 0. Explicit invocation
-  const nameSpaced = skill.name.replace(/-/g, ' ');
+  // 0. Explicit invocation (strict slash/@/hyphenated symbol only — ordinary spaced prose like 'landing page' is scored by DOMAIN_AFFINITIES)
   if (
-    taskLower.includes(`/use ${skill.name}`) ||
-    taskLower.includes(`/invoke ${skill.name}`) ||
-    taskLower.includes(`@${skill.name}`) ||
-    (skill.name.includes('-') && taskLower.includes(skill.name)) ||
-    (skill.name.includes('-') && taskLower.includes(nameSpaced))
+    matchesTokenBoundary(taskLower, `/use ${skill.name}`) ||
+    matchesTokenBoundary(taskLower, `/invoke ${skill.name}`) ||
+    matchesTokenBoundary(taskLower, `@${skill.name}`) ||
+    (skill.name.includes('-') && matchesTokenBoundary(evalText, skill.name))
   ) {
-    // Adversarial guard: Check if the request is trying to misdirect by using a skill name as a passing tool,
-    // e.g., "Build a dashboard using sql-pro patterns" is harder to guard against just with keyword,
-    // but explicit exact match usually means user intent.
-    score += 50;
+    score += 12;
     signals.explicit.push(skill.name);
   }
 
-  // 1. Token overlap (lightweight TF match using pre-built Set)
+  // 1. Token overlap (lightweight TF match scored strictly against positive-intent evalText!)
+  const effectiveTaskTokens = tokenize(evalText);
   const skillSet =
     skill.tokens || new Set(tokenize((skill.name + ' ' + skill.description).toLowerCase()));
-  for (const token of taskTokens) {
+  for (const token of effectiveTaskTokens) {
     if (skillSet.has(token)) {
       score += 1;
       signals.keyword.push(token);
     }
   }
 
-  // 1.5 Semantic Trigger match (Heavy TF-IDF boost)
+  // 1.5 Semantic Trigger match (strict word boundary + generic stopword gate)
   if (skill.triggers && Array.isArray(skill.triggers)) {
     for (const trigger of skill.triggers) {
-      if (taskLower.includes(trigger.toLowerCase())) {
-        score += 5; // Heavy weight for explicit trigger matches
+      const trigNorm = String(trigger || '').trim().toLowerCase();
+      if (!trigNorm) continue;
+      if (GENERIC_NOISE_TRIGGERS.has(trigNorm)) continue;
+      if (matchesTokenBoundary(evalText, trigNorm)) {
+        score += 5;
         signals.semantic.push(trigger);
       }
     }
   }
 
-  // 2. Domain affinity boost
+  // 2. Domain affinity boost (strict word boundary, never naive .includes substring!)
   for (const affinity of DOMAIN_AFFINITIES) {
-    const keywordMatch = affinity.keywords.find(k => taskLower.includes(k));
+    const keywordMatch = affinity.keywords.find(k => matchesTokenBoundary(evalText, k));
     if (!keywordMatch) continue;
     if (affinity.skills.includes(skill.name)) {
-      // Phase 14: Incidental Penalty / Primary Boost
-      // If the keyword match is purely in the contextual clause (e.g. "using Redis")
-      // we reduce the weight. If it's in the primary clause, we keep/boost it.
       let weight = affinity.weight;
-      if (!contextualTokens) console.error('contextualTokens is undefined!', { intent });
-      if (!primaryTokens) console.error('primaryTokens is undefined!', { intent });
       if (contextualTokens.has(keywordMatch) && !primaryTokens.has(keywordMatch)) {
-        weight = Math.max(1, weight - 2); // Demote incidental technologies
+        weight = Math.max(1, weight - 2);
       } else if (primaryTokens.has(keywordMatch)) {
-        weight += 1; // Boost primary responsibilities
+        weight += 1;
       }
 
       score += weight;
@@ -797,14 +1625,89 @@ function scoreSkill(skill, task, fileExts, taskTokens) {
     }
   }
 
-  // Phase 14: Negative Evidence Penalty
+  // Phase 14: Negative Evidence Penalty (boundary-matched against positive-intent text)
   if (skill.responsibility && skill.responsibility.negative) {
     for (const neg of skill.responsibility.negative) {
-      if (taskLower.includes(neg)) {
+      if (matchesTokenBoundary(evalText, neg)) {
         score -= 10; // Heavy penalty for explicitly forbidden contexts
         signals.concept.push(`negative:${neg}`);
       }
     }
+  }
+
+  // Reduced-motion, scrollytelling & core UI architectural co-specialists
+  if (!negatedMotion && taskCtx.hasReducedMotionReq) {
+    if (skill.name === 'accessible-animation') {
+      score += 6;
+      signals.domain.push('reduced-motion-mandate');
+    } else if (skill.name === 'ui-accessibility-engineer') {
+      score += 8;
+      signals.domain.push('reduced-motion-a11y-mandate');
+    }
+  }
+  if (!negatedMotion && taskCtx.hasExplicitMotionIntent && skill.name === 'ui-interaction-motion-engineer') {
+    score += 7;
+    signals.domain.push('motion-architecture-owner');
+  }
+  if (
+    !negatedMotion &&
+    skill.name === 'animation-on-scroll' &&
+    /\b(?:scrollytelling|scrolltrigger|scroll[- ]driven|sticky chapter|scroll reveal|parallax)\b/i.test(taskLower)
+  ) {
+    score += 6;
+    signals.domain.push('scroll-storytelling');
+  }
+  if (
+    taskCtx.surface === 'frontend' &&
+    skill.name === 'ui-typography-specialist' &&
+    (taskCtx.hasMultilingualOrRtl || /\b(?:landing|editorial|article|portfolio|typography|font|copy|heading)\b/i.test(evalText))
+  ) {
+    score += 5;
+    signals.domain.push('frontend-typography-owner');
+  }
+  if (
+    taskCtx.surface === 'frontend' &&
+    skill.name === 'ui-layout-and-composition-engineer' &&
+    /\b(?:landing|dashboard|design system|storefront|portfolio|layout|grid|composition)\b/i.test(evalText)
+  ) {
+    score += 5;
+    signals.domain.push('frontend-layout-owner');
+  }
+  if (taskCtx.isPricingCheckoutTask && (skill.name === 'ui-conversion-psychology' || skill.name === 'pricing-page' || skill.name === 'ui-accessibility-engineer')) {
+    score += skill.name === 'ui-conversion-psychology' ? 14 : skill.name === 'pricing-page' ? 8 : 5;
+    signals.domain.push('pricing-transparency-a11y');
+  }
+  if (taskCtx.isDataVizTask && (skill.name === 'ui-data-visualization-engineer' || skill.name === 'ui-design-director')) {
+    score += skill.name === 'ui-data-visualization-engineer' ? 16 : 4;
+    signals.domain.push('dataviz-specialist-owner');
+  }
+  if (taskCtx.hasMultilingualOrRtl && (skill.name === 'ui-multilingual-typography' || skill.name === 'ui-typography-specialist')) {
+    score += skill.name === 'ui-multilingual-typography' ? 16 : 5;
+    signals.domain.push('multilingual-typography-owner');
+  }
+  if (taskCtx.isTechnicalDiagramTask && skill.name === 'ui-technical-illustration-engineer') {
+    score += 18;
+    signals.domain.push('technical-illustration-owner');
+  }
+  if (taskCtx.isShaderCanvasTask && skill.name === 'ui-shader-and-creative-canvas') {
+    score += 18;
+    signals.domain.push('shader-creative-canvas-owner');
+  }
+  if (taskCtx.isBrownfieldTask && (skill.name === 'redesign-skill' || skill.name === 'ui-design-system-migration-engineer')) {
+    score += 10;
+    signals.domain.push('brownfield-preservation-owner');
+  }
+  if (taskCtx.isStateHeavyUi && skill.name === 'ui-component-state-engineer') {
+    score += 10;
+    signals.domain.push('state-heavy-ui-owner');
+  }
+  if (taskCtx.isResponsiveWeb && skill.name === 'ui-responsive-engineer') {
+    score += 12;
+    signals.domain.push('responsive-web-owner');
+  }
+  if (taskCtx.hasExplicitUiDeliverable && !taskCtx.isBackendOnly && skill.name === 'ui-implementation-engineer') {
+    score += 5;
+    signals.domain.push('ui-deliverable-anchor');
   }
 
   // 4. Baseline skill safety net
@@ -845,14 +1748,16 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
       : task && typeof task === 'object'
         ? task.task || task.spec || ''
         : String(task || '');
-  const taskTokens = tokenize(taskStr);
+  const sharedIntent = extractIntent(taskStr, files);
+  const taskCtx = sharedIntent.context || detectTaskContext(taskStr, files);
+  const taskTokens = tokenize(taskCtx.sanitizedPrimaryText || taskStr);
   const fileExts = (Array.isArray(files) ? files : [])
     .map(f => path.extname(f).toLowerCase())
     .filter(Boolean);
 
-  // Score every available skill
+  // Score every available skill using shared boundary-aware intent & context
   const scored = skills.map(skill => {
-    const evaluation = scoreSkill(skill, taskStr, fileExts, taskTokens);
+    const evaluation = scoreSkill(skill, taskStr, fileExts, taskTokens, sharedIntent);
     let confidence = 'LOW';
     if (evaluation.score >= 10 || evaluation.signals.explicit.length > 0) confidence = 'HIGH';
     else if (evaluation.score >= 5) confidence = 'MEDIUM';
@@ -897,10 +1802,8 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
       };
       // Tie-breaker: If ambiguous, prefer the skill with a matching responsibility domain
       if (
-        top.skill.responsibility &&
-        top.skill.responsibility.domain &&
-        second.skill.responsibility &&
-        second.skill.responsibility.domain
+        top?.responsibility?.domain &&
+        second?.responsibility?.domain
       ) {
         // Did the top skill have domain signal?
         const topHasDomain = top.signals.domain.length > 0;
@@ -923,12 +1826,29 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
   // Abstention check
   const isConfidentMatch = maxScore >= 3;
 
-  const tier0Cut = Math.max(maxScore * 0.65, 2); // Essential: top 65%+ of max score
-  const tier1Cut = Math.max(maxScore * 0.3, 1); // Supplementary: 30–65%
+  const tier0Cut = Math.max(maxScore * 0.45, 2); // Essential: top 45%+ of max score without starving co-specialists
+  const tier1Cut = Math.max(maxScore * 0.2, 1); // Supplementary: 20–45% (no rank>10 eviction hole)
 
-  const essential = scored.filter(s => s.score >= tier0Cut).slice(0, 10);
-  const supplementary = scored.filter(s => s.score < tier0Cut && s.score >= tier1Cut).slice(0, 8);
-  const available = scored.filter(s => s.score < tier1Cut && s.score > 0).slice(0, 10);
+  // Family cap: prevent leaf skill packs (e.g., 8 gsap-* or huggingface-* skills) from crowding out core co-specialists in essential
+  const essential = [];
+  const prefixCounts = new Map();
+  for (const s of scored) {
+    if (s.score < tier0Cut) break;
+    const fam = /^(gsap|huggingface|hf)-/.exec(s.name)?.[1] || null;
+    if (fam) {
+      const cnt = prefixCounts.get(fam) || 0;
+      if (cnt >= 3) continue;
+      prefixCounts.set(fam, cnt + 1);
+    }
+    essential.push(s);
+    if (essential.length >= 10) break;
+  }
+  const essentialSet = new Set(essential.map(s => s.name));
+  const supplementary = scored.filter(s => !essentialSet.has(s.name) && s.score >= tier1Cut).slice(0, 8);
+  const supplementarySet = new Set(supplementary.map(s => s.name));
+  const available = scored
+    .filter(s => !essentialSet.has(s.name) && !supplementarySet.has(s.name) && s.score > 0)
+    .slice(0, 10);
 
   // Primary and Supporting distinction
   const primarySkills = essential.filter(
@@ -969,6 +1889,36 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
       : 'CONFIDENT_MATCH'
     : 'NO_CONFIDENT_MATCH';
 
+  const proposedSpecialistsAdvisory = getProposedSpecialistsAdvisory(taskCtx);
+  const agentHandoffs = new Set();
+  for (const aff of DOMAIN_AFFINITIES) {
+    if (aff.agentHandoffs && aff.keywords.some(k => matchesTokenBoundary(taskCtx.sanitizedPrimaryText, k))) {
+      for (const a of aff.agentHandoffs) agentHandoffs.add(a);
+    }
+  }
+
+  let typedGraphClosure = null;
+  try {
+    const resolverPath = path.resolve(__dirname, '../../src/execution/skill_graph_resolver.js');
+    if (fs.existsSync(resolverPath) && essential.length > 0) {
+      const repoRoot = path.resolve(resolverPath, '../../..');
+      const { resolveTypedSkillGraph } = require(resolverPath);
+      const gr = resolveTypedSkillGraph(essential.map(s => s.name), {}, repoRoot);
+      typedGraphClosure = {
+        status: gr.status,
+        complementaryTraversalDepth: gr.complementaryTraversalDepth,
+        totalResolved: gr.totalResolved,
+        resolvedSkills: gr.resolvedSkills,
+        estimatedTokens: gr.estimatedTokens,
+        sharedReferencesTokens: gr.sharedReferencesTokens || 0,
+        sharedReferences: gr.sharedReferences || [],
+        budgetExceeded: Boolean(gr.budgetExceeded),
+      };
+    }
+  } catch {
+    typedGraphClosure = null;
+  }
+
   // For small models: collapse supplementary into available
   if (model === 'small') {
     return {
@@ -982,6 +1932,10 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
       available: [...supplementary, ...available].slice(0, 8),
       scores: buildScoreMap(scored),
       trace,
+      surfaceContext: taskCtx.surface,
+      proposedSpecialistsAdvisory,
+      agentHandoffs: [...agentHandoffs],
+      typedGraphClosure,
     };
   }
 
@@ -996,6 +1950,10 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
     available,
     scores: buildScoreMap(scored),
     trace,
+    surfaceContext: taskCtx.surface,
+    proposedSpecialistsAdvisory,
+    agentHandoffs: [...agentHandoffs],
+    typedGraphClosure,
   };
 }
 
@@ -1106,92 +2064,227 @@ function formatPrompt(task, model, selection) {
     'Level 0 skills contain full rule sets. Level 1 skills contain key rules only.',
     'Treat ALL injected rules as mandatory constraints, not suggestions.',
     '',
+    '## Shared Governance Contract (1x Central Header)',
+    '- Pre-Flight: Inspect callers, imports, and existing schemas before editing.',
+    '- Anti-Hallucination & Verification-Before-Completion: Verify APIs/packages locally and run tests after edits; never fabricate results.',
+    '- Security & Human Gate: Validate boundaries/queries and require confirmation for risky actions.',
+    '',
     '---',
     '',
   ];
 
-  // Token limits (approx 4 chars per token)
-  const maxChars = (selection.maxTokenLimit || (model === 'large' ? 12000 : 4000)) * 4;
-  let currentChars = lines.join('\n').length;
-  let truncated = false;
-
-  if (selection.essential.length) {
-    lines.push('## Level 0 — Essential Skills (Full Context)');
-    lines.push('');
-    for (const s of selection.essential) {
-      if (truncated) break;
-      const header = `### Skill: ${s.name}\n\n`;
-      const content = model === 'large' ? s.content || s.keyRules : s.keyRules;
-      const footer = '\n\n---\n\n';
-
-      const payload = header + content + footer;
-      if (currentChars + payload.length > maxChars) {
-        // Enforce hard bound
-        const allowedLength = maxChars - currentChars - 100; // 100 for safety buffer
-        if (allowedLength > 200) {
-          lines.push(
-            payload.slice(0, allowedLength) + '\n\n...[TRUNCATED BY TOKEN LIMIT]...\n\n---\n\n',
-          );
-          currentChars += allowedLength;
-        }
-        truncated = true;
-        break;
-      } else {
-        lines.push(header.trim());
-        lines.push('');
-        lines.push(content);
-        lines.push('');
-        lines.push('---');
-        lines.push('');
-        currentChars += payload.length;
-      }
-    }
+  // Phase 6: Dynamic Provisional Profile + Complete Serialized Composition Accounting
+  const hasExplicitBudget =
+    selection.maxTokenLimit !== undefined && selection.maxTokenLimit !== null;
+  if (
+    hasExplicitBudget &&
+    (typeof selection.maxTokenLimit !== 'number' ||
+      !Number.isFinite(selection.maxTokenLimit) ||
+      selection.maxTokenLimit < 0)
+  ) {
+    return `STATUS: INVALID_BUDGET\nInvalid maxTokenLimit=${String(selection.maxTokenLimit)} (must be finite non-negative number or null/undefined).`;
+  }
+  const budgetMode = selection.budgetMode === 'HARD_CEILING' ? 'HARD_CEILING' : 'SOFT_TARGET';
+  if (hasExplicitBudget && selection.maxTokenLimit === 0) {
+    return [
+      '# Tribunal Context Broker — Injected Skills',
+      `# Task: ${task}`,
+      `# Budget Mode: ${budgetMode}`,
+      'STATUS: BUDGET_EXCEEDED_MANDATORY',
+      'Reason: EXPLICIT_ZERO_BUDGET_REFUSED (maxTokenLimit=0 cannot accommodate header, governance, or mandatory skills; zero does NOT mean unlimited).',
+    ].join('\n');
   }
 
-  if (model === 'large' && selection.supplementary.length) {
-    lines.push('## Level 1 — Supplementary Skills (Key Rules)');
-    lines.push('');
-    for (const s of selection.supplementary) {
-      if (truncated) break;
-      const header = `### Skill: ${s.name} (condensed)\n\n`;
-      const content = s.keyRules;
-      const footer = '\n\n---\n\n';
-
-      const payload = header + content + footer;
-      if (currentChars + payload.length > maxChars) {
-        // Enforce hard bound
-        const allowedLength = maxChars - currentChars - 100;
-        if (allowedLength > 200) {
-          lines.push(
-            payload.slice(0, allowedLength) + '\n\n...[TRUNCATED BY TOKEN LIMIT]...\n\n---\n\n',
-          );
-          currentChars += allowedLength;
-        }
-        truncated = true;
-        break;
-      } else {
-        lines.push(header.trim());
-        lines.push('');
-        lines.push(content);
-        lines.push('');
-        lines.push('---');
-        lines.push('');
-        currentChars += payload.length;
-      }
-    }
-  }
-
-  if (selection.available.length) {
-    lines.push('## Level 2 — Available Skills (Reference Names Only)');
-    lines.push('');
-    lines.push('The following skills are relevant but not injected to maintain context density.');
-    lines.push(
-      'Request their full content if needed: ' + selection.available.map(s => s.name).join(', '),
+  const profileObj =
+    selection.contextProfile ||
+    selectContextProfile(
+      { surface: selection.surfaceContext },
+      { model, profile: selection.profileName, maxTokenLimit: hasExplicitBudget ? selection.maxTokenLimit : null },
     );
-    lines.push('');
+
+  const effectiveLimit = hasExplicitBudget
+    ? selection.maxTokenLimit
+    : profileObj.maxTokens !== null
+      ? profileObj.maxTokens
+      : model === 'large'
+        ? 12000
+        : 4000;
+
+  // Separate header/governance strings cleanly for exact composition accounting
+  const headerBlock = [
+    '# Tribunal Context Broker — Injected Skills',
+    `# Task: ${task}`,
+    `# Model tier: ${model}`,
+    `# Adaptive Profile: ${profileObj.name} (${profileObj.provenance || 'PROVISIONAL_ENGINEERING_HYPOTHESIS'})`,
+    `# Budget Mode: ${budgetMode}`,
+    `# Effective Limit (heuristic est): ${effectiveLimit}`,
+    `# Generated: ${new Date().toISOString()}`,
+    '',
+    '## Instructions for the AI',
+    'The following skills are ordered by relevance to the current task.',
+    'Level 0 skills contain full (or L1-compact when constrained) actionable rules. Level 1 skills contain key rules only.',
+    'Treat ALL injected rules as mandatory constraints, not suggestions.',
+  ].join('\n');
+
+  const govBlock = [
+    '## Shared Governance Contract (1x Central Header)',
+    '- Pre-Flight: Inspect callers, imports, and existing schemas before editing.',
+    '- Anti-Hallucination & Verification-Before-Completion: Verify APIs/packages locally and run tests after edits; never fabricate results.',
+    '- Security & Human Gate: Validate boundaries/queries and require confirmation for risky actions.',
+  ].join('\n');
+
+  const availBlock = selection.available.length
+    ? [
+        '## Level 2 — Available Skills (Reference Names Only)',
+        '',
+        'The following skills are relevant but not injected to maintain context density.',
+        'Request their full content if needed: ' + selection.available.map(s => s.name).join(', '),
+      ].join('\n')
+    : '';
+
+  const baseHeader = `${headerBlock}\n\n${govBlock}\n\n---\n\n`;
+  const essParts = [];
+  const supParts = [];
+  const seenSkills = new Set();
+  const omittedNames = [];
+  let minRequiredTok = estimateHeuristicTokens(baseHeader);
+  let essentialInjected = 0;
+
+  const assemble = (eArr, sArr, availStr, footerStr) => {
+    const chunks = [baseHeader.trimEnd()];
+    if (eArr.length) chunks.push('## Level 0 — Essential Skills\n\n' + eArr.join('\n\n---\n\n'));
+    if (sArr.length) chunks.push('## Level 1 — Supplementary Skills (Key Rules)\n\n' + sArr.join('\n\n---\n\n'));
+    if (availStr) chunks.push(availStr);
+    if (footerStr) chunks.push(footerStr);
+    return ensureBalancedFences(chunks.join('\n\n') + '\n');
+  };
+
+  // Atomic packing — NEVER slice mid-sentence or mid-code-block!
+  const essentialBudgetCount =
+    hasExplicitBudget || profileObj.maxEssentialSkills === undefined
+      ? selection.essential.length
+      : Math.max(1, Math.min(selection.essential.length, profileObj.maxEssentialSkills));
+
+  let budgetExceeded = false;
+  for (let i = 0; i < selection.essential.length; i++) {
+    const s = selection.essential[i];
+    if (seenSkills.has(s.name)) continue;
+    seenSkills.add(s.name);
+
+    const l2Body =
+      model === 'large'
+        ? ensureBalancedFences(stripBoilerplateLossless(s.content || '', { preserveActivationBoundaries: true }) || s.keyRules || '')
+        : ensureBalancedFences(s.keyRules || '');
+    const l1Body = ensureBalancedFences(s.keyRules || l2Body.slice(0, 1000));
+    const l2Entry = `### Skill: ${s.name}\n\n${l2Body}`;
+    const l1Entry = `### Skill: ${s.name} (L1 essential)\n\n${l1Body}`;
+
+    if (i === 0) minRequiredTok = estimateHeuristicTokens(assemble([l1Entry], [], '', ''));
+
+    // Try L2 first if allowed, then atomic L1 fallback if L2 exceeds effectiveLimit
+    const trialL2 = assemble([...essParts, l2Entry], supParts, availBlock, '');
+    const trialL2Tok = estimateHeuristicTokens(trialL2);
+    if (i < essentialBudgetCount && trialL2Tok <= effectiveLimit) {
+      essParts.push(l2Entry);
+      essentialInjected++;
+    } else {
+      const trialL1 = assemble([...essParts, l1Entry], supParts, availBlock, '');
+      const trialL1Tok = estimateHeuristicTokens(trialL1);
+      if (trialL1Tok <= effectiveLimit) {
+        essParts.push(l1Entry);
+        essentialInjected++;
+      } else if (budgetMode === 'SOFT_TARGET' && essentialInjected === 0) {
+        // Soft target preserves first mandatory skill atomically and discloses overflow
+        essParts.push(l1Entry);
+        essentialInjected++;
+        budgetExceeded = true;
+      } else {
+        omittedNames.push(s.name);
+        if (essentialInjected === 0) budgetExceeded = true;
+      }
+    }
   }
 
-  return lines.join('\n');
+  if (model === 'large' && profileObj.includeSupplementary !== false && selection.supplementary.length) {
+    for (const s of selection.supplementary) {
+      if (seenSkills.has(s.name)) continue;
+      seenSkills.add(s.name);
+      const entry = `### Skill: ${s.name} (condensed)\n\n${ensureBalancedFences(s.keyRules || '')}`;
+      const trial = assemble(essParts, [...supParts, entry], availBlock, '');
+      if (estimateHeuristicTokens(trial) <= effectiveLimit) {
+        supParts.push(entry);
+      } else {
+        omittedNames.push(s.name);
+      }
+    }
+  }
+
+  let footerBlock = '';
+  if (budgetExceeded && essentialInjected === 0 && budgetMode === 'HARD_CEILING') {
+    const errPayload = [
+      '# Tribunal Context Broker — Injected Skills',
+      `# Task: ${task}`,
+      `# Adaptive Profile: ${profileObj.name}`,
+      `# Budget Mode: HARD_CEILING`,
+      `# Effective Limit (heuristic est): ${effectiveLimit}`,
+      'STATUS: BUDGET_EXCEEDED_MANDATORY',
+      `Minimum estimated tokens required for header + governance + first atomic L1 skill: ~${minRequiredTok} (requested=${effectiveLimit}).`,
+      'Silent mid-instruction truncation refused.',
+    ].join('\n');
+    selection._composition = measureComposition({
+      discoveryHeader: errPayload,
+      fullSerialized: errPayload,
+    });
+    return errPayload;
+  }
+  if (omittedNames.length > 0) {
+    const candFooter = `## Context Budget Notice\nOmitted (atomic, non-truncated): ${omittedNames.join(', ')}`;
+    const withFooter = assemble(essParts, supParts, availBlock, candFooter);
+    if (budgetMode !== 'HARD_CEILING' || estimateHeuristicTokens(withFooter) <= effectiveLimit) {
+      footerBlock = candFooter;
+    }
+  }
+
+  let finalOut = assemble(essParts, supParts, availBlock, footerBlock);
+  // HARD_CEILING final safety check: drop available inventory before overflowing; SOFT_TARGET discloses overflow explicitly
+  if (estimateHeuristicTokens(finalOut) > effectiveLimit) {
+    if (budgetMode === 'HARD_CEILING') {
+      const noAvail = assemble(essParts, supParts, '', footerBlock);
+      if (estimateHeuristicTokens(noAvail) <= effectiveLimit) {
+        finalOut = noAvail;
+      } else {
+        const noFooter = assemble(essParts, supParts, '', '');
+        if (estimateHeuristicTokens(noFooter) <= effectiveLimit) {
+          finalOut = noFooter;
+        } else {
+          return [
+            '# Tribunal Context Broker — Injected Skills',
+            `# Task: ${task}`,
+            `# Budget Mode: HARD_CEILING`,
+            `# Effective Limit (heuristic est): ${effectiveLimit}`,
+            'STATUS: BUDGET_EXCEEDED_MANDATORY',
+            `Complete serialized payload (~${estimateHeuristicTokens(finalOut)} est tok) exceeds HARD_CEILING=${effectiveLimit}.`,
+          ].join('\n');
+        }
+      }
+    } else {
+      const ovTok = estimateHeuristicTokens(finalOut) - effectiveLimit;
+      const ovNotice = `STATUS: SOFT_TARGET_OVERFLOW (+${ovTok} heuristic est tok over provisional target=${effectiveLimit}; atomic mandatory knowledge preserved).`;
+      footerBlock = footerBlock ? `${footerBlock}\n${ovNotice}` : `## Context Budget Notice\n${ovNotice}`;
+      finalOut = assemble(essParts, supParts, availBlock, footerBlock);
+    }
+  }
+
+  selection._composition = measureComposition({
+    discoveryHeader: headerBlock,
+    governance: govBlock,
+    essentialSkills: essParts.join('\n\n---\n\n'),
+    supplementarySkills: supParts.join('\n\n---\n\n'),
+    availableInventory: availBlock,
+    diagnosticFooter: footerBlock,
+    fullSerialized: finalOut,
+  });
+  return finalOut;
 }
 
 // ── Built-in demo ─────────────────────────────────────────────────────────────
@@ -1262,18 +2355,44 @@ function broker(task, files = [], model = 'large', agentDir = null) {
   let filesArr = files;
   let modelStr = model;
 
+  let maxTokenLimit = null;
+  let budgetMode = 'SOFT_TARGET';
+  let profileName = null;
+
   if (typeof task === 'object' && task !== null) {
     taskStr = task.task || task.spec || '';
     if (task.files) filesArr = task.files;
     if (task.file) filesArr = [task.file];
     if (task.model) modelStr = task.model;
+    if (task.maxTokenLimit !== undefined && task.maxTokenLimit !== null) {
+      maxTokenLimit = task.maxTokenLimit;
+    }
+    if (task.budgetMode === 'HARD_CEILING' || task.budgetMode === 'SOFT_TARGET') {
+      budgetMode = task.budgetMode;
+    }
+    if (typeof task.profile === 'string') profileName = task.profile;
   }
 
   const resolvedAgentDir = agentDir || findAgentDir();
   const skills = loadSkills(resolvedAgentDir);
   const selection = selectSkills(taskStr, filesArr, modelStr, skills);
+  const taskCtx = detectTaskContext(taskStr, filesArr);
+  const contextProfile = selectContextProfile(taskCtx, {
+    model: modelStr,
+    profile: profileName,
+    maxTokenLimit: typeof maxTokenLimit === 'number' ? maxTokenLimit : null,
+  });
+  if (maxTokenLimit !== null) selection.maxTokenLimit = maxTokenLimit;
+  selection.budgetMode = budgetMode;
+  selection.profileName = profileName;
+  selection.contextProfile = contextProfile;
   const promptText = formatPrompt(taskStr, modelStr, selection);
-  return { ...selection, promptText };
+  return {
+    ...selection,
+    contextProfile,
+    composition: selection._composition || null,
+    promptText,
+  };
 }
 
 /**
@@ -1378,20 +2497,39 @@ function formatPipelineBuild(task, pipelineResult) {
 }
 
 function resolveContext(opts = {}) {
-  let task = '';
-  let files = [];
-  let model = 'large';
-  let agentDir = null;
-
   if (typeof opts === 'string') {
-    task = opts;
-  } else if (opts && typeof opts === 'object') {
-    task = opts.task || opts.spec || '';
-    files = opts.files || (opts.file ? [opts.file] : []);
-    model = opts.model || 'large';
-    agentDir = opts.agentDir || null;
+    return broker(opts, [], 'large', null);
   }
-  return broker(task, files, model, agentDir);
+  if (opts && typeof opts === 'object') {
+    const files = opts.files || (opts.file ? [opts.file] : []);
+    const model = opts.model || 'large';
+    const agentDir = opts.agentDir || null;
+    return broker(opts, files, model, agentDir);
+  }
+  return broker('', [], 'large', null);
+}
+
+/**
+ * Stateful progressive context expansion helper — retrieves additional skills & L3 refs
+ * only when execution triggers fire, deduplicating against already-delivered state.
+ */
+function expandContextOnDemand(state, triggerKey, agentDir = null) {
+  const activeState = state || createExpansionState();
+  const plan = planExpansion(activeState, triggerKey);
+  if (plan.status !== 'EXPANDED') return { ...plan, skills: [], references: [], state: activeState };
+  const resolvedAgentDir = agentDir || findAgentDir();
+  const allSkills = loadSkills(resolvedAgentDir);
+  const byName = new Map(allSkills.map(s => [s.name, s]));
+  const retrievedSkills = plan.newSkills
+    .map(n => byName.get(n))
+    .filter(Boolean)
+    .map(s => ({
+      name: s.name,
+      content: ensureBalancedFences(s.keyRules || stripBoilerplateLossless(s.content || '')),
+      estTokens: estimateHeuristicTokens(s.keyRules || s.content || ''),
+    }));
+  const retrievedRefs = plan.newRefs.map(r => loadL3Reference(r, resolvedAgentDir));
+  return { ...plan, skills: retrievedSkills, references: retrievedRefs, state: activeState };
 }
 
 module.exports = {
@@ -1406,6 +2544,12 @@ module.exports = {
   extractKeyRules,
   tryNativeContextBroker,
   formatPrompt,
+  buildProgressiveSkillLayers,
+  loadL3Reference,
+  expandContextOnDemand,
+  createExpansionState,
+  CONTEXT_PROFILES,
+  selectContextProfile,
 };
 
 // ── CLI Entry ─────────────────────────────────────────────────────────────────

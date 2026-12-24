@@ -79,12 +79,54 @@ fn is_duplicate(content: &str, file_text: &str, threshold: f64) -> bool {
 }
 
 pub fn optimize_skill_step(skill_path: &str, edits_json: &str, budget: u32) -> Result<String> {
-    let repo_root = match crate::commands::sdd::find_repo_root() {
-        Ok(r) => r,
-        Err(_) => std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
+    optimize_skill_step_with_cwd(skill_path, edits_json, budget, None)
+}
+
+pub fn optimize_skill_step_with_cwd(
+    skill_path: &str,
+    edits_json: &str,
+    budget: u32,
+    cwd: Option<&str>,
+) -> Result<String> {
+    let repo_root = match cwd {
+        Some(dir) if !dir.trim().is_empty() => {
+            let p = Path::new(dir);
+            if !p.exists() || !p.is_dir() {
+                anyhow::bail!("Working directory not found: {dir}");
+            }
+            crate::commands::security::assert_no_symlink(p)?;
+            crate::commands::security::strip_verbatim_prefix(
+                &p.canonicalize()
+                    .with_context(|| format!("Failed to resolve working directory: {dir}"))?,
+            )
+        }
+        _ => match crate::commands::sdd::find_repo_root() {
+            Ok(r) => r,
+            Err(_) => std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
+        },
     };
-    let verified_path =
-        crate::commands::security::assert_within_root(&repo_root, Path::new(skill_path))?;
+    let skills_root = repo_root.join(".agent").join("skills");
+    let raw_target = Path::new(skill_path);
+    let skill_target = if raw_target.is_absolute() {
+        raw_target.to_path_buf()
+    } else {
+        let normalized_rel = skill_path.replace('\\', "/");
+        if normalized_rel == ".agent"
+            || normalized_rel.starts_with(".agent/")
+            || normalized_rel.starts_with("./.agent/")
+        {
+            repo_root.join(raw_target)
+        } else {
+            skills_root.join(raw_target)
+        }
+    };
+    let verified_path = crate::commands::security::assert_within_root(&skills_root, &skill_target)?;
+    if verified_path == skills_root || verified_path.is_dir() {
+        anyhow::bail!(
+            "Path security violation: Skill target must be a file inside .agent/skills"
+        );
+    }
+    crate::commands::security::assert_no_symlink(&verified_path)?;
     let path = verified_path.as_path();
     let skill_name = path
         .parent()
@@ -243,8 +285,20 @@ pub fn optimize_skill_step(skill_path: &str, edits_json: &str, budget: u32) -> R
     }
 
     if applied_count > 0 {
-        fs::write(path, &final_content)
-            .with_context(|| format!("Failed to write updated skill file to {skill_path}"))?;
+        let lock_path = skills_root.join(".optimize-step.lock");
+        let mut lock_guard = crate::commands::ownership_lock::acquire_ownership_lock(
+            &lock_path,
+            crate::commands::ownership_lock::DEFAULT_TTL_MS,
+            crate::commands::ownership_lock::DEFAULT_WAIT_TIMEOUT_MS,
+            "optimize-step",
+        )?;
+        let write_res = crate::commands::ownership_lock::write_file_atomic(
+            path,
+            final_content.as_bytes(),
+            Some(&lock_guard),
+        );
+        let _ = lock_guard.release();
+        write_res.with_context(|| format!("Failed to write updated skill file to {skill_path}"))?;
     }
 
     let report_json = serde_json::json!({
@@ -291,5 +345,55 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("Path security violation"));
+
+        let agent_escape = optimize_skill_step(".agent/rules/GEMINI.md", "[]", 5);
+        assert!(agent_escape.is_err());
+        assert!(agent_escape
+            .unwrap_err()
+            .to_string()
+            .contains("Path security violation"));
+    }
+
+    #[test]
+    fn test_optimize_skill_step_with_cwd_and_atomic_lock() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "tk-opt-cwd-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let skill_dir = tmp_dir.join(".agent").join("skills").join("demo-skill");
+        fs::create_dir_all(&skill_dir).unwrap();
+        let skill_file = skill_dir.join("SKILL.md");
+        fs::write(&skill_file, "# Demo\n\nBasic rule.\n").unwrap();
+
+        let edits = serde_json::json!([{
+            "op": "append",
+            "content": "## Anti-Patterns\n- ❌ Never interpolate SQL\n- ✅ Use parameterized queries\n```rust\nlet q = sqlx::query(\"SELECT 1\");\n```",
+            "support_count": 3,
+            "source_type": "failure"
+        }])
+        .to_string();
+
+        let res_str = optimize_skill_step_with_cwd(
+            "demo-skill/SKILL.md",
+            &edits,
+            2,
+            Some(tmp_dir.to_str().unwrap()),
+        )
+        .unwrap();
+        let res: serde_json::Value = serde_json::from_str(&res_str).unwrap();
+        assert_eq!(res["success"], true);
+        assert_eq!(res["applied_count"], 1);
+        assert!(fs::read_to_string(&skill_file)
+            .unwrap()
+            .contains("Never interpolate SQL"));
+        assert!(!tmp_dir
+            .join(".agent")
+            .join("skills")
+            .join(".optimize-step.lock")
+            .exists());
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

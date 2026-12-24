@@ -5,13 +5,49 @@ const __importDefault = function (mod) {
 Object.defineProperty(exports, '__esModule', { value: true });
 exports.cmdInit = cmdInit;
 exports.generateIDEBridges = generateIDEBridges;
+exports.isContaminantPayloadEntry = isContaminantPayloadEntry;
+exports.createPayloadFilter = createPayloadFilter;
 const fs_1 = __importDefault(require('fs'));
 const path_1 = __importDefault(require('path'));
+const crypto_1 = __importDefault(require('crypto'));
 const logger_1 = require('../utils/logger');
 const fs_2 = require('../utils/fs');
 const helpers_1 = require('../utils/helpers');
 const hasher_1 = require('../utils/hasher');
-const { ActionTree } = require('../tui');
+
+const COPY_HASH_CONCURRENCY = 32;
+const MAX_PAYLOAD_DEPTH = 20;
+
+const RUNTIME_AGENT_DIRS = new Set([
+  'history',
+  '.tribunal',
+  '.backups',
+  'cache',
+  'plans',
+  'evolution',
+  'controlled-writes',
+  'transactions',
+  'correction-runs',
+  'evidence',
+  'memory',
+  'sessions',
+  'logs',
+  'intelligence',
+]);
+
+const RUNTIME_NESTED_DIRS = new Set([
+  '__pycache__',
+  '.tribunal',
+  '.backups',
+  'wal',
+  'snapshots',
+  'tokens',
+  'quarantine',
+  'undo',
+  'preserved',
+]);
+
+const RUNTIME_AGENT_FILES = new Set(['data/skill_certification_ledger.jsonl']);
 
 // Core agents to install in --minimal mode
 const CORE_AGENTS = new Set([
@@ -28,8 +64,7 @@ const CORE_AGENTS = new Set([
   'explorer-agent.md',
   'project-planner.md',
   'test-engineer.md',
-  'ui-ux-auditor.md',
-  'ui-visual-auditor.md',
+  'frontend-reviewer.md',
   'accessibility-reviewer.md',
   'ux-reviewer.md',
   'visual-reviewer.md',
@@ -64,6 +99,231 @@ const CORE_SKILLS = new Set([
 exports.CORE_AGENTS = CORE_AGENTS;
 exports.CORE_SKILLS = CORE_SKILLS;
 
+/**
+ * Determine whether a file or directory entry inside `.agent/` is runtime state,
+ * Python bytecode, or sensitive secret/custody material that must never be copied.
+ */
+function isContaminantPayloadEntry(name, relPath, isDir, isTopLevel = false) {
+  if (isDir) {
+    if (isTopLevel && RUNTIME_AGENT_DIRS.has(name)) return true;
+    return RUNTIME_NESTED_DIRS.has(name);
+  }
+
+  if (RUNTIME_AGENT_FILES.has(relPath)) return true;
+  if (name === '.manifest.json') return true;
+
+  if (/\.(?:bak|key|pem|p12|pfx|lock|log|pyc|pyo|pyd)$/i.test(name)) {
+    return true;
+  }
+
+  if (
+    name === 'wal.json' ||
+    name.endsWith('.wal.json') ||
+    name.startsWith('.custody_key') ||
+    name === 'custody_state.json' ||
+    name === 'consumed_tokens.json' ||
+    name === 'consumed_approvals.json' ||
+    name.startsWith('approval_token') ||
+    name === '.memory.idx' ||
+    name === '.memory.tombstones.json' ||
+    name === 'session.jsonl' ||
+    name === '.agent_session.json' ||
+    /^seg-.*\.jsonl$/i.test(name) ||
+    /^telemetry.*\.jsonl$/i.test(name)
+  ) {
+    return true;
+  }
+
+  if (name === '.env' || (name.startsWith('.env.') && name !== '.env.example')) {
+    return true;
+  }
+
+  if (
+    /^id_rsa/i.test(name) ||
+    /^secrets?\./i.test(name) ||
+    /_secret|-secret/i.test(name) ||
+    /secret.*\.(?:txt|json|ya?ml|env|ini|conf|cfg|toml)$/i.test(name)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function createPayloadFilter(agentSrc, isMinimal = false) {
+  const resolvedAgentSrc = path_1.default.resolve(agentSrc);
+  return (name, parentDir, isDir) => {
+    const isTopLevel = path_1.default.resolve(parentDir) === resolvedAgentSrc;
+    const rel = path_1.default
+      .relative(resolvedAgentSrc, path_1.default.join(parentDir, name))
+      .replace(/\\/g, '/');
+    if (isContaminantPayloadEntry(name, rel, isDir, isTopLevel)) {
+      return false;
+    }
+    if (!isMinimal) return true;
+    const parentName = path_1.default.basename(parentDir);
+    if (isDir && parentName === 'skills') return CORE_SKILLS.has(name);
+    if (!isDir && parentName === 'agents') return CORE_AGENTS.has(name);
+    return true;
+  };
+}
+
+/**
+ * Single-walk filtered copy + SHA-256 manifest hashing with bounded concurrency.
+ * Reads each payload file once into memory, computes SHA-256, and writes destination.
+ */
+async function copyAndHashPayload(agentSrc, agentDest, filter) {
+  /** @type {Record<string, string>} */
+  const manifest = {};
+  const counts = {
+    copied: 0,
+    agentsCount: 0,
+    workflowsCount: 0,
+    skillsCount: 0,
+    scriptsCount: 0,
+  };
+
+  const agentsRoot = path_1.default.join(agentSrc, 'agents');
+  const workflowsRoot = path_1.default.join(agentSrc, 'workflows');
+  const skillsRoot = path_1.default.join(agentSrc, 'skills');
+  const scriptsRoot = path_1.default.join(agentSrc, 'scripts');
+
+  async function walk(srcDir, destDir, depth) {
+    if (depth > MAX_PAYLOAD_DEPTH) {
+      throw new Error(`Maximum directory copy depth (${MAX_PAYLOAD_DEPTH}) exceeded at: ${srcDir}`);
+    }
+
+    const [, entries] = await Promise.all([
+      fs_1.default.promises.mkdir(destDir, { recursive: true }),
+      fs_1.default.promises.readdir(srcDir, { withFileTypes: true }),
+    ]);
+
+    const files = [];
+    const dirs = [];
+
+    for (const entry of entries) {
+      const isDir = entry.isDirectory();
+      if (filter && !filter(entry.name, srcDir, isDir)) {
+        (0, logger_1.dbg)(`  skip: ${entry.name}`);
+        continue;
+      }
+      const srcPath = path_1.default.join(srcDir, entry.name);
+      const destPath = path_1.default.join(destDir, entry.name);
+      if (isDir) {
+        if (srcDir === skillsRoot) counts.skillsCount++;
+        dirs.push({ srcPath, destPath });
+      } else {
+        if (srcDir === agentsRoot) counts.agentsCount++;
+        else if (srcDir === workflowsRoot) counts.workflowsCount++;
+        else if (srcDir === scriptsRoot) counts.scriptsCount++;
+        const rel = path_1.default.relative(agentSrc, srcPath).replace(/\\/g, '/');
+        files.push({ srcPath, destPath, rel, name: entry.name });
+      }
+    }
+
+    for (let i = 0; i < files.length; i += COPY_HASH_CONCURRENCY) {
+      const batch = files.slice(i, i + COPY_HASH_CONCURRENCY);
+      const results = await Promise.all(
+        batch.map(async ({ srcPath, destPath, rel, name }) => {
+          const buf = await fs_1.default.promises.readFile(srcPath);
+          const hash = crypto_1.default.createHash('sha256').update(buf).digest('hex');
+          await fs_1.default.promises.writeFile(destPath, buf);
+          (0, logger_1.dbg)(`  copy: ${name}`);
+          return { rel, hash };
+        }),
+      );
+      for (const { rel, hash } of results) {
+        manifest[rel] = hash;
+      }
+      counts.copied += results.length;
+    }
+
+    for (let i = 0; i < dirs.length; i += COPY_HASH_CONCURRENCY) {
+      const dirBatch = dirs.slice(i, i + COPY_HASH_CONCURRENCY);
+      await Promise.all(dirBatch.map(d => walk(d.srcPath, d.destPath, depth + 1)));
+    }
+  }
+
+  await walk(agentSrc, agentDest, 0);
+  return { manifest, counts };
+}
+
+/**
+ * Single-walk source manifest & file path collector for incremental `--force` updates.
+ */
+async function collectAndHashSource(agentSrc, filter) {
+  /** @type {Record<string, string>} */
+  const manifest = {};
+  const filesByRel = new Map();
+
+  async function walk(srcDir, depth) {
+    if (depth > MAX_PAYLOAD_DEPTH) {
+      throw new Error(`Maximum directory walk depth (${MAX_PAYLOAD_DEPTH}) exceeded at: ${srcDir}`);
+    }
+    const entries = await fs_1.default.promises.readdir(srcDir, { withFileTypes: true });
+    const files = [];
+    const dirs = [];
+
+    for (const entry of entries) {
+      const isDir = entry.isDirectory();
+      if (filter && !filter(entry.name, srcDir, isDir)) continue;
+      const fullPath = path_1.default.join(srcDir, entry.name);
+      if (isDir) {
+        dirs.push(fullPath);
+      } else {
+        const rel = path_1.default.relative(agentSrc, fullPath).replace(/\\/g, '/');
+        files.push({ fullPath, rel });
+      }
+    }
+
+    for (let i = 0; i < files.length; i += COPY_HASH_CONCURRENCY) {
+      const batch = files.slice(i, i + COPY_HASH_CONCURRENCY);
+      const results = await Promise.all(
+        batch.map(async ({ fullPath, rel }) => {
+          const hash = await (0, hasher_1.hashFile)(fullPath);
+          return { fullPath, rel, hash };
+        }),
+      );
+      for (const { fullPath, rel, hash } of results) {
+        manifest[rel] = hash;
+        filesByRel.set(rel, fullPath);
+      }
+    }
+
+    for (let i = 0; i < dirs.length; i += COPY_HASH_CONCURRENCY) {
+      const dirBatch = dirs.slice(i, i + COPY_HASH_CONCURRENCY);
+      await Promise.all(dirBatch.map(d => walk(d, depth + 1)));
+    }
+  }
+
+  await walk(agentSrc, 0);
+  return { manifest, filesByRel };
+}
+
+async function copyChangedFiles(filesToCopy, filesByRel, agentDest) {
+  const createdDirs = new Set();
+  let copied = 0;
+
+  for (let i = 0; i < filesToCopy.length; i += COPY_HASH_CONCURRENCY) {
+    const batch = filesToCopy.slice(i, i + COPY_HASH_CONCURRENCY);
+    await Promise.all(
+      batch.map(async rel => {
+        const srcPath = filesByRel.get(rel);
+        if (!srcPath) return;
+        const destPath = path_1.default.join(agentDest, rel);
+        const destDir = path_1.default.dirname(destPath);
+        if (!createdDirs.has(destDir)) {
+          await fs_1.default.promises.mkdir(destDir, { recursive: true });
+          createdDirs.add(destDir);
+        }
+        await fs_1.default.promises.copyFile(srcPath, destPath);
+        copied++;
+      }),
+    );
+  }
+  return copied;
+}
+
 async function cmdInit(flags, quiet = false) {
   if (flags.path && (typeof flags.path !== 'string' || flags.path.includes('\0'))) {
     (0, logger_1.err)('Security Violation: Invalid target path specified.');
@@ -84,100 +344,133 @@ async function cmdInit(flags, quiet = false) {
     (0, logger_1.err)('Cannot run init/update inside the tribunal-kit package itself.');
     (0, logger_1.err)(`Target: ${targetDir}`);
     (0, logger_1.err)(`Package: ${path_1.default.resolve(__dirname, '../..')}`);
-    console.log();
+    if (!quiet) console.log();
     (0, logger_1.dim)('This command is designed to install .agent/ into OTHER projects.');
     (0, logger_1.dim)('Run it from the root of the project you want to set up:');
     (0, logger_1.dim)('  cd /path/to/your-project');
     (0, logger_1.dim)('  npx tribunal-kit init');
-    console.log();
+    if (!quiet) console.log();
     process.exit(1);
   }
 
   // ────────────────────────────────────────────────────────
+  const isMinimal = flags.minimal || false;
+  const payloadFilter = createPayloadFilter(agentSrc, isMinimal);
+
   let diff = null;
   let incremental = false;
+  let precomputedManifest = null;
+  let sourceFilesByRel = null;
 
   if (!dryRun && fs_1.default.existsSync(agentDest) && flags.force) {
     const oldManifest = (0, hasher_1.readManifest)(agentDest);
+    const collected = await collectAndHashSource(agentSrc, payloadFilter);
+    precomputedManifest = collected.manifest;
+    sourceFilesByRel = collected.filesByRel;
+
     if (oldManifest) {
-      const newManifest = await (0, hasher_1.generateManifest)(agentSrc);
-      diff = (0, hasher_1.diffManifests)(oldManifest, newManifest);
-      incremental = true;
-
-      const addCount = diff.added.length;
-      const changeCount = diff.changed.length;
-      const removeCount = diff.removed.length;
-
-      (0, logger_1.log)(
-        `  ${(0, logger_1.c)('cyan', '↻')} ${(0, logger_1.bold)('Performing incremental update...')}`,
-      );
-
-      const addedPart = `${(0, logger_1.c)('green', `[+ ${addCount}]`)} added`;
-      const changedPart = `${(0, logger_1.c)('yellow', `[~ ${changeCount}]`)} changed`;
-      const removedPart = `${(0, logger_1.c)('red', `[- ${removeCount}]`)} removed`;
-      (0, logger_1.log)(`    ${addedPart}   ${changedPart}   ${removedPart}`);
-
-      const totalChanges = addCount + changeCount + removeCount;
-      if (totalChanges > 0) {
-        const maxBarWidth = 30;
-        const addPct = Math.round((addCount / totalChanges) * maxBarWidth);
-        const changePct = Math.round((changeCount / totalChanges) * maxBarWidth);
-        const removePct = Math.max(0, maxBarWidth - addPct - changePct);
-
-        const bar =
-          (0, logger_1.c)('green', '█'.repeat(addPct)) +
-          (0, logger_1.c)('yellow', '█'.repeat(changePct)) +
-          (0, logger_1.c)('red', '█'.repeat(removePct));
-
-        (0, logger_1.log)(`    Syncing: [${bar}] ${totalChanges} files`);
-      }
-
-      const toBackup = [...diff.changed, ...diff.removed];
-      if (toBackup.length > 0) {
-        const backupDir = path_1.default.join(agentDest, '.backups', `backup-${Date.now()}`);
-        fs_1.default.mkdirSync(backupDir, { recursive: true });
-        let backedUpCount = 0;
-        for (const file of toBackup) {
-          const srcPath = path_1.default.join(agentDest, file);
-          const destPath = path_1.default.join(backupDir, file);
-          if (fs_1.default.existsSync(srcPath)) {
-            fs_1.default.mkdirSync(path_1.default.dirname(destPath), { recursive: true });
-            fs_1.default.copyFileSync(srcPath, destPath);
-            backedUpCount++;
-          }
-        }
-        (0, logger_1.log)(
-          `  ${(0, logger_1.c)('gray', '✦')} Backed up ${backedUpCount} modified/removed files ${(0, logger_1.c)('gray', '→')} ${(0, logger_1.c)('gray', '.agent/.backups/')}`,
-        );
-      }
-
-      for (const file of diff.removed) {
-        const target = path_1.default.join(agentDest, file);
-        if (fs_1.default.existsSync(target)) {
-          fs_1.default.rmSync(target);
-        }
-      }
+      diff = (0, hasher_1.diffManifests)(oldManifest, precomputedManifest);
     } else {
+      diff = { added: [], changed: [], removed: [], unchanged: 0 };
+    }
+
+    // Verify actual on-disk hashes in agentDest so modified/corrupted or deleted
+    // .agent/ templates are healed and backed up while preserving custom user files.
+    const alreadyAdded = new Set(diff.added);
+    const alreadyChanged = new Set(diff.changed);
+    const toVerify = Object.keys(precomputedManifest).filter(
+      rel => !alreadyAdded.has(rel) && !alreadyChanged.has(rel),
+    );
+    for (let i = 0; i < toVerify.length; i += COPY_HASH_CONCURRENCY) {
+      const batch = toVerify.slice(i, i + COPY_HASH_CONCURRENCY);
+      const checks = await Promise.all(
+        batch.map(async rel => {
+          const destPath = path_1.default.join(agentDest, rel);
+          try {
+            const diskHash = await (0, hasher_1.hashFile)(destPath);
+            return { rel, state: diskHash === precomputedManifest[rel] ? 'match' : 'changed' };
+          } catch (err) {
+            if (err && err.code === 'ENOENT') {
+              return { rel, state: 'missing' };
+            }
+            return { rel, state: 'changed' };
+          }
+        }),
+      );
+      for (const { rel, state } of checks) {
+        if (state === 'missing') {
+          diff.added.push(rel);
+          if (oldManifest && diff.unchanged > 0) diff.unchanged--;
+        } else if (state === 'changed') {
+          diff.changed.push(rel);
+          if (oldManifest && diff.unchanged > 0) diff.unchanged--;
+        } else if (!oldManifest) {
+          diff.unchanged++;
+        }
+      }
+    }
+
+    incremental = true;
+
+    const addCount = diff.added.length;
+    const changeCount = diff.changed.length;
+    const removeCount = diff.removed.length;
+
+    (0, logger_1.log)(
+      `  ${(0, logger_1.c)('cyan', '↻')} ${(0, logger_1.bold)('Performing incremental update...')}`,
+    );
+
+    const addedPart = `${(0, logger_1.c)('green', `[+ ${addCount}]`)} added`;
+    const changedPart = `${(0, logger_1.c)('yellow', `[~ ${changeCount}]`)} changed`;
+    const removedPart = `${(0, logger_1.c)('red', `[- ${removeCount}]`)} removed`;
+    (0, logger_1.log)(`    ${addedPart}   ${changedPart}   ${removedPart}`);
+
+    const totalChanges = addCount + changeCount + removeCount;
+    if (totalChanges > 0) {
+      const maxBarWidth = 30;
+      const addPct = Math.round((addCount / totalChanges) * maxBarWidth);
+      const changePct = Math.round((changeCount / totalChanges) * maxBarWidth);
+      const removePct = Math.max(0, maxBarWidth - addPct - changePct);
+
+      const bar =
+        (0, logger_1.c)('green', '█'.repeat(addPct)) +
+        (0, logger_1.c)('yellow', '█'.repeat(changePct)) +
+        (0, logger_1.c)('red', '█'.repeat(removePct));
+
+      (0, logger_1.log)(`    Syncing: [${bar}] ${totalChanges} files`);
+    }
+
+    const toBackup = [...diff.changed, ...diff.removed];
+    if (toBackup.length > 0) {
       const backupDir = path_1.default.join(agentDest, '.backups', `backup-${Date.now()}`);
       fs_1.default.mkdirSync(backupDir, { recursive: true });
-      const subdirs = ['agents', 'workflows', 'skills', 'scripts', '.shared', 'rules'];
-      for (const sub of subdirs) {
-        const subPath = path_1.default.join(agentDest, sub);
-        if (fs_1.default.existsSync(subPath)) {
-          await (0, fs_2.copyDir)(subPath, path_1.default.join(backupDir, sub), false);
-          await fs_1.default.promises.rm(subPath, { recursive: true, force: true });
+      let backedUpCount = 0;
+      for (const file of toBackup) {
+        const srcPath = path_1.default.join(agentDest, file);
+        const destPath = path_1.default.join(backupDir, file);
+        if (fs_1.default.existsSync(srcPath)) {
+          fs_1.default.mkdirSync(path_1.default.dirname(destPath), { recursive: true });
+          fs_1.default.copyFileSync(srcPath, destPath);
+          backedUpCount++;
         }
       }
       (0, logger_1.log)(
-        `  ${(0, logger_1.c)('gray', '✦')} Backed up existing configurations ${(0, logger_1.c)('gray', '→')} ${(0, logger_1.c)('gray', '.agent/.backups/')}`,
+        `  ${(0, logger_1.c)('gray', '✦')} Backed up ${backedUpCount} modified/removed files ${(0, logger_1.c)('gray', '→')} ${(0, logger_1.c)('gray', '.agent/.backups/')}`,
       );
+    }
+
+    for (const file of diff.removed) {
+      const target = path_1.default.join(agentDest, file);
+      if (fs_1.default.existsSync(target)) {
+        fs_1.default.rmSync(target);
+      }
     }
   }
 
   (0, helpers_1.banner)(quiet);
   if (dryRun) {
     (0, logger_1.log)((0, logger_1.colorize)('yellow', '  DRY RUN — no files will be written'));
-    console.log();
+    if (!quiet) console.log();
   }
 
   if (!fs_1.default.existsSync(targetDir)) {
@@ -193,7 +486,7 @@ async function cmdInit(flags, quiet = false) {
     (0, logger_1.log)(
       `  ${(0, logger_1.c)('gray', '▸')} Or check status with:    ${(0, logger_1.colorize)('cyan', 'tribunal-kit status')}`,
     );
-    console.log();
+    if (!quiet) console.log();
     process.exit(0);
   }
 
@@ -208,84 +501,89 @@ async function cmdInit(flags, quiet = false) {
     if (!fs_1.default.existsSync(gkEvo)) fs_1.default.writeFileSync(gkEvo, '');
   }
 
-  const isMinimal = flags.minimal || false;
   if (isMinimal) {
     (0, logger_1.log)(
       `  ${(0, logger_1.c)('yellow', '⚡')} ${(0, logger_1.bold)('Minimal mode')} — installing ${CORE_AGENTS.size} core agents and ${CORE_SKILLS.size} core skills only`,
     );
-    console.log();
+    if (!quiet) console.log();
   }
-  const totalFiles = await (0, fs_2.countDir)(agentSrc);
+
   (0, logger_1.dbg)(`Source: ${agentSrc}`);
   (0, logger_1.dbg)(`Target: ${agentDest}`);
-  (0, logger_1.dbg)(`Total source files: ${totalFiles}`);
-  (0, logger_1.log)(
-    `  ${(0, logger_1.c)('gray', '▸')} Scanning ${(0, logger_1.c)('white', String(totalFiles))} files  ${(0, logger_1.c)('gray', '→')}  ${(0, logger_1.c)('gray', agentDest)}`,
-  );
 
   try {
-    const payloadFilter = (name, parentDir, isDir) => {
-      if (parentDir === agentSrc && name === 'history') return false;
-      if (!isMinimal) return true;
-      const parentName = path_1.default.basename(parentDir);
-      if (isDir && parentName === 'skills') return CORE_SKILLS.has(name);
-      if (!isDir && parentName === 'agents') return CORE_AGENTS.has(name);
-      return true;
-    };
-    let filterFunc = payloadFilter;
+    let copied = 0;
+    let manifest = precomputedManifest;
+    let summaryCounts = null;
 
-    if (incremental && diff) {
-      const addedSet = new Set(diff.added);
-      const changedSet = new Set(diff.changed);
-      filterFunc = (name, parentDir, isDir) => {
-        if (!payloadFilter(name, parentDir, isDir)) return false;
-        if (isDir) return true;
-
-        const relativePath = path_1.default
-          .relative(agentSrc, path_1.default.join(parentDir, name))
-          .replace(/\\/g, '/');
-        return addedSet.has(relativePath) || changedSet.has(relativePath);
-      };
+    if (dryRun) {
+      copied = await (0, fs_2.countDir)(agentSrc, payloadFilter);
+      (0, logger_1.dbg)(`Total source files: ${copied}`);
+      (0, logger_1.log)(
+        `  ${(0, logger_1.c)('gray', '▸')} Scanning ${(0, logger_1.c)('white', String(copied))} files  ${(0, logger_1.c)('gray', '→')}  ${(0, logger_1.c)('gray', agentDest)}`,
+      );
+    } else if (incremental && diff && sourceFilesByRel) {
+      const filesToCopy = [...diff.added, ...diff.changed];
+      copied = await copyChangedFiles(filesToCopy, sourceFilesByRel, agentDest);
+      (0, logger_1.log)(
+        `  ${(0, logger_1.c)('gray', '▸')} Synced ${(0, logger_1.c)('white', String(copied))} changed files  ${(0, logger_1.c)('gray', '→')}  ${(0, logger_1.c)('gray', agentDest)}`,
+      );
+    } else {
+      const result = await copyAndHashPayload(agentSrc, agentDest, payloadFilter);
+      manifest = result.manifest;
+      copied = result.counts.copied;
+      summaryCounts = result.counts;
+      (0, logger_1.dbg)(`Total source files: ${copied}`);
+      (0, logger_1.log)(
+        `  ${(0, logger_1.c)('gray', '▸')} Installed ${(0, logger_1.c)('white', String(copied))} files  ${(0, logger_1.c)('gray', '→')}  ${(0, logger_1.c)('gray', agentDest)}`,
+      );
     }
 
-    const copied = await (0, fs_2.copyDir)(agentSrc, agentDest, dryRun, filterFunc);
-
-    if (!dryRun) {
+    if (!dryRun && manifest) {
       try {
-        const manifest = await (0, hasher_1.generateManifest)(agentSrc);
         (0, hasher_1.writeManifest)(agentDest, manifest);
         (0, logger_1.dbg)(`  Manifest saved: ${Object.keys(manifest).length} files hashed`);
       } catch (e) {
         (0, logger_1.dbg)(`  Manifest generation skipped: ${e.message}`);
       }
     }
-    console.log();
+    if (!quiet) console.log();
     if (dryRun) {
       (0, logger_1.ok)(
         `${(0, logger_1.bold)('DRY RUN')} complete — would install ${(0, logger_1.c)('cyan', String(copied))} files`,
       );
       (0, logger_1.dim)(`Target: ${agentDest}`);
     } else {
-      const agentsCount = fs_1.default.readdirSync(path_1.default.join(agentDest, 'agents')).length;
-      const workflowsCount = fs_1.default.readdirSync(
-        path_1.default.join(agentDest, 'workflows'),
-      ).length;
-      const skillsCount = fs_1.default.readdirSync(path_1.default.join(agentDest, 'skills')).length;
-      const scriptsCount = fs_1.default.readdirSync(
-        path_1.default.join(agentDest, 'scripts'),
-      ).length;
+      if (!quiet) {
+        const agentsCount = summaryCounts
+          ? summaryCounts.agentsCount
+          : fs_1.default.readdirSync(path_1.default.join(agentDest, 'agents')).length;
+        const workflowsCount = summaryCounts
+          ? summaryCounts.workflowsCount
+          : fs_1.default.readdirSync(path_1.default.join(agentDest, 'workflows')).length;
+        const skillsCount = summaryCounts
+          ? summaryCounts.skillsCount
+          : fs_1.default.readdirSync(path_1.default.join(agentDest, 'skills')).length;
+        const scriptsCount = summaryCounts
+          ? summaryCounts.scriptsCount
+          : fs_1.default.readdirSync(path_1.default.join(agentDest, 'scripts')).length;
 
-      const tree = new ActionTree();
-      await tree.action('Establishing Anti-Hallucination Barrier', agentDest);
-      await tree.branch(`${agentsCount} Core Specialists active in registry`);
-      await tree.branch(`${skillsCount} Agentic Skills mapped via lazy routing`);
-      await tree.branch(
-        `${workflowsCount} Workflows & ${scriptsCount} Enforcement scripts installed`,
-      );
-      await tree.action('Synthesizing IDE Bridges');
-      await generateIDEBridges(targetDir, agentDest, dryRun, isMinimal);
-      await scaffoldDesignSystem(targetDir, agentSrc, dryRun);
-      tree.complete(`Tribunal-Kit v${pkg.version} initialized successfully at ${targetDir}`);
+        const { ActionTree } = require('../tui/tree');
+        const tree = new ActionTree();
+        await tree.action('Establishing Anti-Hallucination Barrier', agentDest);
+        await tree.branch(`${agentsCount} Core Specialists active in registry`);
+        await tree.branch(`${skillsCount} Agentic Skills mapped via lazy routing`);
+        await tree.branch(
+          `${workflowsCount} Workflows & ${scriptsCount} Enforcement scripts installed`,
+        );
+        await tree.action('Synthesizing IDE Bridges');
+        await generateIDEBridges(targetDir, agentDest, dryRun, isMinimal, { quiet });
+        await scaffoldDesignSystem(targetDir, agentSrc, dryRun);
+        tree.complete(`Tribunal-Kit v${pkg.version} initialized successfully at ${targetDir}`);
+      } else {
+        await generateIDEBridges(targetDir, agentDest, dryRun, isMinimal, { quiet });
+        await scaffoldDesignSystem(targetDir, agentSrc, dryRun);
+      }
 
       if (!quiet && !dryRun) {
         // System-1 Installation Flow
@@ -404,7 +702,7 @@ async function cmdInit(flags, quiet = false) {
         }
       }
     }
-    console.log();
+    if (!quiet) console.log();
   } catch (e) {
     if (e instanceof Error) {
       (0, logger_1.err)(`Failed to install: ${e.message}`);
@@ -415,7 +713,15 @@ async function cmdInit(flags, quiet = false) {
   }
 }
 
-async function generateIDEBridges(targetDir, agentDest, dryRun = false, isMinimal = false) {
+async function generateIDEBridges(
+  targetDir,
+  agentDest,
+  dryRun = false,
+  isMinimal = false,
+  options = {},
+) {
+  const forceOverwrite = Boolean(options && options.force);
+  const quiet = Boolean(options && options.quiet);
   const rulesFilename = isMinimal ? 'kernel.md' : 'GEMINI.md';
   const rulesFile = path_1.default.join(agentDest, 'rules', rulesFilename);
   let rulesContent = '';
@@ -446,8 +752,15 @@ async function generateIDEBridges(targetDir, agentDest, dryRun = false, isMinima
     const dir = path_1.default.dirname(filePath);
     try {
       await fs_1.default.promises.mkdir(dir, { recursive: true });
-      await fs_1.default.promises.stat(filePath);
-      (0, logger_1.dbg)(`  skip (exists): ${path_1.default.basename(filePath)}`);
+      if (!forceOverwrite) {
+        await fs_1.default.promises.stat(filePath);
+        (0, logger_1.dbg)(`  skip (exists): ${path_1.default.basename(filePath)}`);
+        return;
+      }
+      await fs_1.default.promises.writeFile(filePath, content, 'utf8');
+      (0, logger_1.ok)(
+        `${label} → ${(0, logger_1.c)('gray', path_1.default.relative(targetDir, filePath))}`,
+      );
     } catch (statErr) {
       if (statErr && statErr.code === 'ENOENT') {
         await fs_1.default.promises.writeFile(filePath, content, 'utf8');
@@ -515,7 +828,7 @@ async function generateIDEBridges(targetDir, agentDest, dryRun = false, isMinima
     },
   ];
   await Promise.all(bridges.map(b => writeBridge(b.path, b.content, b.label)));
-  console.log();
+  if (!quiet) console.log();
 }
 
 async function scaffoldDesignSystem(targetDir, agentSrc, dryRun = false) {

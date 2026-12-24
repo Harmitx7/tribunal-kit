@@ -1,14 +1,13 @@
 ---
 name: ui-skills-root
-description: 'Use when building, styling, optimizing, and auditing ui skills root components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Routes UI, UX, typography, color, layout, motion, browser-audit, and native-mobile tasks to the exact specialist skill while enforcing web vs native-mobile boundaries and avoiding circular dependencies.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - ui-skill-packs
   - ui-reasoning-engine
   - baseline-ui
   - better-ui
-  - impeccable
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
@@ -20,132 +19,70 @@ outputs:
   result: 'string'
   verification_status: 'boolean'
 trigger:
-  - 'skills'
-  - 'root'
+  - 'ui-skills-root'
+  - 'ui-skill-router'
+  - 'select-ui-skill'
 ---
 
 # UI Skills Master Router
 
-## Mandatory Pre-Flight Context Inspection
+Dispatch UI/UX tasks to the narrowest authoritative specialist skill instead of loading overlapping skills blindly.
 
-Before reading, generating, or refactoring code in the `ui-skills-root` domain, inspect these 5 critical parameters:
+## Scope & Non-Activation
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Use for:** Triaging ambiguous multi-domain frontend or mobile UI requests into an ordered bundle (1 primary skill + at most 1–2 complementary specialists).
+- **Do NOT use for:** Direct implementation when the user already named a specific skill or domain (go straight to that skill), or pure backend/database/DevOps tasks.
 
-## Activation Boundaries
+## Platform Gate (Critical First Split)
 
-- **Activate when:** Use when building, styling, optimizing, and auditing ui skills root components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `ui-skills-root` domain or is managed by a different dedicated specialist agent.
+Before matching any UI skill, classify the **target runtime** from manifests (`package.json`, `app.json`, `*.xcodeproj`, `Package.swift`, CSS/HTML files):
+- **Web / Browser / Responsive Web CSS (`320px–2560px`):** Route responsive work to `adapt` / `ui-responsive-engineer`—**NEVER** trigger native mobile skills (`building-native-ui`, `expo-router-v4`, `mobile-design`, `swiftui-expert`, `tribunal-mobile`) for browser CSS viewports.
+- **Native Mobile (`react-native`, `expo`, `SwiftUI`, iOS/Android):** Route to `building-native-ui`, `expo-router-v4`, `mobile-design`, `swiftui-expert`, or `tribunal-mobile`—never apply web CSS rules (`@container`, `clamp()`, `subgrid`) to native Views.
+- **On-Device Native ML Inference (`CoreML`, `TFLite`, `ExecuTorch`):** Route strictly to `edge-ai-mobile`.
 
-## 🔁 Multi-Pass Execution Protocol
+## Precedence (T1–T7)
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
-
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
----
+When composing skills, conflicts resolve as:
+**T1** Safety & security (`frontend-security-expert`) > **T2** Accessibility & WCAG 2.2 AA (`ui-accessibility-engineer`, `fixing-accessibility`) > **T3** Explicit user/brand specs > **T4** Functional scope & brownfield preservation (`redesign-skill`, `ui-component-state-engineer`) > **T5** Design system tokens (`ui-design-system-engineer`, `tailwind-patterns`) > **T6** Creative direction & polish (`ui-creative-direction-engineer`, `better-ui`) > **T7** Generic defaults.
 
 ## Intent-Based Skill Routing Matrix
 
-When a user asks for UI assistance, identify their core **intent** and dispatch the appropriate skills:
+| Intent / Goal | Primary Skill | Supporting Skills |
+| :--- | :--- | :--- |
+| Fast spacing/contrast/border cleanup | `baseline-ui` | `better-ui`, `polish` |
+| Nested radii, layered shadows, tactile polish | `better-ui` | `impeccable`, `frontend-design` |
+| Extract design language & `DESIGN.md` | `create-design-md` | `extract-design-system`, `ui-reference-analyst` |
+| Brownfield redesign preserving routes/contracts | `redesign-skill` | `improve-ui`, `ui-design-system-migration-engineer` |
+| Creative direction, DDR & anti-slop gates | `ui-design-director` | `ui-creative-direction-engineer`, `anti-slop-enforcement` |
+| Tone down noisy UI or add punch/delight | `quieter` / `bolder` | `distill`, `delight`, `whimsy-injector` |
+| Apple springs, engineering craft & Swiss grids | `apple-design` / `emil-design-eng` | `swiss-design`, `soft-skill`, `taste-skill` |
+| Pre-code flow diagrams & ASCII wireframes | `appflow-wireframe` | `shape`, `clarify` |
+| Visual screenshot / URL token extraction | `ui-reference-analyst` | `extract-design-system`, `better-colors` |
+| Macro page/bento/grid spatial geometry | `ui-layout-and-composition-engineer` | `adapt`, `better-ui` |
+| Web responsive viewports & `@container` | `ui-responsive-engineer` | `adapt`, `tailwind-patterns` |
+| OKLCH math, P3 gamut & WCAG contrast | `better-colors` | `colorize`, `ui-accessibility-engineer` |
+| Web type scale, measure, `tabular-nums`, fonts | `ui-typography-specialist` | `better-typography`, `typeset` |
+| RTL, Arabic, Hebrew, CJK, Indic typography | `ui-multilingual-typography` | `i18n-localization` |
+| Charts, dashboards, uncertainty & data viz | `ui-data-visualization-engineer` | `better-colors` |
+| Bespoke SVG/CSS technical diagrams & scenes | `ui-technical-illustration-engineer` | `svg-animation` |
+| Ethical conversion, pricing & dark-pattern check | `ui-conversion-psychology` | `pricing-page`, `landing-page` |
+| Accessible HTML, ARIA APG, keyboard & focus | `ui-accessibility-engineer` | `fixing-accessibility`, `automated-a11y-testing` |
+| 11-state matrices, IME guards & async UI | `ui-component-state-engineer` | `harden`, `build-primitive` |
+| Heuristic UX audit & optical defect review | `ui-ux-researcher` | `critique`, `ui-visual-critic`, `web-design-guidelines` |
+| Motion systems, 60/120fps & reduced motion | `motion-engineering` | `accessible-animation`, `fixing-motion-performance` |
+| SEO, metadata, Core Web Vitals & quality audit | `web-quality-audit` | `fixing-metadata`, `seo-fundamentals`, `geo-fundamentals` |
+| Browser DOM/CSS/visual regression proof | `ui-browser-verification-engineer` | `ui-visual-regression-engineer`, `playwright-best-practices` |
+| Multi-reviewer Web/Mobile Tribunal gate | `tribunal-ui` / `tribunal-frontend` | `tribunal-mobile`, `ui-quality-gate-auditor` |
+| React Native / Expo UI & FlashList/Reanimated | `building-native-ui` | `mobile-design`, `expo-router-v4` |
+| Native SwiftUI (`@Observable`, `NavigationStack`) | `swiftui-expert` | `mobile-design` |
 
-| Intent / Goal                                           | Primary Skill                | Secondary / Supporting Skills                |
-| ------------------------------------------------------- | ---------------------------- | -------------------------------------------- |
-| **Fast cleanup of ugly/cluttered UI**                   | `baseline-ui`                | `better-ui`, `polish`                        |
-| **Production-grade design engineering & micro-details** | `better-ui`                  | `impeccable`, `frontend-design`              |
-| **Extract design language & create DESIGN.md**          | `create-design-md`           | `extract-design-system`, `frontend-design`   |
-| **Audit & fix HTML / ARIA accessibility (WCAG)**        | `fixing-accessibility`       | `audit-and-fix`, `web-accessibility-auditor` |
-| **Fix animation jank & 60/120fps performance**          | `fixing-motion-performance`  | `60fps-animation`, `gsap-performance`        |
-| **Evidence-based UI audit & implementation planning**   | `improve-ui`                 | `better-ui`, `baseline-ui`                   |
-| **OKLCH color system, contrast & P3 gamut**             | `better-colors`              | `colorize`, `better-ui`                      |
-| **Web typography, font scales, tabular numbers**        | `better-typography`          | `typeset`, `better-ui`                       |
-| **Apple-grade fluid springs, translucency & depth**     | `apple-design`               | `emil-design-eng`, `soft-skill`              |
-| **Make a bland UI stand out / add punch**               | `bolder`                     | `delight`, `colorize`                        |
-| **Tone down noisy or loud designs**                     | `quieter`                    | `distill`, `swiss-design`                    |
-| **Simplify complex / cluttered interface**              | `distill`                    | `clarify`, `quieter`                         |
-| **Add subtle micro-interactions & delight**             | `delight`                    | `whimsy-injector`, `micro-interaction`       |
-| **Final pre-ship quality & alignment pass**             | `polish`                     | `harden`, `fixing-accessibility`             |
-| **Make UI resilient (errors, empty states, i18n)**      | `harden`                     | `web-accessibility-auditor`                  |
-| **UX evaluation & scoring**                             | `critique`                   | `ui-ux-researcher`                           |
-| **Improve microcopy & messaging clarity**               | `clarify`                    | `shape`                                      |
-| **Pre-code feature UX planning**                        | `shape`                      | `brainstorming`, `appflow-wireframe`         |
-| **Build unstyled accessible UI primitives**             | `build-primitive`            | `fixing-accessibility`                       |
-| **Responsive & container-query adaptation**             | `adapt`                      | `mobile-design`                              |
-| **Depth, progressive blur, glassmorphism**              | `progressive-blur`           | `beautiful-shadows`                          |
-| **60fps animation performance audit**                   | `60fps-animation`            | `fixing-motion-performance`                  |
-| **Tiered reduced-motion (a11y)**                        | `accessible-animation`       | `fixing-accessibility`                       |
-| **Page & route transitions (View Transitions)**         | `page-transition-animation`  | `framer-motion-expert`                       |
-| **Scroll-driven motion & storytelling**                 | `animation-on-scroll`        | `gsap-scrolltrigger`                         |
-| **Cohesive animation token system**                     | `animation-systems`          | `motion-engineering`                         |
-| **Lottie & dotLottie vector animations**                | `lottie-animation`           | `text-to-lottie`                             |
-| **SVG path morphing & stroke draw-on**                  | `svg-animation`              | `morphing-icons`                             |
-| **Hardware-accelerated marquees**                       | `marquee-loop`               | `60fps-animation`                            |
-| **Spring physics vs easing decision**                   | `to-spring-or-not-to-spring` | `apple-design`                               |
-| **Tactile Web Audio API sound feedback**                | `sounds-on-the-web`          | `delight`                                    |
-| **Technical SEO, metadata & OpenGraph**                 | `fixing-metadata`            | `web-quality-audit`                          |
-| **Lighthouse quality audit**                            | `web-quality-audit`          | `performance-profiling`                      |
-| **Landing page hierarchy & conversion**                 | `landing-page`               | `compact-landing`                            |
-| **Pricing tables & comparison matrices**                | `pricing-page`               | `frontend-design`                            |
-| **Social proof, logo grids, trust rows**                | `company-logos`              | `baseline-ui`                                |
+## Capability-Aware Fallbacks & Failure Handling
 
-## 🚨 Edge-Case & Failure Mode Matrix
+- **Ambiguous request:** Check `package.json` and active files first; do not invoke multiple heavyweight audits when a single focused skill fits.
+- **Unavailable verification tools:** Never route to a synthetic pass; if Playwright/browser is missing, use static skills (`ui-ux-researcher`, `ui-accessibility-engineer`) and mark runtime checks `UNVERIFIED_NO_BROWSER`.
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+## Verification Criteria
 
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Selected bundle respects the Web vs Native-Mobile boundary without cross-contamination.
+2. Every skill name in the routing table corresponds to an existing skill directory.
+3. Conflicting recommendations resolve via T1–T7 precedence with zero circular skill loops.

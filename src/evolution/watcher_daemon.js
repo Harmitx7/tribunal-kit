@@ -80,6 +80,7 @@ class WatcherDaemon {
     this.lastTriggeredAt = null;
     this.lastRejectionCount = 0;
     this.eventsCount = 0;
+    this._tickInFlight = false;
 
     this._ensureDirs();
   }
@@ -121,19 +122,24 @@ class WatcherDaemon {
   /**
    * Checks for telemetry changes that warrant an autonomous co-evolution trigger.
    *
-   * @returns {{ triggered: boolean, reason: string|null, newRejections: number }}
+   * @param {{ advanceWatermark?: boolean }} [options]
+   * @returns {{ triggered: boolean, reason: string|null, newRejections: number, currentCount: number }}
    */
-  checkTriggers() {
+  checkTriggers(options = {}) {
+    const { advanceWatermark = true } = options;
     const rejections = loadRejections(this.agentDir, this.targetSkill);
     const currentCount = rejections.length;
 
     if (currentCount > this.lastRejectionCount) {
       const diff = currentCount - this.lastRejectionCount;
-      this.lastRejectionCount = currentCount;
+      if (advanceWatermark) {
+        this.lastRejectionCount = currentCount;
+      }
       return {
         triggered: true,
         reason: `Discovered ${diff} new adversarial vulnerability records in Negative CBR buffer.`,
         newRejections: diff,
+        currentCount,
       };
     }
 
@@ -141,6 +147,7 @@ class WatcherDaemon {
       triggered: false,
       reason: null,
       newRejections: 0,
+      currentCount,
     };
   }
 
@@ -189,71 +196,85 @@ class WatcherDaemon {
    * @returns {Promise<object>}
    */
   async tick() {
-    const now = Date.now();
-    const trigger = this.checkTriggers();
-
-    if (!trigger.triggered) {
-      return { action: 'IDLE', reason: 'No new vulnerabilities or triggers detected.' };
-    }
-
-    // 1. Enforce cooldown period
-    if (this.lastTriggeredAt && now - this.lastTriggeredAt < this.cooldownMs) {
-      const remainingSec = Math.round((this.cooldownMs - (now - this.lastTriggeredAt)) / 1000);
+    if (this._tickInFlight) {
       return {
-        action: 'COOLDOWN',
-        reason: `Co-evolution on cooldown (${remainingSec}s remaining).`,
+        action: 'SKIPPED_IN_FLIGHT',
+        reason: 'Previous surveillance tick is still in progress.',
       };
     }
 
-    // 2. Enforce Meta-Assurance Circuit Breaker
+    this._tickInFlight = true;
     try {
-      this.metaAssurance.assertMutationPermitted();
-    } catch (err) {
-      this._logEvent({
-        action: 'CIRCUIT_BLOCKED',
-        error: err.message,
-      });
-      return {
-        action: 'CIRCUIT_BLOCKED',
-        reason: err.message,
-      };
-    }
+      const now = Date.now();
+      const trigger = this.checkTriggers({ advanceWatermark: false });
 
-    // 3. Dispatch autonomous co-evolution round
-    try {
-      this.lastTriggeredAt = now;
-      const skillText = this._loadTargetSkillInstructions();
-      const corpus = getCorpusScenarios().slice(0, 5); // Fast bounded sample
+      if (!trigger.triggered) {
+        return { action: 'IDLE', reason: 'No new vulnerabilities or triggers detected.' };
+      }
 
-      const roundResult = await this.coevolution.executeRound(
-        1,
-        this.targetSkill,
-        skillText,
-        corpus,
-      );
+      // 1. Enforce cooldown period without advancing lastRejectionCount on deferred triggers
+      if (this.lastTriggeredAt && now - this.lastTriggeredAt < this.cooldownMs) {
+        const remainingSec = Math.round((this.cooldownMs - (now - this.lastTriggeredAt)) / 1000);
+        return {
+          action: 'COOLDOWN',
+          reason: `Co-evolution on cooldown (${remainingSec}s remaining).`,
+        };
+      }
 
-      this._logEvent({
-        action: 'COEVOLUTION_DISPATCHED',
-        verdict: roundResult.verdict,
-        appliedRulesCount: roundResult.appliedRules ? roundResult.appliedRules.length : 0,
-        walTxId: roundResult.walTxId,
-        triggerReason: trigger.reason,
-      });
+      // 2. Enforce Meta-Assurance Circuit Breaker without dropping pending rejections
+      try {
+        this.metaAssurance.assertMutationPermitted();
+      } catch (err) {
+        this._logEvent({
+          action: 'CIRCUIT_BLOCKED',
+          error: err.message,
+        });
+        return {
+          action: 'CIRCUIT_BLOCKED',
+          reason: err.message,
+        };
+      }
 
-      return {
-        action: 'DISPATCHED',
-        verdict: roundResult.verdict,
-        roundResult,
-      };
-    } catch (err) {
-      this._logEvent({
-        action: 'DISPATCH_ERROR',
-        error: err.message,
-      });
-      return {
-        action: 'ERROR',
-        error: err.message,
-      };
+      // 3. Dispatch autonomous co-evolution round and commit watermark once dispatch succeeds
+      try {
+        this.lastTriggeredAt = now;
+        const skillText = this._loadTargetSkillInstructions();
+        const corpus = getCorpusScenarios().slice(0, 5); // Fast bounded sample
+
+        const roundResult = await this.coevolution.executeRound(
+          1,
+          this.targetSkill,
+          skillText,
+          corpus,
+        );
+
+        this.lastRejectionCount = trigger.currentCount;
+
+        this._logEvent({
+          action: 'COEVOLUTION_DISPATCHED',
+          verdict: roundResult.verdict,
+          appliedRulesCount: roundResult.appliedRules ? roundResult.appliedRules.length : 0,
+          walTxId: roundResult.walTxId,
+          triggerReason: trigger.reason,
+        });
+
+        return {
+          action: 'DISPATCHED',
+          verdict: roundResult.verdict,
+          roundResult,
+        };
+      } catch (err) {
+        this._logEvent({
+          action: 'DISPATCH_ERROR',
+          error: err.message,
+        });
+        return {
+          action: 'ERROR',
+          error: err.message,
+        };
+      }
+    } finally {
+      this._tickInFlight = false;
     }
   }
 
@@ -279,6 +300,9 @@ class WatcherDaemon {
     this.lastRejectionCount = initialRejections.length;
 
     this.timer = setInterval(async () => {
+      if (!this.isRunning || this._tickInFlight) {
+        return;
+      }
       try {
         await this.tick();
       } catch (err) {

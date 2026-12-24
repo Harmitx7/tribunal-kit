@@ -1,11 +1,9 @@
 ---
 name: adapt
-description: 'Responsive layout and adaptive interface engineering. Enforces content-driven breakpoints, container queries (@container), CSS Subgrid, horizontal overflow containment, and touch target minimums (>=44px).'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Refactors web UI components to adapt across container widths and viewports using @container queries, CSS Subgrid, fluid clamp() sizing, drawer-to-modal morphing, and touch-safe overflow containment.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
-  - mobile-design
-  - building-native-ui
   - tailwind-patterns
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
@@ -19,119 +17,96 @@ outputs:
   verification_status: 'boolean'
 trigger:
   - 'adapt'
+  - 'container-query-refactor'
+  - 'drawer-to-modal'
+  - 'responsive-adapt'
 ---
 
-# Adapt — Responsive Adaptation & Container Queries
+# Adapt — Component-Level Responsive Adaptation
 
-## Mandatory Pre-Flight Context Inspection
+Use `adapt` to turn fixed-width or breakpoint-brittle web components into layout-resilient modules that respond to their **parent container**, not only the browser window.
 
-Before reading, generating, or refactoring code in the `adapt` domain, inspect these 5 critical parameters:
+## Scope & Non-Activation
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Use for:** Web/CSS component reflow, converting brittle `@media` rules to `@container` queries, drawer-to-modal pattern switching, fluid `clamp()` spacing/type transitions, and fixing horizontal overflow across `320px`–`2560px`.
+- **Do NOT use for:** Native iOS/Android/React Native/Expo/SwiftUI screens (route to `building-native-ui` or `swiftui-expert`), macro page architecture (`ui-layout-and-composition-engineer`), or backend API changes.
 
-## Activation Boundaries
+## Precedence (T1–T7)
 
-- **Activate when:** Use when building, styling, optimizing, and auditing adapt components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `adapt` domain or is managed by a different dedicated specialist agent.
+When adaptation trade-offs conflict, resolve in strict order:
+**T1** Safety & data integrity > **T2** WCAG 2.2 AA (1.4.10 Reflow at `320px` CSS width / 400% zoom, 2.5.8 target size, `prefers-reduced-motion`) > **T3** Explicit user/brand directives > **T4** Functional scope & dense-app utility (preserve table columns via scoped horizontal scroll, never drop user actions) > **T5** Design system / `@layer` / Tailwind v4 `@theme static` tokens > **T6** Creative direction > **T7** Generic defaults.
 
-## 🔁 Multi-Pass Execution Protocol
+## Core Adaptation Patterns
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+### 1. Container Queries Over Global Viewport Rules
 
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
----
-
-## 4 Adaptation Mechanics
-
-### 1. Container Queries (`@container`) over Viewport Media Queries (`@media`)
-
-- Components should adapt based on their parent container's width, NOT the global browser window size:
+Scope reusable widgets (cards, side panels, embedded tables, toolbar clusters) with `container-type: inline-size` so the same component adapts inside a `300px` sidebar, a `640px` drawer, or a `1200px` grid cell.
 
 ```css
-.card-container {
+.metric-host {
   container-type: inline-size;
+  container-name: metric;
 }
 
-@container (min-width: 400px) {
-  .card-layout {
-    display: grid;
-    grid-template-columns: 120px 1fr;
+.metric-card {
+  display: grid;
+  gap: var(--space-3, 0.75rem);
+  grid-template-columns: 1fr;
+}
+
+@container metric (min-width: 24rem) {
+  .metric-card {
+    grid-template-columns: minmax(6rem, 7.5rem) 1fr;
+    align-items: center;
   }
 }
 ```
 
-### 2. Touch Target Sizing (Min 44x44px)
+- **Avoid:** Querying `@container` without setting `container-type: inline-size` on an ancestor; setting `container-type: size` on auto-height cards (collapses intrinsic height).
+- **Keep `@media` for:** Macro page shells, viewport-coupled navigation chrome, `pointer: coarse`, `hover: hover`, and `prefers-reduced-motion`.
 
-- Interactive targets on mobile/touch interfaces MUST maintain a minimum tap target size of `44x44px` (or `48x48px` for Android), even if the visual icon is smaller (`16px`).
+### 2. Fluid Scaling & Content-Driven Breakpoints
 
-### 3. Drawer on Mobile -> Modal on Desktop
+Replace stair-step jumps with `clamp(min, preferred, max)` where scaling improves continuity:
 
-- Complex popovers or dialogs on mobile screens should render as bottom sheets (drawers) with drag-to-dismiss handles, automatically morphing into centered modals on desktop viewports ($\ge 768\text{px}$).
-
-### 4. Fluid Typography & Spacing
-
-- Use `clamp()` for fluid scaling without abrupt media query jumps:
-  $$\text{FontSize} = \text{clamp}(1\text{rem}, 0.8\text{rem} + 1\text{vw}, 1.75\text{rem})$$
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
+```css
+.section-pad {
+  padding-inline: clamp(1rem, 0.5rem + 2.5cqi, 2.5rem);
+}
+.hero-title {
+  font-size: clamp(1.75rem, 1.25rem + 2.2vw, 3rem);
+}
 ```
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+- Define breakpoints where **content wraps awkwardly or line measure exceeds `75ch`**, never around vendor device names.
+- Never let `clamp()` floor/ceiling break 200% browser text zoom (keep `rem` terms in the preferred expression so font size still responds to root font changes).
 
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
+### 3. Drawer-on-Compact -> Modal-on-Wide
 
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+Switch complex dialogs/filters based on viewport width and pointer ergonomics:
+- Below `48rem` (`768px`) or short landscape heights: render as a bottom sheet / drawer with drag-to-dismiss handle, safe-area bottom padding (`env(safe-area-inset-bottom)`), explicit close button (never gesture-only), and scroll-locked body.
+- At `>= 48rem`: render as a centered dialog modal or anchored popover with focus trapping and `Escape` dismissal (`references/domains/frontend/accessibility-apg.md`).
+
+### 4. Subgrid, Overflow Containment & Touch Floors
+
+- **Subgrid alignment:** For multi-column card rows with variable titles/metadata, set `grid-template-rows: subgrid; grid-row: span 3;` on cards so headers, body, and action footers lock onto shared horizontal tracks.
+- **Overflow guard:** Put `min-w-0` on flex/grid children containing long URLs, code, or translated strings; use `overflow-x: clip` on outer shells (preserves `position: sticky`), and reserve `overflow-x: auto` exclusively for wide data tables, code blocks, and timelines (permitted under WCAG 1.4.10 for 2D content).
+- **Touch targets:** Meet WCAG 2.5.8 AA (`>= 24x24px` minimum with spacing) and prefer `>= 44x44px` on `pointer: coarse` / primary mobile web CTAs (expand hit area via padding or centered pseudo-element when icons remain `16–20px`).
+
+## Multilingual & Script Caveat
+
+Avoid hardcoded `left`/`right` margins, `float`, or fixed pixel widths on button labels—translated strings expand 30–40%. Use logical properties (`margin-inline`, `padding-inline`, `inset-inline-start`). For RTL/bidi mirroring or Arabic/Hebrew/CJK line breaking, defer to `ui-multilingual-typography` (and `references/domains/frontend/typography-multilingual-deep.md` when present).
+
+## Capability-Aware Fallbacks & Failure Handling
+
+- **Tailwind v4 projects:** Prefer `@container`, `@sm:`, `@md:` container variants and `@theme static` tokens (`references/domains/frontend/tailwind-v4-tokens.md`). Verify Tailwind version before emitting v4-only syntax.
+- **Legacy browser targets:** Wrap `@container` and `subgrid` enhancements inside `@supports (container-type: inline-size)` or provide a single-column flex/grid baseline first.
+- **No browser / text-only environment:** Audit CSS/markup for fixed pixel widths, missing `min-w-0`, physical directional properties, and viewport-only `@media` inside reusable components; report rendered overflow/wrap checks as `UNVERIFIED_NO_BROWSER` rather than claiming pass.
+- **Failure path:** If refactoring introduces a visual regression or `position: sticky` breaks, check whether `overflow: hidden` was introduced instead of `overflow-x: clip`, or whether a `container-type` ancestor created an unintended containing block.
+
+## Verification Checklist
+
+1. Zero unintended horizontal page overflow at `320px`, `768px`, `1280px`, and `1440px` (2D tables/code explicitly scoped with `overflow-x: auto`).
+2. Reusable adapted components react to parent width changes inside narrow sidebars, not just window resize.
+3. All interactive controls maintain `>= 44x44px` effective hit area on touch (`pointer: coarse`) and stay reachable inside drawer/modal scroll bounds.
+4. Run `.agent/scripts/lint_runner.js` / build checks and report concrete command output; flag untested viewports as `[UNVERIFIED]`.

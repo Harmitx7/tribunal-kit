@@ -1,8 +1,8 @@
 ---
 name: ui-layout-and-composition-engineer
-description: 'Architects spatial hierarchy, 8pt grid alignment, concentric border radius geometry (R_outer = R_inner + Padding), and ergonomic composition layouts (bento grids, split views, dense analytical dashboards). Eliminates awkward whitespace gaps, misaligned card edges, and unnested border radius distortions.'
+description: 'Architects web spatial hierarchy, 4/8pt spacing grids, concentric border-radius math (R_outer = R_inner + Padding), bento/split dashboard grids, and Gestalt visual grouping without overflow or misalignment.'
 version: 1.0.0
-last-updated: 2026-10-30
+last-updated: 2026-12-21
 skills:
   - better-ui
   - adapt
@@ -32,84 +32,82 @@ trigger:
 
 Before establishing or adjusting component layouts, inspect these 5 critical parameters:
 
-1. **Concentric Border Radius Invariant**: Enforce mathematical nesting on all containers enclosing rounded children:
+1. **Concentric Border Radius Invariant**: Enforce mathematical nesting on containers enclosing rounded children:
    $$R_{\text{outer}} = R_{\text{inner}} + \text{Padding}$$
-   Flag any child radius greater than or equal to its container's radius without proportional offset.
-2. **8pt Spatial Grid Discipline**: Constrain all spacing (margins, padding, gap) to multiples of 4px / 8px (4, 8, 12, 16, 24, 32, 48, 64px). Never use arbitrary values like `p-[13px]`.
-3. **Information Hierarchy**: Place primary scanning targets at natural focal points (top-left for LTR readers), grouping related controls via Gestalt proximity.
-4. **Asymmetric / Bento Grid Composition**: When designing product dashboards, structure cards with intentional visual rhythm (e.g. 2/3 primary chart, 1/3 quick actions).
-5. **Optical Padding Symmetry**: Ensure vertical and horizontal padding preserve visual balance (vertical padding may be 20% smaller than horizontal on pill buttons for optical centering).
+   Flag nested radii where an inner control equals or exceeds its outer container radius without proportional inset (or enforce uniform `0px` corners on sharp architectural themes).
+2. **4/8pt Spatial Grid Discipline**: Anchor margins, padding, and gutters to the 4/8px progression (`4, 8, 12, 16, 20, 24, 32, 48, 64px`). Restrict `2px`/`6px` strictly to optical nudges or micro-badge padding rather than arbitrary structural spacing (`p-[13px]`).
+3. **Reading & Focal Hierarchy**: Anchor primary actions and KPIs at the natural entry scan path (top-start in logical flow—`inline-start`, supporting both LTR and RTL), grouping related controls via tighter internal gap (`8–12px`) and wider section separation (`24–48px`).
+4. **Surface Density & Composition Rhythm**: Match grid structure to task—use asymmetric bento spans (`2fr / 1fr`, `7 / 5`) for executive summaries or marketing showcases, and predictable tabular/split-pane layouts for dense operational tools (never force marketing bento boxes onto high-frequency CRUD tables).
+5. **Optical Padding & Overflow Guards**: Check vertical vs horizontal pill padding (vertical ~20% tighter for optical balance) and place `min-w-0` on all flex/grid tracks holding variable-length text.
 
-## Activation Boundaries
+## Scope & Precedence (T1–T7)
 
-- **Activate when:** Designing page layouts, configuring bento grid structures, fixing nested radius clashes, aligning complex forms, or establishing spacing systems.
-- **DO NOT activate when:** Writing isolated state reducers or authoring server-side backend queries.
+- **Activate when:** Structuring page/dashboard grids, resolving visual misalignment or awkward whitespace gaps, verifying concentric radius math, or composing split/bento/sidebar layouts on the web.
+- **DO NOT activate when:** Authoring backend APIs, writing pure color contrast tokens (`better-colors`), or building native mobile iOS/React Native screens (`swiftui-expert`, `building-native-ui`).
+- **Precedence:** **T1** Safety > **T2** WCAG 2.2 AA (1.4.10 Reflow, logical reading/focus order matching visual order—never reorder DOM semantically via CSS `order` in ways that scramble Tab navigation!) > **T3** Explicit user/brand layout constraints > **T4** Functional density & brownfield route/control retention > **T5** Design system / `@layer` / Tailwind v4 `@theme static` tokens > **T6** Creative asymmetry > **T7** Generic templates.
 
-## 🔁 Multi-Pass Layout & Composition Protocol
+## Multi-Pass Layout & Composition Protocol
 
-| Pass       | Phase                        | Core Action                                                                                    | Observable Target           |
-| :--------- | :--------------------------- | :--------------------------------------------------------------------------------------------- | :-------------------------- |
-| **Pass 1** | **Macro Spatial Grid**       | Structure outer container with CSS Grid or Flexbox on 8pt spacing units.                       | Macro Layout Structure      |
-| **Pass 2** | **Concentric Radius Math**   | Compute and apply $R_{\text{outer}} = R_{\text{inner}} + \text{Padding}$ on nested containers. | Concentric Geometry         |
-| **Pass 3** | **Bento / Rhythm Balancing** | Allocate grid column and row spans to reflect relative data importance.                        | Bento Grid Composition      |
-| **Pass 4** | **Optical Padding Refine**   | Verify text optical alignment against container borders and sibling icons.                     | Symmetrical Margins         |
-| **Pass 5** | **Layout Verification**      | Run `verifyConcentricRadius()` and spatial grid audit to certify geometry.                     | Certified Spatial Blueprint |
+| Pass | Phase | Core Action | Observable Target |
+| :--- | :--- | :--- | :--- |
+| **Pass 1** | **Macro Spatial Grid** | Define outer shell (CSS Grid/Flex, sticky rail, logical `inline`/`block` bounds) on 4/8pt tokens. | Shell & Landmarks |
+| **Pass 2** | **Concentric Radius Math** | Compute and verify $R_{\text{outer}} = R_{\text{inner}} + \text{Padding}$ across nested cards/inputs/badges. | Concentric Geometry |
+| **Pass 3** | **Rhythm & Span Allocation** | Size grid spans (`md:col-span-2`, `subgrid`, split panes) proportional to data importance. | Balanced Hierarchy |
+| **Pass 4** | **Optical & Overflow Guard** | Add `min-w-0`, verify baseline alignment across icons/headings, tune pill padding optics. | Zero Clipping / Shift |
+| **Pass 5** | **Layout Verification** | Run `verifyConcentricRadius()` when available, plus lint/build and DOM-order checks. | Certified Blueprint |
 
----
+## Technical Architecture & Layout Recipes
 
-## 🛠️ Technical Architecture & Layout Recipes
+### 1. Concentric Radius Helper & Logical Container
 
-### 1. Concentric Nested Radius Formula & Implementation
+Check whether `src/design_intelligence/spatial_layout_engine.js` exists before invoking it; if unavailable in the target workspace, evaluate `outerRadius === innerRadius + padding` directly.
 
 ```javascript
 const { verifyConcentricRadius } = require('../../src/design_intelligence/spatial_layout_engine');
 
-// Verify container with 16px padding, 8px inner button radius, 24px outer card radius
+// Outer card 24px with 16px padding -> inner button 8px
 const check = verifyConcentricRadius(24, 8, 16);
-// check.isConcentric === true (24 === 8 + 16)
+// check.isConcentric === true
 ```
 
 ```html
-<!-- Mathematically concentric card with inner badge -->
-<!-- Outer container: R = 20px, Padding = 14px -> Inner badge: R = 6px (20 - 14) -->
-<div
-  className="p-[14px] rounded-[20px] bg-[var(--surface-1)] border border-[oklch(1_0_0/0.08)] flex items-center justify-between"
->
-  <span className="text-sm font-medium text-[var(--text-primary)]"> Service Status </span>
-  <span
-    className="px-2.5 py-1 rounded-[6px] text-xs font-semibold bg-[oklch(0.25_0.08_145)] text-[oklch(0.85_0.14_145)]"
-  >
+<!-- Outer container: R = 20px, Padding = 12px -> Inner badge: R = 8px -->
+<div className="p-3 rounded-[20px] bg-[var(--surface-1)] border border-[var(--border-subtle)] flex items-center justify-between gap-3 min-w-0">
+  <span className="text-sm font-medium text-[var(--text-primary)] truncate">Service Status</span>
+  <span className="shrink-0 px-2.5 py-1 rounded-[8px] text-xs font-semibold bg-[var(--status-success-bg)] text-[var(--status-success-fg)]">
     Healthy
   </span>
 </div>
 ```
 
-### 2. High-Craft Bento Grid Layout
+### 2. Asymmetric Bento Grid with Subgrid & Min-Width Safety
 
 ```html
 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-6 bg-[var(--surface-0)]">
-  <!-- Primary Feature Card (2 Columns) -->
-  <article
-    className="md:col-span-2 p-6 rounded-[24px] bg-[var(--surface-1)] border border-[oklch(1_0_0/0.08)] min-w-0"
-  >
-    <h3 className="text-base font-semibold text-[var(--text-primary)]">Real-Time Telemetry</h3>
+  <article className="md:col-span-2 p-6 rounded-[24px] bg-[var(--surface-1)] border border-[var(--border-subtle)] min-w-0 flex flex-col gap-3">
+    <h3 className="text-base font-semibold text-[var(--text-primary)] [text-wrap:balance]">Real-Time Telemetry</h3>
+    <!-- Primary visualization slot -->
   </article>
 
-  <!-- Secondary Metric Card (1 Column) -->
-  <article
-    className="p-6 rounded-[24px] bg-[var(--surface-1)] border border-[oklch(1_0_0/0.08)] min-w-0"
-  >
-    <h3 className="text-base font-semibold text-[var(--text-primary)]">Throughput</h3>
+  <article className="p-6 rounded-[24px] bg-[var(--surface-1)] border border-[var(--border-subtle)] min-w-0 flex flex-col gap-3">
+    <h3 className="text-base font-semibold text-[var(--text-primary)] [text-wrap:balance]">Throughput</h3>
+    <!-- Secondary KPI slot -->
   </article>
 </div>
 ```
 
----
+## Capability-Aware Fallbacks & Failure Handling
 
-## 🏛️ Tribunal Verification & Guardrails
+- **Heterogeneous image aspect ratios:** In product catalogs and media grids, normalize frame geometry with explicit `aspect-ratio` containers plus `object-fit: cover` (with `object-position: top` for portraits or `object-fit: contain` when cropping hides product specs) so sibling grid rows stay aligned without distortion.
+- **Helper unavailable:** Do not fail if `spatial_layout_engine.js` is absent in a standalone repo; perform the concentric radius and 8pt-grid math deterministically in your audit. Consult `references/domains/frontend/advanced-grid-and-editorial-rhythm.md` for compound editorial grids, optical balance, OpenType/variable font axes, and responsive composition transformations.
+- **RTL / Bidi layouts:** Use logical grid/margin/padding properties (`ps-`, `pe-`, `ms-`, `me-` in Tailwind or `padding-inline`, `inset-inline-start` in CSS) so layout mirrors cleanly; defer script typography to `ui-multilingual-typography`.
+- **No browser:** Audit grid tracks, `min-w-0`, DOM-vs-visual Tab order, and radius arithmetic statically; report rendered bounding-box alignment as `UNVERIFIED_NO_BROWSER`.
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+## Tribunal Verification & Guardrails
 
-1. Verify nested border radii satisfy $R_{\text{outer}} = R_{\text{inner}} + \text{Padding}$.
-2. Confirm all margin, padding, and gap values conform to the 8pt base grid.
-3. Validate that bento grid cards prevent flex truncation or text overflow.
+### Verification-Before-Completion (VBC)
+
+1. Verify nested rounded containers satisfy $R_{\text{outer}} = R_{\text{inner}} + \text{Padding}$ (or consistent sharp corners).
+2. Confirm structural margins, padding, and gaps follow the 4/8pt grid with logical directional properties.
+3. Confirm all flex/grid text wrappers include `min-w-0` and CSS layout preserves logical keyboard Tab order.
+4. Run `.agent/scripts/lint_runner.js` / `.agent/scripts/verify_all.js` (or project build/lint) and mark untested viewport geometry as `[UNVERIFIED]`.

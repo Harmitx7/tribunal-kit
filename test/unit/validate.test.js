@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { cmdValidate } = require('../../src/commands/validate');
 
@@ -62,7 +63,8 @@ describe('cmdValidate command', () => {
   });
 
   test('rejects malformed swarm payload with exit code 1', async () => {
-    const tempFile = path.join(repoRoot, 'scratch_invalid_swarm.json');
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-validate-'));
+    const tempFile = path.join(tempDir, 'scratch_invalid_swarm.json');
     fs.writeFileSync(tempFile, JSON.stringify({ workers: 'not-an-array' }));
     try {
       const flags = {
@@ -72,12 +74,13 @@ describe('cmdValidate command', () => {
       };
       await expect(cmdValidate(flags, true)).rejects.toThrow('process.exit: 1');
     } finally {
-      if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 
   test('validates conformant swarm payload successfully', async () => {
-    const tempFile = path.join(repoRoot, 'scratch_valid_swarm.json');
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-validate-'));
+    const tempFile = path.join(tempDir, 'scratch_valid_swarm.json');
     const validPayload = {
       workers: [
         {
@@ -99,7 +102,7 @@ describe('cmdValidate command', () => {
       };
       await expect(cmdValidate(flags, true)).resolves.not.toThrow();
     } finally {
-      if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });

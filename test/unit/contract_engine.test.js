@@ -93,7 +93,7 @@ must:
   });
 
   test('verifyWorkspace verifies workspace contracts against target files', () => {
-    const projectRoot = process.cwd();
+    const projectRoot = path.resolve(__dirname, '../..');
     const result = verifyWorkspace(projectRoot, [path.join(projectRoot, 'dist', 'cli.js')]);
 
     expect(result.contracts_loaded).toBeGreaterThanOrEqual(1);

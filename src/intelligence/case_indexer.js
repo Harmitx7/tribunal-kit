@@ -20,8 +20,9 @@ const path = require('path');
 
 class CaseIndexer {
   constructor(options = {}) {
-    this.workspace = options.workspace || process.cwd();
-    this.agentDir = options.agentDir || path.join(this.workspace, '.agent');
+    const opts = typeof options === 'string' ? { workspace: options } : options || {};
+    this.workspace = opts.workspace || opts.workspaceRoot || process.cwd();
+    this.agentDir = opts.agentDir || path.join(this.workspace, '.agent');
     this.intelligenceDir = path.join(this.agentDir, 'intelligence');
     this.indexPath = path.join(this.intelligenceDir, 'cases.index.json');
 

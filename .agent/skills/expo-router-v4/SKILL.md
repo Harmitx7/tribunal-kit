@@ -1,12 +1,11 @@
 ---
 name: expo-router-v4
-description: 'Use when building, optimizing, and securing expo router v4 mobile interfaces, native bridges, touch gestures, and offline states.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Native Expo Router v4 and React Native New Architecture routing ONLY: typed file-based routes, Stack/Tabs _layout.tsx, deep linking, native haptics, KeyboardAvoidingView, and offline hydration. Do NOT activate for responsive mobile web or Next.js/browser routers.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
-  - mobile-developer
+  - building-native-ui
   - mobile-design
-  - react-specialist
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
@@ -18,44 +17,32 @@ outputs:
   result: 'string'
   verification_status: 'boolean'
 trigger:
-  - 'expo'
-  - 'router'
+  - 'expo-router'
+  - 'expo-router-v4'
+  - 'expo-typed-routes'
+  - 'react-native-navigation-expo'
 ---
 
-# Expo Router v4 & React Native New Architecture
+# Expo Router v4 — Native File-Based Routing & Shell Architecture
 
-## Mandatory Pre-Flight Context Inspection
+Configure typed native navigation, modal sheets, deep-link validation, native keyboard ergonomics, and offline-resilient screens for Expo SDK 52+ / Expo Router v4 (`references/domains/mobile/expo-router-v4-navigation.md`).
 
-Before reading, generating, or refactoring code in the `expo-router-v4` domain, inspect these 5 critical parameters:
+## Scope & Strict Non-Activation
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Activate ONLY when:** Working in an **Expo / React Native** codebase (`expo`, `expo-router` in `package.json` or `app.json` / `app.config.*`).
+- **DO NOT activate when:** Building responsive web apps, Next.js App Router, React Router, TanStack Router, or browser mobile CSS viewports (route web routers to `nextjs-react-expert` / `react-specialist`, and responsive web CSS to `ui-responsive-engineer`).
 
-## Activation Boundaries
+## Precedence (T1–T7)
 
-- **Activate when:** Use when building, optimizing, and securing expo router v4 mobile interfaces, native bridges, touch gestures, and offline states.
-- **DO NOT activate when:** The task falls outside the `expo-router-v4` domain or is managed by a different dedicated specialist agent.
+**T1** Security & deep-link safety (validate route params, store auth tokens in `expo-secure-store`/Keychain—never `AsyncStorage`) > **T2** Native accessibility (VoiceOver focus order, `>= 44x44pt` / `48x48dp` targets, Reduced Motion) > **T3** App brand & theme tokens > **T4** Navigation state integrity (auth group redirects, back-stack safety, offline fallback) > **T5** Expo Router / New Architecture conventions > **T6** Transition polish > **T7** Generic defaults.
 
-## 🔁 Multi-Pass Execution Protocol
+## Core Expo Router v4 Patterns
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+### 1. Root Shell, Typed Routes & Safe Areas (`app/_layout.tsx`)
 
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
-## Layout Navigation Architecture (`app/_layout.tsx`)
+- Wrap the root navigator in `GestureHandlerRootView` (when gesture-handler is used) and `SafeAreaProvider`.
+- Configure `typedRoutes: true` in `app.json` (`experiments.typedRoutes`) and use `router.push(...)` / `router.replace(...)` / `<Link href="..." asChild>`—**never** import removed/nonexistent `navigate` named exports from `'expo-router'`.
+- Protect authenticated stacks cleanly inside route group `_layout.tsx` (`(app)/_layout.tsx` vs `(auth)/_layout.tsx`) without flashing protected content before hydration completes (`expo-splash-screen` `preventAutoHideAsync()` until auth/font readiness).
 
 ```tsx
 import { Stack } from 'expo-router';
@@ -65,92 +52,36 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: '#0f172a' },
-          headerTintColor: '#f8fafc',
-          animation: 'slide_from_right',
-        }}
-      >
-        <Stack.Screen name="index" options={{ title: 'Feed' }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+      <StatusBar style="auto" />
+      <Stack screenOptions={{ animation: 'slide_from_right' }}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="item/[id]" options={{ title: 'Detail' }} />
+        <Stack.Screen name="composer" options={{ presentation: 'formSheet', sheetAllowedDetents: [0.5, 1] }} />
       </Stack>
     </SafeAreaProvider>
   );
 }
 ```
 
-## Native Haptic Touch Button Component
+### 2. Deep-Link Validation & Parameter Guards
 
-```tsx
-import * as Haptics from 'expo-haptics';
-import { Pressable, Text, PressableProps } from 'react-native';
+Incoming universal links / custom schemes (`myapp://user/123`) pass untrusted strings into `useLocalSearchParams()`. Always validate route params (e.g. Zod or explicit string/regex checks) before querying APIs or opening webviews; reject unexpected URL schemes (`javascript:`, `file:`) when handling external redirects.
 
-interface TouchButtonProps extends PressableProps {
-  label: string;
-}
+### 3. Tactile Controls, Keyboard & Media Performance
 
-export function TouchButton({ label, onPress, ...props }: TouchButtonProps) {
-  return (
-    <Pressable
-      {...props}
-      onPress={e => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        onPress?.(e);
-      }}
-      className="px-5 py-3 bg-indigo-600 rounded-xl active:scale-95 transition-transform"
-    >
-      <Text className="text-white font-medium text-center">{label}</Text>
-    </Pressable>
-  );
-}
-```
+- **Minimum hitbox + haptics:** Ensure `Pressable` buttons enforce `minHeight: 48, minWidth: 48` (or `hitSlop`), style pressed states without NativeWind guesswork unless `nativewind` is verified in `package.json`, and trigger `expo-haptics` only on meaningful actions (catching unsupported hardware gracefully).
+- **Software keyboard safety:** Wrap native forms in `KeyboardAvoidingView` (`behavior={Platform.OS === 'ios' ? 'padding' : 'height'}` with calibrated `keyboardVerticalOffset` for headers) and pair with `ScrollView keyboardShouldPersistTaps="handled"`.
+- **Image caching:** Use `expo-image` (`contentFit`, `placeholder={blurhash}`, disk cache) rather than uncached `react-native` `Image` inside scrolling feeds.
 
-## 🚨 Edge-Case & Failure Mode Matrix
+## Capability-Aware Fallbacks & Failure Handling
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+- **Dependency check:** Inspect `package.json` for `expo-router`, `expo-haptics`, `expo-image`, `expo-secure-store`, and `nativewind` before importing any of them. Use `StyleSheet.create` when NativeWind is not installed.
+- **Offline / cold hydration:** Guard splash dismissal with a `try/finally` so failed font/storage reads never freeze the app on the splash screen; surface retryable offline states rather than crashing.
+- **No simulator:** Run `tsc --noEmit` / `npx expo-doctor` (if available) and lint checks; mark deep-link cold starts, sheet gestures, and keyboard avoidance as `UNVERIFIED_NO_SIMULATOR`.
 
-## 🤖 LLM-Specific Traps Table
+## Verification Criteria
 
-| Anti-Pattern                | What AI Commonly Does Wrong                                          | What Is Actually Correct                                                    |
-| :-------------------------- | :------------------------------------------------------------------- | :-------------------------------------------------------------------------- |
-| **JS Thread Animation Lag** | Driving gestures and scrolling physics on the React Native JS thread | Use React Native Reanimated worklets running directly on the UI thread      |
-| **Missing Keyboard Offset** | Forms hidden behind native software keyboard on iOS/Android          | Wrap form views in KeyboardAvoidingView with platform-calibrated behavior   |
-| **Uncached Image Flooding** | Rendering raw image URLs in list items without memory caching        | Use FastImage or Expo Image with disk cache policies and thumbnail previews |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `mobile-reviewer` · `frontend-reviewer` · `type-safety`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Do touch targets satisfy the 44x44px minimum touch boundary standard?
-✅ Are gesture handlers and native animations offloaded via Reanimated worklets on the UI thread?
-✅ Are keyboard avoiding views, safe areas, and notch offsets handled?
-✅ Is offline storage and state hydration handled with optimistic sync?
-✅ Did I verify compatibility across iOS, Android, and varying screen densities?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Codebase verified as native Expo / React Native (`expo-router` present).
+2. Route params from `useLocalSearchParams()` are validated; sensitive tokens never stored in `AsyncStorage`.
+3. `router.push` / `<Link>` follow Expo Router v4 APIs (`SplashScreen.hideAsync` guarded cleanly).
+4. Forms use `KeyboardAvoidingView`, images use `expo-image` (when installed), and controls meet `>= 44/48` touch targets.

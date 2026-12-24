@@ -1,7 +1,281 @@
 //! Fast AST & diff impact tier classifier for Tribunal Kit Rust Core Engine.
-//! Enhanced in v10 Drop 1 with domain detection and adaptive reviewer wave sizing.
+//! Aligned with JS `impact_classifier.js` and `decision_engine.js` monotonic rules.
 
 use serde::{Deserialize, Serialize};
+
+fn strip_zero_width(value: &str) -> String {
+    value
+        .chars()
+        .filter(|&c| !matches!(c, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}'))
+        .collect()
+}
+
+fn contains_word_ci(haystack_lower: &str, word: &str) -> bool {
+    let bytes = haystack_lower.as_bytes();
+    let w_bytes = word.as_bytes();
+    if w_bytes.is_empty() || bytes.len() < w_bytes.len() {
+        return false;
+    }
+    let is_word_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut start = 0;
+    while let Some(pos) = haystack_lower[start..].find(word) {
+        let idx = start + pos;
+        let left_ok = idx == 0 || !is_word_byte(bytes[idx - 1]);
+        let right_idx = idx + w_bytes.len();
+        let right_ok = right_idx == bytes.len() || !is_word_byte(bytes[right_idx]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+fn matches_high_risk_patterns(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    const WORDS: &[&str] = &[
+        "auth",
+        "authentication",
+        "authorization",
+        "login",
+        "sign-in",
+        "sso",
+        "oauth",
+        "identity",
+        "role",
+        "roles",
+        "access-control",
+        "permission",
+        "permissions",
+        "ownership",
+        "admin",
+        "secret",
+        "secrets",
+        "credential",
+        "credentials",
+        "api key",
+        "api keys",
+        "signing-key",
+        "signing-keys",
+        "postgres",
+        "sql",
+        "schema",
+        "migration",
+        "transaction",
+        "pool",
+        "pools",
+        "database",
+        "db",
+        "container",
+        "containers",
+        "privilege",
+        "privileges",
+        "deployment",
+        "network policy",
+        "network policies",
+        "tls",
+        "certificate",
+        "certificates",
+        "ci",
+        "redis",
+        "docker",
+        "password",
+        "passwords",
+        "token",
+        "tokens",
+        "jwt",
+        "rbac",
+        "infrastructure",
+        "provisioning",
+        "session",
+        "sessions",
+    ];
+    WORDS.iter().any(|w| contains_word_ci(&lower, w))
+}
+
+fn matches_high_risk_extension(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    [".sql", ".prisma", ".tf", ".tofu"]
+        .iter()
+        .any(|ext| lower.ends_with(ext) || lower.contains(&format!("{ext} ")) || lower.contains(&format!("{ext}\n")))
+}
+
+fn matches_critical_pattern(value: &str) -> bool {
+    let lower = value.to_lowercase().replace('\\', "/");
+    let critical_substrings = [
+        "auth",
+        "security",
+        "payment",
+        "billing",
+        "schema",
+        "migration",
+        "permission",
+        "jwt",
+        "crypto",
+        "secret",
+        "eval",
+        "credential",
+        "package.json",
+        "package-lock.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "cargo.lock",
+        "cargo.toml",
+        ".github/workflows",
+        ".agent/",
+        ".tribunal/",
+        "dockerfile",
+        "docker-compose",
+        ".env",
+        "server.js",
+    ];
+    critical_substrings.iter().any(|p| lower.contains(p))
+        || lower.ends_with(".tf")
+        || lower.ends_with(".tfvars")
+        || matches_high_risk_patterns(&lower)
+        || matches_high_risk_extension(&lower)
+}
+
+fn matches_secret_or_exec_in_diff(diff: &str) -> bool {
+    let lower = diff.to_lowercase();
+    if (lower.contains("-----begin ") && lower.contains("key-----"))
+        || diff.contains("AKIA")
+        || diff.contains("eyJ")
+    {
+        // Confirm AKIA<16> or JWT header.payload or PEM block
+        let has_akia = diff.match_indices("AKIA").any(|(idx, _)| {
+            diff[idx + 4..]
+                .chars()
+                .take(16)
+                .filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+                .count()
+                == 16
+        });
+        let has_jwt = diff.split_whitespace().any(|tok| {
+            tok.starts_with("eyJ") && tok.split('.').count() >= 2 && tok.len() > 24
+        });
+        if (lower.contains("-----begin ") && lower.contains("key-----")) || has_akia || has_jwt {
+            return true;
+        }
+    }
+    const SECRET_KEYS: &[&str] = &[
+        "api_key",
+        "api-key",
+        "apikey",
+        "secret",
+        "secret_key",
+        "secret-key",
+        "password",
+        "bearer",
+        "auth_token",
+        "auth-token",
+        "access_key",
+        "access_key_id",
+        "aws_secret",
+    ];
+    for line in lower.lines() {
+        for key in SECRET_KEYS {
+            if let Some(pos) = line.find(key) {
+                let after = line[pos + key.len()..].trim_start();
+                if let Some(rest) = after.strip_prefix(':').or_else(|| after.strip_prefix('=')) {
+                    let val = rest.trim().trim_matches(|c| c == '\'' || c == '"');
+                    if val.len() >= 6 {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn diff_has_added_code(diff: &str) -> bool {
+    const PREFIXES: &[&str] = &[
+        "const ", "let ", "var ", "function ", "def ", "import ", "require", "class ", "export ",
+        "db.", "select ", "update ", "delete ", "insert ", "jwt.", "auth.",
+    ];
+    for line in diff.lines() {
+        if let Some(added) = line.strip_prefix('+') {
+            if added.starts_with('+') {
+                continue;
+            }
+            let trimmed_lower = added.trim_start().to_lowercase();
+            if PREFIXES.iter().any(|p| trimmed_lower.starts_with(p)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_fast_pass_file(file: &str) -> bool {
+    let f = file.to_lowercase();
+    [".css", ".scss", ".less", ".md", ".txt", ".svg", ".png", ".jpg"]
+        .iter()
+        .any(|ext| f.ends_with(ext))
+}
+
+fn is_pure_doc_file(file: &str) -> bool {
+    let f = file.to_lowercase().replace('\\', "/");
+    [".md", ".txt", ".markdown", ".rst", ".adoc"]
+        .iter()
+        .any(|ext| f.ends_with(ext))
+        || f.contains("docs/")
+}
+
+fn resolve_monotonic_impact_tier(files: &[String], lines: usize, task: &str, diff: &str) -> u8 {
+    let file_count = files.len();
+    let is_fast_pass = file_count > 0 && file_count <= 2 && lines <= 10 && files.iter().all(|f| is_fast_pass_file(f));
+
+    let base_tier: u8 = if is_fast_pass || (file_count == 0 && lines <= 5) {
+        0
+    } else if file_count <= 1 && lines <= 50 {
+        1
+    } else if file_count <= 5 && lines <= 200 {
+        2
+    } else {
+        3
+    };
+
+    let is_pure_doc_files = file_count > 0 && files.iter().all(|f| is_pure_doc_file(f));
+    let diff_matches_high_risk_code = diff_has_added_code(diff) && matches_high_risk_patterns(diff);
+    let diff_has_high_risk = matches_high_risk_extension(diff)
+        || diff_matches_high_risk_code
+        || (!is_pure_doc_files && matches_high_risk_patterns(diff))
+        || matches_secret_or_exec_in_diff(diff);
+
+    let file_has_high_risk = files.iter().any(|f| {
+        let fl = f.to_lowercase().replace('\\', "/");
+        matches_high_risk_extension(&fl)
+            || (!is_pure_doc_files && matches_high_risk_patterns(&fl))
+            || fl.contains("docker")
+            || fl.contains(".github/")
+    });
+
+    let combined_task_files = format!("{} {}", task, files.join(" "));
+    let risk_evidence_tier: u8 = if diff_has_high_risk
+        || file_has_high_risk
+        || (!is_pure_doc_files && matches_high_risk_patterns(&combined_task_files))
+    {
+        3
+    } else {
+        0
+    };
+
+    if is_pure_doc_files && !diff_has_high_risk && !file_has_high_risk {
+        return 0;
+    }
+
+    let word_count = task.split_whitespace().count();
+    let ambiguity_tier: u8 =
+        if word_count > 0 && word_count <= 2 && file_count > 0 && !is_pure_doc_files && !is_fast_pass {
+            2
+        } else {
+            0
+        };
+
+    base_tier.max(risk_evidence_tier).max(ambiguity_tier)
+}
 
 #[allow(dead_code)]
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -227,97 +501,180 @@ fn get_reviewers_for_domain(domain: &str, tier: u8) -> Vec<String> {
 // ── Main Classification ─────────────────────────────────────────────────────
 
 pub fn classify_impact(files: &[String], diff_lines: usize, task: &str) -> ImpactResult {
+    classify_impact_with_diff(files, Some(diff_lines), task, "")
+}
+
+pub fn classify_impact_with_diff(
+    files: &[String],
+    diff_lines: Option<usize>,
+    task: &str,
+    diff: &str,
+) -> ImpactResult {
+    let clean_files: Vec<String> = files
+        .iter()
+        .map(|f| strip_zero_width(f).trim().replace('\\', "/"))
+        .filter(|f| !f.is_empty())
+        .collect();
+    let clean_task = strip_zero_width(task);
+    let clean_diff = strip_zero_width(diff);
+    let effective_lines = diff_lines.unwrap_or_else(|| {
+        if clean_diff.is_empty() {
+            0
+        } else {
+            clean_diff.lines().count()
+        }
+    });
+
+    if clean_files.is_empty()
+        && clean_diff.is_empty()
+        && clean_task.trim().is_empty()
+        && effective_lines == 0
+    {
+        let domain_hint = "security".to_string();
+        let recommended_reviewers = get_reviewers_for_domain(&domain_hint, 3);
+        let max_reviewers = recommended_reviewers.len();
+        return ImpactResult {
+            tier: 3,
+            tier_name: "Full Gauntlet".to_string(),
+            score: 1.0,
+            require_gate: true,
+            max_reviewers,
+            fast_pass: false,
+            reasoning: vec![
+                "Fail-closed: No governance context (files, lines, task, or diff) supplied"
+                    .to_string(),
+            ],
+            recommended_reviewers,
+            domain_hint,
+        };
+    }
+
     let mut score: f32 = 0.2;
     let mut reasoning = Vec::new();
 
-    let task_lower = task.to_lowercase();
-    let is_critical = files.iter().any(|f| {
-        let f_lower = f.to_lowercase();
-        f_lower.contains("auth")
-            || f_lower.contains("security")
-            || f_lower.contains("payment")
-            || f_lower.contains("schema")
-            || f_lower.contains("migration")
-    }) || task_lower.contains("auth")
-        || task_lower.contains("security")
-        || task_lower.contains("migration");
+    let is_critical_file = clean_files.iter().any(|f| matches_critical_pattern(f));
+    let is_critical_task = !clean_task.trim().is_empty() && matches_critical_pattern(&clean_task);
+    let is_critical_diff = !clean_diff.trim().is_empty()
+        && (matches_critical_pattern(&clean_diff) || matches_secret_or_exec_in_diff(&clean_diff));
+    let is_critical = is_critical_file || is_critical_task || is_critical_diff;
 
     if is_critical {
         score += 0.6;
-        reasoning.push("Critical path detected (auth/security/schema)".to_string());
+        reasoning.push("Critical path or secret pattern detected".to_string());
     }
 
-    if diff_lines <= 10 {
-        score -= 0.15;
-        reasoning.push("Small diff size (<= 10 lines)".to_string());
-    } else if diff_lines > 100 {
+    let all_fast_pass = !clean_files.is_empty() && clean_files.iter().all(|f| is_fast_pass_file(f));
+    if all_fast_pass {
+        score -= 0.25;
+        reasoning.push("All modified files are low-risk assets (styles/docs/assets)".to_string());
+    }
+
+    if !is_critical {
+        if effective_lines <= 10 {
+            score -= 0.15;
+            reasoning.push("Small diff size (<= 10 lines)".to_string());
+        } else if effective_lines > 100 {
+            score += 0.3;
+            reasoning.push("Large diff size (> 100 lines)".to_string());
+        } else if effective_lines > 30 {
+            score += 0.15;
+            reasoning.push("Medium diff size (30-100 lines)".to_string());
+        }
+    } else if effective_lines > 100 {
         score += 0.3;
-        reasoning.push("Large diff size (> 100 lines)".to_string());
+        reasoning.push("Large diff size in critical path (> 100 lines)".to_string());
+    } else if effective_lines > 30 {
+        score += 0.15;
+        reasoning.push("Medium diff size in critical path (30-100 lines)".to_string());
     }
 
-    if task_lower.contains("typo") || task_lower.contains("css") || task_lower.contains("comment") {
+    let task_lower = clean_task.to_lowercase();
+    if [
+        "typo",
+        "fix comment",
+        "format",
+        "lint",
+        "rename",
+        "css",
+        "style",
+        "docs",
+        "readme",
+    ]
+    .iter()
+    .any(|kw| task_lower.contains(kw))
+    {
         score -= 0.2;
-        reasoning.push("Simple edit signal in task text".to_string());
+        reasoning.push("Task signals simple edit or formatting".to_string());
+    }
+    if [
+        "refactor",
+        "rewrite",
+        "architecture",
+        "redesign",
+        "migration",
+        "overhaul",
+        "security",
+    ]
+    .iter()
+    .any(|kw| task_lower.contains(kw))
+    {
+        score += 0.35;
+        reasoning.push("Task signals structural refactor or security review".to_string());
     }
 
-    let clamped_score = score.clamp(0.0, 1.0);
-    let domain_hint = detect_domain_from_files(files, task);
-
-    if clamped_score < 0.15 && !is_critical {
-        let recommended_reviewers = get_reviewers_for_domain(&domain_hint, 0);
-        ImpactResult {
-            tier: 0,
-            tier_name: "Fast-Pass".to_string(),
-            score: clamped_score,
-            require_gate: false,
-            max_reviewers: 0,
-            fast_pass: true,
-            reasoning,
-            recommended_reviewers,
-            domain_hint,
-        }
-    } else if clamped_score < 0.35 && !is_critical {
-        let recommended_reviewers = get_reviewers_for_domain(&domain_hint, 1);
-        let max_reviewers = recommended_reviewers.len();
-        ImpactResult {
-            tier: 1,
-            tier_name: "Express Pass".to_string(),
-            score: clamped_score,
-            require_gate: false,
-            max_reviewers,
-            fast_pass: false,
-            reasoning,
-            recommended_reviewers,
-            domain_hint,
-        }
-    } else if clamped_score < 0.70 && !is_critical {
-        let recommended_reviewers = get_reviewers_for_domain(&domain_hint, 2);
-        let max_reviewers = recommended_reviewers.len();
-        ImpactResult {
-            tier: 2,
-            tier_name: "Targeted Audit".to_string(),
-            score: clamped_score,
-            require_gate: true,
-            max_reviewers,
-            fast_pass: false,
-            reasoning,
-            recommended_reviewers,
-            domain_hint,
-        }
+    let mut clamped_score = score.clamp(0.0, 1.0);
+    let mut tier: u8 = if is_critical {
+        clamped_score = clamped_score.max(0.85);
+        3
+    } else if clamped_score < 0.15 && all_fast_pass {
+        0
+    } else if clamped_score < 0.35 {
+        1
+    } else if clamped_score < 0.70 {
+        2
     } else {
-        let recommended_reviewers = get_reviewers_for_domain(&domain_hint, 3);
-        let max_reviewers = recommended_reviewers.len();
-        ImpactResult {
-            tier: 3,
-            tier_name: "Full Gauntlet".to_string(),
-            score: clamped_score,
-            require_gate: true,
-            max_reviewers,
-            fast_pass: false,
-            reasoning,
-            recommended_reviewers,
-            domain_hint,
-        }
+        3
+    };
+
+    let monotonic_tier =
+        resolve_monotonic_impact_tier(&clean_files, effective_lines, &clean_task, &clean_diff);
+    let single_non_critical_express = tier == 1
+        && monotonic_tier == 2
+        && clean_files.len() == 1
+        && effective_lines <= 50
+        && !is_critical;
+    if !single_non_critical_express && monotonic_tier > tier {
+        tier = monotonic_tier;
+        clamped_score = clamped_score.max(match tier {
+            3 => 0.85,
+            2 => 0.45,
+            1 => 0.2,
+            _ => 0.0,
+        });
+        reasoning.push(format!("Monotonic safety alignment upgraded tier to Tier {tier}"));
+    }
+
+    let domain_hint = detect_domain_from_files(&clean_files, &clean_task);
+    let recommended_reviewers = get_reviewers_for_domain(&domain_hint, tier);
+    let max_reviewers = recommended_reviewers.len();
+    let tier_name = match tier {
+        0 => "Fast-Pass",
+        1 => "Express Pass",
+        2 => "Targeted Audit",
+        _ => "Full Gauntlet",
+    }
+    .to_string();
+
+    ImpactResult {
+        tier,
+        tier_name,
+        score: clamped_score,
+        require_gate: tier >= 2,
+        max_reviewers,
+        fast_pass: tier == 0,
+        reasoning,
+        recommended_reviewers,
+        domain_hint,
     }
 }
 
@@ -377,5 +734,30 @@ mod tests {
         let files = vec!["src/utils/helper.ts".to_string()];
         let result = classify_impact(&files, 30, "fix SQL injection vulnerability");
         assert_eq!(result.domain_hint, "security");
+    }
+
+    #[test]
+    fn test_empty_context_fails_closed_tier3() {
+        let files: Vec<String> = Vec::new();
+        let result = classify_impact(&files, 0, "");
+        assert_eq!(result.tier, 3);
+        assert_eq!(result.tier_name, "Full Gauntlet");
+        assert!(result.require_gate);
+        assert!(!result.fast_pass);
+        assert!(!result.recommended_reviewers.is_empty());
+    }
+
+    #[test]
+    fn test_zero_width_evasion_and_diff_secret_tier3() {
+        // Zero-width space embedded in "au\u{200B}th" must still resolve to Tier 3
+        let files = vec!["src/au\u{200B}th/login.ts".to_string()];
+        let zw_res = classify_impact_with_diff(&files, Some(5), "small fix", "");
+        assert_eq!(zw_res.tier, 3);
+
+        // Documentation change with embedded secret in diff must escalate to Tier 3
+        let docs = vec!["docs/guide.md".to_string()];
+        let secret_diff = "+api_key = \"super_secret_value_12345\"";
+        let diff_res = classify_impact_with_diff(&docs, Some(3), "update docs", secret_diff);
+        assert_eq!(diff_res.tier, 3);
     }
 }

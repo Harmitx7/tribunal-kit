@@ -226,34 +226,47 @@ function synthesizeReviewResults({ checks = [], claims = [], runId = null, times
     }
   }
 
+  const saysIssue = text =>
+    text.includes('vulnerab') ||
+    text.includes('insecure') ||
+    text.includes('bug') ||
+    text.includes('error');
+  const saysSafe = text =>
+    text.includes('safe') ||
+    text.includes('correct') ||
+    text.includes('approved') ||
+    text.includes('clean');
+
+  const claimedItemById = new Map(claimedItems.map(item => [item.claim_id, item]));
+
   for (const [loc, locClaims] of claimMap.entries()) {
     if (locClaims.length >= 2) {
-      const revA = locClaims[0];
-      const revB = locClaims[1];
-      const textA = revA.assertion.toLowerCase();
-      const textB = revB.assertion.toLowerCase();
+      for (let i = 0; i < locClaims.length; i++) {
+        for (let j = i + 1; j < locClaims.length; j++) {
+          const revA = locClaims[i];
+          const revB = locClaims[j];
+          const textA = revA.assertion.toLowerCase();
+          const textB = revB.assertion.toLowerCase();
 
-      const aSaysIssue =
-        textA.includes('vulnerab') ||
-        textA.includes('insecure') ||
-        textA.includes('bug') ||
-        textA.includes('error');
-      const bSaysSafe =
-        textB.includes('safe') ||
-        textB.includes('correct') ||
-        textB.includes('approved') ||
-        textB.includes('clean');
+          const conflictFound =
+            (saysIssue(textA) && saysSafe(textB)) || (saysSafe(textA) && saysIssue(textB));
 
-      if ((aSaysIssue && bSaysSafe) || (textA.includes('safe') && textB.includes('bug'))) {
-        conflicts.push({
-          type: 'REVIEWER_OPPOSITE_CLAIMS',
-          description: `Reviewer ${revA.reviewer} and ${revB.reviewer} make opposite claims regarding ${loc}.`,
-          location: loc,
-          claim_ids: [revA.claim_id, revB.claim_id],
-          resolution: 'UNVERIFIED_CONFLICT_PRESERVED',
-        });
-        revA.status = 'CLAIM_CONFLICT';
-        revB.status = 'CLAIM_CONFLICT';
+          if (conflictFound) {
+            conflicts.push({
+              type: 'REVIEWER_OPPOSITE_CLAIMS',
+              description: `Reviewer ${revA.reviewer} and ${revB.reviewer} make opposite claims regarding ${loc}.`,
+              location: loc,
+              claim_ids: [revA.claim_id, revB.claim_id],
+              resolution: 'UNVERIFIED_CONFLICT_PRESERVED',
+            });
+            revA.status = 'CLAIM_CONFLICT';
+            revB.status = 'CLAIM_CONFLICT';
+            const itemA = claimedItemById.get(revA.claim_id);
+            const itemB = claimedItemById.get(revB.claim_id);
+            if (itemA) itemA.status = 'CLAIM_CONFLICT';
+            if (itemB) itemB.status = 'CLAIM_CONFLICT';
+          }
+        }
       }
     }
   }

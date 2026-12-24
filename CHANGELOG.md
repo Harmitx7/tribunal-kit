@@ -12,15 +12,39 @@
 All notable changes to **Tribunal Kit** are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/) and adheres to [Semantic Versioning](https://semver.org/).
 
-## [9.5.0] — 2026-11-21 — 🛡️ Full-Spectrum Stabilization, Packaging Remediation & Autonomous Governance Hardening
+## [9.5.1] — 2026-11-26 — 🛡️ Autopilot/Cockpit Release Sync & Fail-Closed Governance Patch
 
 > [!IMPORTANT]
-> **Release 9.5.0** delivers full-spectrum repository stabilization, packaging hygiene, and governance hardening across Tribunal Kit:
+> **Patch Release 9.5.1** packages Tribunal Autopilot and Swarm Cockpit (merged on `main` after the `v9.5.0` tag), hardens governance/evaluation/proxy fail-closed boundaries, and synchronizes all npm, Cargo, and IDE plugin release manifests.
+
+### Security & Hardening
+
+- **Fail-Closed Governance, Reproduction & Provenance Verification:** Added verifiable workspace/command provenance (`src/execution/workspace_provenance.js`), finding-specific baseline-vs-post security reproduction (`src/execution/security_reproduction.js`), and fail-closed verification across `correction_run_engine.js`, `correction_verifier.js`, `resolution_certificate.js`, `resolution_policy.js`, `validation_runner.js`, `evaluation_runner.js`, `statistical_evaluator.js`, and `worktree_sandbox.js`.
+- **Proxy Governance Fail-Closed Enforcement:** Hardened `bin/proxy-server.js` to require valid governance rules on intercepted paths (returning HTTP 400 on missing/empty rules instead of falling back) and match `URL.pathname` strictly.
+
+### Added
+
+- **Tribunal Autopilot & Swarm Cockpit Packaged in Release:** Includes `src/autopilot/` (`capabilities.json` with 843 descriptors, policy gate, manifest checker), `src/commands/autopilot.js`, `src/commands/cockpit.js`, and Autopilot MCP tools in `bin/mcp-server.js`.
+- **MCP Semantic Graph & Governance Test Suite:** Added `src/mcp/semantic_graph.js`, `jest.governance.config.cjs`, and verification tests (`correction_provenance.test.js`, `evaluation_integrity_boundary.test.js`, `evaluation_trust_boundary.test.js`, `governance_fail_closed.test.js`, `proxy_injection_fail_closed.test.js`, `public_command_contract.test.js`, `security_reproduction.test.js`, `skill_mirror_parity.test.js`, `structured_validation_results.test.js`, `workspace_provenance.test.js`).
+
+### Changed & Fixed
+
+- **Release Manifests & Public Contract Parity:** Synchronized `9.5.1` across npm (`package.json`, `package-lock.json`, `npm/core-template`, `npm/packages/core-*`), Cargo (`crates/core/Cargo.toml`, `Cargo.lock`), all host plugin manifests (`plugins/*`, `.agent/config/plugin.json`, `.agent/config/claude.json`, `.agent/config/system-prompt.md`), `README.md`, `bin/adapter-install.js`, `src/tui/banner.js`, and dynamic version display in `src/commands/cockpit.js`.
+- **ESM / TypeScript / CJS Export Parity:** Aligned `src/esm/index.mjs` and `src/index.d.ts` with `src/cli.js` command exports.
+- **Cross-Platform CI & Test Reliability:** Fixed Windows 8.3 short-path realpath canonicalization (`9e1c66e`), CI/Scorecard workflow checks (`.github/workflows/ci.yml`), and test hermeticity/timeouts in `phase3_proxy_hardening.test.js`, `evaluation_runner.test.js`, and `security_reproduction.test.js`.
+
+---
+
+## [9.5.0] — 2026-11-26 — 🛡️ Full-Spectrum Stabilization, Autopilot & Cockpit Release
+
+> [!IMPORTANT]
+> **Release 9.5.0** delivers full-spectrum repository stabilization, packaging hygiene, Tribunal Autopilot, Swarm Cockpit, and governance hardening across Tribunal Kit:
 >
 > 1. **Packaging, Entrypoint & Version Lifecycle Remediation (Waves 1–5):** Synchronizes multi-platform release manifests across npm, Cargo (`crates/core/Cargo.toml`), and host extensions. Decouples heavyweight ML dependencies (`@huggingface/transformers`, `@xenova/transformers`, `onnxruntime-node`) into optional runtimes, and strips local runtime telemetry and ephemeral worktrees from packaged distribution tarballs.
-> 2. **Specialist Agent Ecosystem Expansion (64 Specialists Total):** Expands the verified specialist agent corpus from 60 to 64 with four new dedicated specialists (`api-contract-engineer`, `concurrency-analyst`, `patch-proposal-agent`, `refactoring-engineer`, `release-readiness-agent`, `threat-modeler`) registered with bidirectional parity in `specialist-registry.json`.
-> 3. **Operation Zero-Excuse System Integrity Enforcement (Phases 1–5):** Eliminates false-pass conditions across test suites and domain certifiers (`certify_ai_reliability.js`, `certify_agent_runtime.js`, `certify_supply_chain.js`), replaces dynamic `new Function` execution with isolated `node:vm` sandboxed contexts (zero ESLint `no-new-func` suppressions), and enforces strict bidirectional disk-to-route invariants across all 398 skills.
-> 4. **Containment & Runtime Durability Hardening:** Hardens subprocess parameter array containment against shell injection on Windows and Unix hosts, verifies tamper-evident Write-Ahead Logging (WAL) state rollback under simulated power crashes, and enforces realpath canonicalization guarding against symlink TOCTOU attacks.
+> 2. **Tribunal Autopilot & Swarm Cockpit (`tk autopilot`, `tk cockpit`):** Adds bounded, fail-closed repository inspection planning (`tribunal_autopilot_plan`, `tribunal_autopilot_execute`, `tribunal_autopilot_cancel`, `hooks/autopilot-prompt.js`), a real-time interactive Swarm Cockpit TUI (`tk cockpit` / `tui` / `monitor`), and a canonical 843-descriptor capability manifest (`src/autopilot/capabilities.json`).
+> 3. **Specialist Agent Ecosystem Expansion (64 Specialists Total):** Expands the verified specialist agent corpus from 60 to 64 with six dedicated specialists (`api-contract-engineer`, `concurrency-analyst`, `patch-proposal-agent`, `refactoring-engineer`, `release-readiness-agent`, `threat-modeler`) registered with bidirectional parity in `specialist-registry.json`.
+> 4. **Operation Zero-Excuse System Integrity Enforcement (Phases 1–5):** Eliminates false-pass conditions across test suites and domain certifiers (`certify_ai_reliability.js`, `certify_agent_runtime.js`, `certify_supply_chain.js`), replaces dynamic `new Function` execution with isolated `node:vm` sandboxed contexts (zero ESLint `no-new-func` suppressions), and enforces strict bidirectional disk-to-route invariants across all 398 skills.
+> 5. **Containment, Cross-Platform CI & Runtime Durability Hardening:** Hardens subprocess parameter array containment against shell injection, verifies tamper-evident Write-Ahead Logging (WAL) state rollback, fixes Windows 8.3 short-path realpath canonicalization and case-insensitive root checks, and adds the `x86_64-unknown-linux-musl` release binary target alongside updated GitHub Actions CI & OpenSSF Scorecard verification.
 
 ### Security & Hardening
 
@@ -755,15 +779,15 @@ To ensure pristine execution across varying environments and toolchains, this re
 ### 🔌 [PLUGINS & SDD] Universal Multi-Harness Plugin Architecture & Spec-Driven Development (SDD)
 
 - **Universal Agent Ecosystem Support (9 Harnesses)**: Integrated full-spectrum plugin definitions and manifests across 9 major agent environments:
-  - **Claude Code**: [`.claude-plugin/plugin.json`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.claude-plugin/plugin.json) & [`.claude-plugin/marketplace.json`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.claude-plugin/marketplace.json)
-  - **Cursor**: [`.cursor-plugin/plugin.json`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.cursor-plugin/plugin.json) & [`hooks/hooks-cursor.json`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/hooks/hooks-cursor.json)
-  - **OpenAI Codex**: [`.codex-plugin/plugin.json`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.codex-plugin/plugin.json)
-  - **Devin CLI**: [`.devin-plugin/plugin.json`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.devin-plugin/plugin.json)
-  - **Hermes Agent**: [`.hermes-plugin/plugin.yaml`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.hermes-plugin/plugin.yaml) & [`.hermes-plugin/__init__.py`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.hermes-plugin/__init__.py)
-  - **Kimi Code**: [`.kimi-plugin/plugin.json`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.kimi-plugin/plugin.json)
-  - **OpenCode**: [`.opencode/plugins/tribunal.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.opencode/plugins/tribunal.js)
-  - **Pi Agent**: [`.pi/extensions/tribunal.ts`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/.pi/extensions/tribunal.ts)
-  - **Google Gemini**: [`gemini-extension.json`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/gemini-extension.json)
+  - **Claude Code**: [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) & [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json)
+  - **Cursor**: [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json) & [`hooks/hooks-cursor.json`](hooks/hooks-cursor.json)
+  - **OpenAI Codex**: [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json)
+  - **Devin CLI**: [`.devin-plugin/plugin.json`](.devin-plugin/plugin.json)
+  - **Hermes Agent**: [`.hermes-plugin/plugin.yaml`](.hermes-plugin/plugin.yaml) & [`.hermes-plugin/__init__.py`](.hermes-plugin/__init__.py)
+  - **Kimi Code**: [`.kimi-plugin/plugin.json`](.kimi-plugin/plugin.json)
+  - **OpenCode**: [`.opencode/plugins/tribunal.js`](.opencode/plugins/tribunal.js)
+  - **Pi Agent**: [`.pi/extensions/tribunal.ts`](.pi/extensions/tribunal.ts)
+  - **Google Gemini**: [`gemini-extension.json`](gemini-extension.json)
   - **Tribunal Core Workspace**: Mirroring `.agents/` for seamless runtime rule and tool discovery.
 - **Unified Hook Lifecycle Architecture (`hooks/`)**: Built runtime lifecycle interceptors (`session-start.js`, `pre-command.js`, `post-command.js`) to dynamically inject rules, session state, and security boundaries across any CLI or editor agent.
 - **Native Rust CLI `sdd` Subcommand (`crates/core/src/commands/sdd.rs`)**: Implemented the native Spec-Driven Development subcommand in Rust core, wired through `crates/core/src/commands/mod.rs` and `crates/core/src/main.rs`, and surfaced through `bin/wrapper.js` (`cmdSdd`).

@@ -1,7 +1,7 @@
 {
   "name": "tribunal-kit",
   "description": "Tribunal Kit governance with a UserPromptSubmit hook for scoped Autopilot planning, the Rust core, and review workflows.",
-  "version": "9.0.0",
+  "version": "9.5.1",
   "author": {
     "name": "Harmitx7",
     "email": "harmitkalal7@gmail.com"

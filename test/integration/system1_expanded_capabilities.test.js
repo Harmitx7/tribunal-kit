@@ -3,16 +3,35 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const {
   collectAndRankEvidence,
   evaluateDecision,
   evaluateBrowserRequirement,
   createCandidateFromOutcome,
   validateCandidateAgainstCorpus,
+  buildCandidateApprovalPayload,
   approveCandidate,
   promoteCandidate,
   rollbackCandidate,
 } = require('../../src/system1');
+
+function makeSignedCandOpts(candidate, approver, agentDir) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const approvalId = `apr_${crypto.randomBytes(6).toString('hex')}`;
+  const payload = buildCandidateApprovalPayload(candidate, approver, agentDir, { approvalId, issuedAt, expiresAt });
+  const signature = crypto.sign(null, payload, privateKey).toString('base64');
+  return {
+    approvalId,
+    issuedAt,
+    expiresAt,
+    signature,
+    approvalPublicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    authorizedApprovers: [approver],
+  };
+}
 const { cmdImpactTier } = require('../../src/commands/native');
 
 describe('System-1 Expanded Capabilities Integration Suite', () => {
@@ -172,7 +191,12 @@ describe('System-1 Expanded Capabilities Integration Suite', () => {
       expect(candidate.candidate_score).toBe(1.0);
 
       // 3. Human Gate
-      approveCandidate(candidate, 'System Architect', tmpDir);
+      approveCandidate(
+        candidate,
+        'System Architect',
+        tmpDir,
+        makeSignedCandOpts(candidate, 'System Architect', tmpDir),
+      );
       expect(candidate.status).toBe('APPROVED');
 
       // 4. Promote

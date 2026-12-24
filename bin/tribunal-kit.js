@@ -14,6 +14,8 @@
  *   compile   — Compile rules for terminal agents
  *   memory    — 4-Type Taxonomy Persistent Memory Engine
  *   guardrail — Validate .agent/ integrity
+ *   validate  — Verify JSON payloads or .agent/ structure
+ *   (Note: native-only tools require a verified core binary; quarantined legacy tools are disabled.)
  *
  * Usage:
  *   npx tribunal-kit init
@@ -96,7 +98,10 @@ function parseArgs(argv) {
 
 // Execute CLI when run directly
 if (require.main === module) {
-  main();
+  main().catch(err => {
+    console.error(`✖ Fatal Error: ${err && err.message ? err.message : err}`);
+    process.exit(1);
+  });
 }
 
 // Module exports for unit test suite backward compatibility

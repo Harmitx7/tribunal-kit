@@ -32,6 +32,7 @@ const { ProviderAdapter } = require('../../src/execution/provider_adapter');
 const { EvidenceBus } = require('../../src/execution/evidence_bus');
 const { ConflictResolver } = require('../../src/execution/conflict_resolver');
 const { ControlledWriteService, ReviewExecutor } = require('../../src/execution');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 const {
   validateThreatFinding,
   ThreatFindingSchema,
@@ -96,7 +97,7 @@ describe('Stage 3.1: Threat Modeler Specialist Persona & Execution Governance', 
       },
     });
 
-    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, provider: mockProvider });
+    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, workspaceRoot: tmpWorkspace, provider: mockProvider });
     const result = await runtime.executeTask({
       taskId: 'TASK-TM-001',
       agentId: 'threat-modeler',
@@ -184,6 +185,7 @@ describe('Stage 3.1: Threat Modeler Specialist Persona & Execution Governance', 
 
     const runtime = new AgentRuntime({
       repoRoot: REPO_ROOT,
+      workspaceRoot: tmpWorkspace,
       provider: mockProvider,
       evidenceBus,
     });
@@ -351,7 +353,7 @@ describe('Stage 3.1: Threat Modeler Specialist Persona & Execution Governance', 
       },
     });
 
-    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, provider: failingProvider });
+    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, workspaceRoot: tmpWorkspace, provider: failingProvider });
     const result = await runtime.executeTask({
       taskId: 'TASK-FAIL-1',
       agentId: 'threat-modeler',
@@ -365,22 +367,22 @@ describe('Stage 3.1: Threat Modeler Specialist Persona & Execution Governance', 
 
   // ── Area 11: Human Approval Boundary Enforcement ───────────────────────────
   test('11. Human approval boundary enforcement: write proposals require signed approval token', async () => {
-    const mockProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 0.98,
-        findings: [],
-      }),
-    });
-
-    const reviewExecutor = new ReviewExecutor({
-      provider: mockProvider,
-      repoRoot: REPO_ROOT,
-    });
+    const reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 0.98,
+      findings: [],
+    }));
+    try {
+      const reviewExecutor = new ReviewExecutor({
+        provider: reviewServer.createProvider(),
+        repoRoot: REPO_ROOT,
+      });
 
     const writeService = new ControlledWriteService({
       workspaceRoot: tmpWorkspace,
       reviewExecutor,
+      approvalSecret: 'tm_test_secret',
+      authorizedApprovers: ['human_reviewer_tm', 'security_architect_dan'],
     });
 
     // 1. Request a protected write
@@ -412,20 +414,24 @@ describe('Stage 3.1: Threat Modeler Specialist Persona & Execution Governance', 
       writeService.approveWrite(outcome.token, 'threat-modeler', 'agent_self_sig'),
     ).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/);
 
-    // 4. Human approver authorizes write
+    // 4. Human approver authorizes write with valid cryptographic signature
+    const validSig = writeService.generateApprovalSignature(outcome.token, 'security_architect_dan');
     const approved = writeService.approveWrite(
       outcome.token,
       'security_architect_dan',
-      'signed_approval_42',
+      validSig,
     );
     expect(approved.status).toBe('PENDING_COMMIT');
 
-    // 5. Commit succeeds and creates file
-    const commitRes = await writeService.commitWrite(outcome.token);
-    expect(commitRes.status).toBe('COMMITTED');
-    expect(fs.readFileSync(path.join(tmpWorkspace, 'src', 'auth_patch.js'), 'utf8')).toBe(
-      'module.exports = { secure: true };',
-    );
+      // 5. Commit succeeds and creates file
+      const commitRes = await writeService.commitWrite(outcome.token);
+      expect(commitRes.status).toBe('COMMITTED');
+      expect(fs.readFileSync(path.join(tmpWorkspace, 'src', 'auth_patch.js'), 'utf8')).toBe(
+        'module.exports = { secure: true };',
+      );
+    } finally {
+      await reviewServer.close();
+    }
   });
 
   // ── Area 12: Backward Compatibility With Existing Reviewers ─────────────────
@@ -500,7 +506,7 @@ describe('Stage 3.1: Threat Modeler Specialist Persona & Execution Governance', 
         }),
       });
 
-      const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, provider: mockProvider });
+      const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, workspaceRoot: tmpWorkspace, provider: mockProvider });
       const result = await runtime.executeTask({
         taskId: 'TASK-SCENARIO-A',
         agentId: 'threat-modeler',
@@ -553,7 +559,7 @@ describe('Stage 3.1: Threat Modeler Specialist Persona & Execution Governance', 
         }),
       });
 
-      const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, provider: mockProvider });
+      const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, workspaceRoot: tmpWorkspace, provider: mockProvider });
       const result = await runtime.executeTask({
         taskId: 'TASK-SCENARIO-B',
         agentId: 'threat-modeler',

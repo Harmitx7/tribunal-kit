@@ -1,8 +1,8 @@
 # Tribunal Kit: Comprehensive API & Interface Reference
 
 **Document:** `docs/API_REFERENCE.md`  
-**Package Version:** `9.5.0` [VERIFIED: `package.json`]  
-**Interface Surfaces:** Programmatic Node.js (CJS/ESM), CLI (`tk`), MCP (34 tools), HTTP/WS Proxy
+**Package Version:** `9.5.1` [VERIFIED: `package.json`]  
+**Interface Surfaces:** Programmatic Node.js (CJS/ESM), CLI (`tk`), MCP (45 tools), HTTP/WS Proxy
 
 ---
 
@@ -105,7 +105,7 @@ Validates workspace integrity, rule structure, and Serde/Zod schemas across the 
 tk <command> [subcommand] [flags]
 ```
 
-### Complete List of 37 CLI Commands
+### Primary CLI Commands (67 CLI Switch Routes across 39 Command Modules)
 
 | Command            | Category     | Description                                           | Primary Flags                                 |
 | :----------------- | :----------- | :---------------------------------------------------- | :-------------------------------------------- |
@@ -151,42 +151,53 @@ tk <command> [subcommand] [flags]
 
 ## 4. Model Context Protocol (MCP) Tools Reference
 
-Registered in `bin/mcp-server.js` (34 tools):
+Registered in `bin/mcp-server.js` (45 tools):
 
-1. `tribunal_request_write`: Request permission before writing a file to disk.
-2. `tribunal_preview_write`: Inspect a planned write and its blast radius.
-3. `tribunal_commit_write`: Commit an approved write to disk.
-4. `tribunal_approve_write`: Human Gate approval token processor.
-5. `run_tribunal_audit`: Trigger the 28-reviewer audit across the repository.
-6. `sync_ide_bridges`: Re-synchronize `.cursorrules`, `.windsurfrules`, and `AGENTS.md`.
-7. `tribunal_analyze_finding`: Analyze a specific defect finding from an audit.
-8. `tribunal_plan_correction`: Generate a step-by-step remediation plan.
-9. `tribunal_execute_correction`: Execute the planned remediation.
-10. `tribunal_verify_correction`: Re-test and verify the fix.
-11. `tribunal_run_validation`: Run Serde and Zod schema validations.
-12. `tribunal_get_resolution_certificate`: Retrieve cryptographic resolution proof.
-13. `search_case_law`: Query Case Law precedents by keyword or category.
-14. `list_tribunal_agents`: List all 64 registered specialist agents.
-15. `get_tribunal_agent`: Fetch system prompt and skills for a specific agent.
-16. `list_tribunal_skills`: List all 398 modular skills.
-17. `get_tribunal_skill`: Retrieve the complete `SKILL.md` for a skill.
-18. `recall_memory`: Query the 4-type persistent memory engine.
-19. `store_memory`: Store a new architectural precedent into memory.
-20. `get_sparse_context`: Extract a token-bounded context slice for a file.
-21. `align_output`: Strip conversational slop and check code traps.
-22. `verify_contracts`: Verify agent behavioral contracts.
-23. `query_semantic_graph`: Run graph queries across repository architecture.
-24. `exit_plan_mode`: Signal completion of architectural planning phase.
-25. `tk_browser_navigate`: Headless browser navigation with SSRF protection.
-26. `tk_browser_audit`: Live accessibility and console error inspection.
-27. `tk_browser_compare`: Visual regression screenshot comparison.
-28. `tk_browser_screenshot`: Capture full-page screenshot.
-29. `tk_deconstruct_component`: Convert live DOM element to clean React TSX.
-30. `tk_heal_runtime_errors`: Hunt browser runtime exceptions and propose fixes.
-31. `tk_codify_browser_audit`: Codify audit findings into regression tests.
-32. `tribunal_get_context`: Retrieve optimized context dossier for target file.
-33. `tk_format_activity`: Format structured activity event for current host.
-34. `tribunal_understand`: Codebase intelligence tool (10 subcommands).
+1. `tribunal_autopilot_plan`: Plan scoped capabilities against the current workspace.
+2. `tribunal_autopilot_execute`: Execute eligible bounded inspections using a server-issued Autopilot plan ID.
+3. `tribunal_autopilot_cancel`: Cancel a pending or active Autopilot plan.
+4. `tribunal_request_write`: Request permission before writing a file to disk.
+5. `tribunal_preview_write`: Inspect a planned write and its blast radius.
+6. `tribunal_commit_write`: Commit an approved write to disk.
+7. `tribunal_approve_write`: Human Gate approval token processor.
+8. `run_tribunal_audit`: Trigger the 28-reviewer audit across the repository.
+9. `sync_ide_bridges`: Re-synchronize `.cursorrules`, `.windsurfrules`, and `AGENTS.md`.
+10. `tribunal_analyze_finding`: Analyze a specific defect finding from an audit.
+11. `tribunal_plan_correction`: Generate a step-by-step remediation plan.
+12. `tribunal_execute_correction`: Execute the planned remediation.
+13. `tribunal_verify_correction`: Re-test and verify the fix.
+14. `tribunal_run_validation`: Run Serde and Zod schema validations.
+15. `tribunal_get_resolution_certificate`: Retrieve cryptographic resolution proof.
+16. `search_case_law`: Query Case Law precedents by keyword or category.
+17. `list_tribunal_agents`: List all 64 registered specialist agents.
+18. `get_tribunal_agent`: Fetch system prompt and skills for a specific agent.
+19. `list_tribunal_skills`: List all 398 modular skills.
+20. `get_tribunal_skill`: Retrieve the complete `SKILL.md` for a skill.
+21. `recall_memory`: Query the 4-type persistent memory engine.
+22. `store_memory`: Store a new architectural precedent into memory.
+23. `get_sparse_context`: Extract a token-bounded context slice for a file.
+24. `align_output`: Strip conversational slop and check code traps.
+25. `verify_contracts`: Verify agent behavioral contracts.
+26. `query_semantic_graph`: Run graph queries across repository architecture.
+27. `exit_plan_mode`: Signal completion of architectural planning phase.
+28. `tk_browser_navigate`: Headless browser navigation with SSRF protection.
+29. `tk_browser_audit`: Live accessibility and console error inspection.
+30. `tk_browser_compare`: Visual regression screenshot comparison.
+31. `tk_browser_screenshot`: Capture full-page screenshot.
+32. `tk_deconstruct_component`: Convert live DOM element to clean React TSX.
+33. `tk_heal_runtime_errors`: Hunt browser runtime exceptions and propose fixes.
+34. `tk_codify_browser_audit`: Codify audit findings into regression tests.
+35. `tribunal_get_context`: Retrieve optimized context dossier for target file.
+36. `tk_format_activity`: Format structured activity event for current host.
+37. `tribunal_understand`: Codebase intelligence tool (10 subcommands).
+38. `tribunal_run_audit`: Executes the Tribunal Kit `run_audit` script securely.
+39. `tribunal_security_scan`: Executes the Tribunal Kit `security_scan` script securely.
+40. `tribunal_lint_runner`: Executes the Tribunal Kit `lint_runner` script securely.
+41. `tribunal_schema_validator`: Executes the Tribunal Kit `schema_validator` script securely.
+42. `tribunal_test_runner`: Executes the Tribunal Kit `test_runner` script securely.
+43. `tribunal_dependency_analyzer`: Executes the Tribunal Kit `dependency_analyzer` script securely.
+44. `tribunal_dispatch_dag`: Dispatch a Dynamic Directed Acyclic Graph (DAG) for parallel, staged execution.
+45. `query_evidence_graph`: Query the typed 6-domain `GraphProjection` materialized from the Canonical Evidence Ledger.
 
 ---
 

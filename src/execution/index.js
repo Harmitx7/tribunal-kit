@@ -98,6 +98,7 @@ module.exports = {
   ControlledWriteService,
   WritePolicyEngine,
   TransactionManager,
+  TX_STATES: TransactionManager.TX_STATES,
   ReviewExecutor,
   VerdictAggregator,
   ProviderAdapter,

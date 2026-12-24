@@ -58,13 +58,36 @@ function getAstFingerprint(content) {
   return crypto.createHash('sha256').update(stripped).digest('hex');
 }
 
+function countLineNumber(content, index) {
+  let line = 1;
+  let pos = content.indexOf('\n');
+  while (pos !== -1 && pos < index) {
+    line++;
+    pos = content.indexOf('\n', pos + 1);
+  }
+  return line;
+}
+
 function normalizePosixPath(filePath) {
   return filePath.replace(/\\/g, '/');
 }
 
 function walkRepository(dir, rootDir = dir, results = [], depth = 0, options = {}) {
+  const effectiveTimeout = options.timeoutMs || options.timeout;
+  if (depth === 0 && effectiveTimeout && !options._deadlineMs) {
+    options = { ...options, _deadlineMs: Date.now() + effectiveTimeout };
+  }
+  if (options.signal && options.signal.aborted) {
+    const err = new Error('Architecture scan aborted');
+    err.code = 'ABORT_ERR';
+    throw err;
+  }
+  if (options._deadlineMs && Date.now() > options._deadlineMs) {
+    const err = new Error(`Architecture scan timed out after ${effectiveTimeout}ms`);
+    err.code = 'TIMEOUT_EXCEEDED';
+    throw err;
+  }
   if (options.sourceOnly) options.assertWithinRoot(rootDir, dir);
-  if (!fs.existsSync(dir)) return results;
   const maxDepth = options.maxDepth || 25;
   const maxFiles = options.maxFiles || 10000;
   if (depth > maxDepth || results.length >= maxFiles) return results;
@@ -77,6 +100,16 @@ function walkRepository(dir, rootDir = dir, results = [], depth = 0, options = {
   }
 
   for (const entry of entries) {
+    if (options.signal && options.signal.aborted) {
+      const err = new Error('Architecture scan aborted');
+      err.code = 'ABORT_ERR';
+      throw err;
+    }
+    if (options._deadlineMs && Date.now() > options._deadlineMs) {
+      const err = new Error(`Architecture scan timed out after ${effectiveTimeout}ms`);
+      err.code = 'TIMEOUT_EXCEEDED';
+      throw err;
+    }
     if (results.length >= maxFiles) break;
     const fullPath = path.join(dir, entry.name);
     const relPath = normalizePosixPath(path.relative(rootDir, fullPath));
@@ -298,9 +331,47 @@ class ArchitectureExtractor {
     });
   }
 
+  _getFileLookupIndex(fileDataMap) {
+    if (
+      this._fileLookupIndex &&
+      this._fileLookupIndex.mapRef === fileDataMap &&
+      this._fileLookupIndex.size === fileDataMap.size
+    ) {
+      return this._fileLookupIndex;
+    }
+    const exact = new Set();
+    const dotPrefix = new Map();
+    for (const k of fileDataMap.keys()) {
+      exact.add(k);
+      let dotPos = k.indexOf('.');
+      while (dotPos !== -1) {
+        const prefix = k.slice(0, dotPos);
+        if (!dotPrefix.has(prefix)) {
+          dotPrefix.set(prefix, k);
+        }
+        dotPos = k.indexOf('.', dotPos + 1);
+      }
+    }
+    this._fileLookupIndex = { mapRef: fileDataMap, size: fileDataMap.size, exact, dotPrefix };
+    return this._fileLookupIndex;
+  }
+
+  _resolveTargetKey(resolvedRel, fileDataMap) {
+    const idx = this._getFileLookupIndex(fileDataMap);
+    if (idx.exact.has(resolvedRel)) return resolvedRel;
+    const dotMatch = idx.dotPrefix.get(resolvedRel);
+    if (dotMatch) return dotMatch;
+    const idxJs = `${resolvedRel}/index.js`;
+    if (idx.exact.has(idxJs)) return idxJs;
+    const idxTs = `${resolvedRel}/index.ts`;
+    if (idx.exact.has(idxTs)) return idxTs;
+    return null;
+  }
+
   _extractImportsForFile(fileInfo, fileDataMap) {
     const { relPath, fullPath, content, lines = [] } = fileInfo;
     const sourceEntityId = `mod.${relPath.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
+    const importerDir = path.dirname(fullPath);
 
     IMPORT_DETECTOR.lastIndex = 0;
     let impMatch;
@@ -309,20 +380,13 @@ class ArchitectureExtractor {
       if (importTarget && importTarget.startsWith('.')) {
         // Local import
         const resolvedRel = normalizePosixPath(
-          path.relative(this.repoRoot, path.resolve(path.dirname(fullPath), importTarget)),
+          path.relative(this.repoRoot, path.resolve(importerDir, importTarget)),
         );
-        // Try finding matching file
-        const targetKey = Array.from(fileDataMap.keys()).find(
-          k =>
-            k === resolvedRel ||
-            k.startsWith(resolvedRel + '.') ||
-            k === resolvedRel + '/index.js' ||
-            k === resolvedRel + '/index.ts',
-        );
+        const targetKey = this._resolveTargetKey(resolvedRel, fileDataMap);
 
         if (targetKey) {
           const targetEntityId = `mod.${targetKey.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
-          const lineNum = content.slice(0, impMatch.index).split('\n').length;
+          const lineNum = countLineNumber(content, impMatch.index);
           this.registerRelation({
             sourceId: sourceEntityId,
             targetId: targetEntityId,
@@ -365,7 +429,7 @@ class ArchitectureExtractor {
           const method = routeMatch[1]?.toUpperCase() || 'GET';
           const endpointPath =
             routeMatch[2] || `/${relPath.replace(/^src\//, '').replace(/\.[^.]+$/, '')}`;
-          const lineNum = content.slice(0, routeMatch.index).split('\n').length;
+          const lineNum = countLineNumber(content, routeMatch.index);
 
           const endpointEntityId = `endpoint.${method.toLowerCase()}.${endpointPath.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
           this.registerEntity({
@@ -423,7 +487,7 @@ class ArchitectureExtractor {
       detector.regex.lastIndex = 0;
       let dbMatch;
       while ((dbMatch = detector.regex.exec(content)) !== null) {
-        const lineNum = content.slice(0, dbMatch.index).split('\n').length;
+        const lineNum = countLineNumber(content, dbMatch.index);
         const storeId = `datastore.${detector.engine}`;
 
         this.registerEntity({
@@ -481,7 +545,7 @@ class ArchitectureExtractor {
       let qMatch;
       while ((qMatch = detector.regex.exec(content)) !== null) {
         const queueName = qMatch[1] || detector.engine;
-        const lineNum = content.slice(0, qMatch.index).split('\n').length;
+        const lineNum = countLineNumber(content, qMatch.index);
         const qEntityId = `queue.${detector.engine}.${queueName}`;
 
         this.registerEntity({
@@ -541,7 +605,7 @@ class ArchitectureExtractor {
       detector.regex.lastIndex = 0;
       let extMatch;
       while ((extMatch = detector.regex.exec(content)) !== null) {
-        const lineNum = content.slice(0, extMatch.index).split('\n').length;
+        const lineNum = countLineNumber(content, extMatch.index);
         const serviceName = extMatch[1] || detector.type;
         const extEntityId = `ext.${crypto.createHash('md5').update(serviceName).digest('hex').slice(0, 8)}`;
 
@@ -616,7 +680,7 @@ class ArchitectureExtractor {
       detector.regex.lastIndex = 0;
       let authMatch;
       while ((authMatch = detector.regex.exec(content)) !== null) {
-        const lineNum = content.slice(0, authMatch.index).split('\n').length;
+        const lineNum = countLineNumber(content, authMatch.index);
         const authEntityId = `auth.${detector.authKind}`;
 
         this.registerEntity({
@@ -703,6 +767,9 @@ class ArchitectureExtractor {
     const effectiveOpts = { ...this.options, ...options };
     const scanStart = Date.now();
     const effectiveTimeout = effectiveOpts.timeoutMs || effectiveOpts.timeout;
+    if (effectiveTimeout && !effectiveOpts._deadlineMs) {
+      effectiveOpts._deadlineMs = scanStart + effectiveTimeout;
+    }
     const files = walkRepository(this.repoRoot, this.repoRoot, [], 0, effectiveOpts);
 
     this.entities = new Map();
@@ -711,6 +778,7 @@ class ArchitectureExtractor {
     this.failurePaths = [];
     this.contradictions = [];
     this.fileDataMap = new Map();
+    this._fileLookupIndex = null;
 
     // Initialize Default Trust Zones
     this.initDefaultTrustBoundaries();
@@ -724,6 +792,11 @@ class ArchitectureExtractor {
     // Pass 1: Extract module entities and file contents
     const maxFileSize = effectiveOpts.maxFileSize || 1048576; // 1 MB default
     for (const file of files) {
+      if (effectiveOpts.signal && effectiveOpts.signal.aborted) {
+        const err = new Error('Architecture scan aborted');
+        err.code = 'ABORT_ERR';
+        throw err;
+      }
       if (effectiveTimeout && Date.now() - scanStart > effectiveTimeout) {
         const err = new Error(`Architecture scan timed out after ${effectiveTimeout}ms`);
         err.code = 'TIMEOUT_EXCEEDED';
@@ -771,6 +844,11 @@ class ArchitectureExtractor {
 
     // Pass 2: Extract Architectural Features & Relationships
     for (const [_relPath, fileInfo] of this.fileDataMap.entries()) {
+      if (effectiveOpts.signal && effectiveOpts.signal.aborted) {
+        const err = new Error('Architecture scan aborted');
+        err.code = 'ABORT_ERR';
+        throw err;
+      }
       if (effectiveTimeout && Date.now() - scanStart > effectiveTimeout) {
         const err = new Error(`Architecture scan timed out after ${effectiveTimeout}ms`);
         err.code = 'TIMEOUT_EXCEEDED';
@@ -779,11 +857,20 @@ class ArchitectureExtractor {
       this._extractFileFeatures(fileInfo, this.fileDataMap);
     }
 
-    // Populate Trust Zone Members
+    // Populate Trust Zone Members (O(1) Set deduplication)
+    const zoneMemberSets = new Map();
     for (const entity of this.entities.values()) {
       const zone = this.trustBoundaries.get(entity.trustZone);
-      if (zone && !zone.members.includes(entity.id)) {
-        zone.members.push(entity.id);
+      if (zone) {
+        let mSet = zoneMemberSets.get(entity.trustZone);
+        if (!mSet) {
+          mSet = new Set(zone.members);
+          zoneMemberSets.set(entity.trustZone, mSet);
+        }
+        if (!mSet.has(entity.id)) {
+          mSet.add(entity.id);
+          zone.members.push(entity.id);
+        }
       }
     }
 
@@ -791,6 +878,7 @@ class ArchitectureExtractor {
   }
 
   update(changes = {}, options = {}) {
+    this._fileLookupIndex = null;
     const { created = [], modified = [], deleted = [] } = changes;
     if (!this.fileDataMap || this.fileDataMap.size === 0) {
       return this.scan(options);

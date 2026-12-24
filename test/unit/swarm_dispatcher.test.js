@@ -61,7 +61,9 @@ describe('swarm_dispatcher.js', () => {
   });
 
   it('should execute deterministic reviewer workers instantly without mock delay', async () => {
-    const orchestrator = new SwarmOrchestrator(null);
+    const orchestrator = new SwarmOrchestrator(null, {
+      workspaceRoot: path.resolve(__dirname, '../..'),
+    });
     const worker = {
       agent: 'security-auditor',
       files: ['package.json'],

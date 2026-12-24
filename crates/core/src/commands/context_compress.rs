@@ -12,11 +12,34 @@ pub struct CompressResult {
     pub compressed_content: String,
 }
 
-/// Strip redundant comments, whitespace, and empty lines to compress agent context windows
+/// Strip redundant comments, whitespace, and empty lines to compress agent context windows.
+///
+/// NOTE (extension parity): Native Rust strips `//` comments (preserving `// VERIFY`) for 21
+/// C-style/code extensions (`ts`, `tsx`, `js`, `jsx`, `mjs`, `cjs`, `rs`, `json`, `go`, `cs`,
+/// `java`, `cpp`, `c`, `h`, `hpp`, `swift`, `kt`, `vue`, `svelte`, `scala`, `dart`), whereas the
+/// JS fallback in `src/commands/native.js` matches `/\.(?:js|ts|rs|json)$/i`. Output uses compact
+/// JSON (`serde_json::to_string`) to match JS `JSON.stringify`.
 pub fn compress_context(file_path: &str, max_lines: Option<usize>) -> Result<String> {
-    let path = Path::new(file_path);
+    let verified_path = crate::commands::security::contain_cli_path(file_path)?;
+    compress_context_verified(&verified_path, file_path, max_lines)
+}
+
+pub fn compress_context_in_root(
+    root: &Path,
+    file_path: &str,
+    max_lines: Option<usize>,
+) -> Result<String> {
+    let verified_path = crate::commands::security::contain_path_in_root(root, file_path)?;
+    compress_context_verified(&verified_path, file_path, max_lines)
+}
+
+fn compress_context_verified(
+    path: &Path,
+    display_path: &str,
+    max_lines: Option<usize>,
+) -> Result<String> {
     let raw_content = fs::read_to_string(path)
-        .with_context(|| format!("Failed to read file for compression: {file_path}"))?;
+        .with_context(|| format!("Failed to read file for compression: {display_path}"))?;
 
     let original_bytes = raw_content.len();
     let is_code = path.extension().is_some_and(|ext| {
@@ -88,7 +111,7 @@ pub fn compress_context(file_path: &str, max_lines: Option<usize>) -> Result<Str
         compressed_content,
     };
 
-    Ok(serde_json::to_string_pretty(&result)?)
+    Ok(serde_json::to_string(&result)?)
 }
 
 #[cfg(test)]
@@ -104,11 +127,13 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let file_path = std::env::temp_dir().join(format!(
-            "tribunal-context-compress-{}-{}.js",
+        let temp_dir = std::env::temp_dir().join(format!(
+            "tribunal-context-compress-dir-{}-{}",
             std::process::id(),
             unique
         ));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let file_path = temp_dir.join("sample.js");
         let mut file = File::create(&file_path).unwrap();
         writeln!(file, "// Comment to strip").unwrap();
         writeln!(file, "function hello() {{").unwrap();
@@ -117,81 +142,94 @@ mod tests {
         writeln!(file, "}}").unwrap();
 
         drop(file);
-        let res_str = compress_context(file_path.to_str().unwrap(), None).unwrap();
+        let res_str = compress_context_in_root(&temp_dir, "sample.js", None).unwrap();
+        assert!(!res_str.contains('\n'), "Output must be compact single-line JSON");
         let res: CompressResult = serde_json::from_str(&res_str).unwrap();
 
         assert!(res.success);
         assert!(res.compressed_bytes < res.original_bytes);
         assert!(res.compressed_content.contains("VERIFY"));
         assert!(!res.compressed_content.contains("// Comment to strip"));
-        let _ = std::fs::remove_file(file_path);
+        let _ = std::fs::remove_dir_all(temp_dir);
     }
 
     #[test]
     fn test_compress_context_max_lines() {
-        let file_path = std::env::temp_dir().join(format!(
-            "tribunal-compress-maxlines-{}.txt",
+        let temp_dir = std::env::temp_dir().join(format!(
+            "tribunal-compress-maxlines-dir-{}",
             std::process::id()
         ));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let file_path = temp_dir.join("lines.txt");
         let mut file = File::create(&file_path).unwrap();
         for i in 1..=20 {
             writeln!(file, "Line {i}").unwrap();
         }
         drop(file);
 
-        let res_str = compress_context(file_path.to_str().unwrap(), Some(5)).unwrap();
+        let res_str = compress_context_in_root(&temp_dir, "lines.txt", Some(5)).unwrap();
         let res: CompressResult = serde_json::from_str(&res_str).unwrap();
 
         assert!(res.success);
         assert!(res.compressed_content.contains("Truncated 15 lines"));
-        let _ = std::fs::remove_file(file_path);
+        let _ = std::fs::remove_dir_all(temp_dir);
     }
 
     #[test]
     fn test_compress_context_empty_file() {
-        let file_path = std::env::temp_dir().join(format!(
-            "tribunal-compress-empty-{}.txt",
+        let temp_dir = std::env::temp_dir().join(format!(
+            "tribunal-compress-empty-dir-{}",
             std::process::id()
         ));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let file_path = temp_dir.join("empty.txt");
         let _file = File::create(&file_path).unwrap();
 
-        let res_str = compress_context(file_path.to_str().unwrap(), None).unwrap();
+        let res_str = compress_context_in_root(&temp_dir, "empty.txt", None).unwrap();
         let res: CompressResult = serde_json::from_str(&res_str).unwrap();
 
         assert!(res.success);
         assert_eq!(res.original_bytes, 0);
         assert_eq!(res.compression_ratio, 1.0);
-        let _ = std::fs::remove_file(file_path);
+        let _ = std::fs::remove_dir_all(temp_dir);
     }
 
     #[test]
     fn test_compress_context_tsx() {
-        let file_path =
-            std::env::temp_dir().join(format!("tribunal-compress-tsx-{}.tsx", std::process::id()));
+        let temp_dir = std::env::temp_dir().join(format!(
+            "tribunal-compress-tsx-dir-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let file_path = temp_dir.join("comp.tsx");
         let mut file = File::create(&file_path).unwrap();
         writeln!(file, "// Strip tsx comment").unwrap();
         writeln!(file, "export const Component = () => <div>Hello</div>;").unwrap();
         drop(file);
 
-        let res_str = compress_context(file_path.to_str().unwrap(), None).unwrap();
+        let res_str = compress_context_in_root(&temp_dir, "comp.tsx", None).unwrap();
         let res: CompressResult = serde_json::from_str(&res_str).unwrap();
 
         assert!(res.success);
         assert!(!res.compressed_content.contains("// Strip tsx comment"));
         assert!(res.compressed_content.contains("Component"));
-        let _ = std::fs::remove_file(file_path);
+        let _ = std::fs::remove_dir_all(temp_dir);
     }
 
     #[test]
     fn test_compress_context_case_insensitive_extension() {
-        let file_path =
-            std::env::temp_dir().join(format!("tribunal-compress-upper-{}.TS", std::process::id()));
+        let temp_dir = std::env::temp_dir().join(format!(
+            "tribunal-compress-upper-dir-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let file_path = temp_dir.join("upper.TS");
         let mut file = File::create(&file_path).unwrap();
         writeln!(file, "// Comment in uppercase extension").unwrap();
         writeln!(file, "const x: number = 42;").unwrap();
         drop(file);
 
-        let res_str = compress_context(file_path.to_str().unwrap(), None).unwrap();
+        let res_str = compress_context_in_root(&temp_dir, "upper.TS", None).unwrap();
         let res: CompressResult = serde_json::from_str(&res_str).unwrap();
 
         assert!(res.success);
@@ -199,6 +237,27 @@ mod tests {
             .compressed_content
             .contains("// Comment in uppercase extension"));
         assert!(res.compressed_content.contains("const x: number = 42;"));
-        let _ = std::fs::remove_file(file_path);
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
+    fn test_compress_context_rejects_outside_and_traversal() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "tribunal-compress-sec-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let file_path = temp_dir.join("secret.js");
+        fs::write(&file_path, "const secret = 1;").unwrap();
+
+        let err_out = compress_context(file_path.to_str().unwrap(), None)
+            .expect_err("Outside workspace file must be rejected");
+        assert!(err_out.to_string().contains("Path security violation"));
+
+        let err_trav = compress_context_in_root(&temp_dir, "../../etc/passwd", None)
+            .expect_err("Traversal must be rejected");
+        assert!(err_trav.to_string().contains("Path security violation"));
+
+        let _ = std::fs::remove_dir_all(temp_dir);
     }
 }

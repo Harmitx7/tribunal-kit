@@ -1,14 +1,15 @@
 ---
 name: app-builder
-description: 'Use when executing, coordinating, planning, or reviewing app builder agent workflows, cognitive loops, and architecture standards.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: Orchestrate end-to-end greenfield application creation and multi-layer feature scaffolding across requirements clarification, stack selection, dependency-ordered architecture, integration verification, and preview launch.
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - nextjs-react-expert
   - react-specialist
   - project-idioms
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
+  - .agent/scripts/auto_preview.js
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
 inputs:
@@ -18,587 +19,94 @@ outputs:
   result: 'string'
   verification_status: 'boolean'
 trigger:
-  - 'builder'
+  - 'build application'
+  - 'scaffold app'
+  - 'new fullstack app'
+  - 'app-builder'
 ---
 
-# App Builder — Application Orchestrator
+# App Builder — End-to-End Application Orchestrator
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `app-builder` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Coordinates full-stack greenfield application builds and major cross-layer features in strict dependency order, preventing one-shot code dumps, phantom packages, and mismatched API/DB contracts.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when executing, coordinating, planning, or reviewing app builder agent workflows, cognitive loops, and architecture standards.
-- **DO NOT activate when:** The task falls outside the `app-builder` domain or is managed by a different dedicated specialist agent.
+- **Activate when:** Creating a new application from scratch, bootstrapping a multi-layer project structure, or orchestrating a major feature spanning database, backend API, and frontend UI.
+- **Do not activate when:** Making a targeted single-file bug fix, styling tweak, or adding a small localized component to an existing repo (use `/enhance` or specialist skills instead).
 
-## 🔁 Multi-Pass Execution Protocol
+## Mandatory Pre-Flight Context Inspection
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+1. **Workspace state**: Check whether the target directory is empty or already contains a codebase; preserve existing routes, schemas, and conventions if extending a repo.
+2. **Runtime & tooling**: Inspect `package.json`, `tsconfig.json`, `.env.example`, or Python/mobile manifests before choosing tools or commands.
+3. **Clarification gate**: Confirm core purpose, primary users, target platform, auth/data needs, and hard constraints before picking a stack or scaffolding files.
+4. **Template catalog**: Inspect available templates under `templates/` (e.g., `astro-static`, `chrome-extension`, `cli-tool`, `electron-desktop`, `express-api`, `flutter-app`, `monorepo-turborepo`, `nextjs-fullstack`, `nextjs-saas`, `nextjs-static`, `nuxt-app`, `python-fastapi`, `react-native-app`) instead of inventing paths.
 
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
-## Hallucination Traps (Read First)
-
-- ❌ Generating entire applications in one shot -> ✅ Build one module at a time, verify each
-- ❌ Choosing a tech stack without asking the user -> ✅ Always ask about existing preferences, team skills, and deployment target
-- ❌ Hardcoding API keys or secrets during scaffolding -> ✅ Use .env.example with placeholder values from day one
-
----
-
-## When This Skill Activates
-
-Activate when the user request involves:
-
-- Creating a new application from scratch
-- Building a major feature that spans frontend + backend + database
-- Bootstrapping a project structure for a new stack
-
----
-
-## Orchestration Flow
+## 6-Phase Build Pipeline
 
 ```
-1. CLARIFY      → Understand what and who for
-2. DECIDE       → Choose the stack
-3. PLAN         → Break into ordered, dependency-aware tasks
-4. COORDINATE   → Run specialists in the right sequence
-5. INTEGRATE    → Verify boundaries are consistent
-6. PREVIEW      → Start the dev server
+1. CLARIFY    -> Confirm purpose, audience, platform, auth, data, constraints
+2. DECIDE     -> Select minimal fitting stack + matching template in templates/
+3. PLAN       -> Write ordered dependency plan ({task-slug}.md / docs/PLAN-*.md) & get user sign-off
+4. COORDINATE -> Build Schema/Contracts -> Backend API -> Frontend UI -> Tests (never out of order)
+5. INTEGRATE  -> Verify cross-layer types, endpoints, env vars, and error boundaries
+6. PREVIEW    -> Start dev server (auto_preview.js or framework CLI) & verify real output
 ```
 
----
+### Phase 1 — Targeted Clarification (Ask Only What Is Missing)
 
-## Phase 1 — Clarification
+Ask in one concise batch only for unknowns not already answered in the prompt or workspace:
+1. Core user action (what the app does in one sentence)
+2. Target platform and audience (web, mobile, API, CLI, desktop; internal vs. public)
+3. Auth & data persistence requirements
+4. Hard tech or deployment constraints
 
-Before selecting a stack or writing a line of code, ask:
+### Phase 2 — Stack Selection Matrix
 
-```
-1. What is the core thing this app does? (not features — the primary purpose)
-2. Who uses it? (internal tool, public-facing, B2B, mobile users?)
-3. What constraints matter most? (time to ship, cost, performance, existing stack?)
-4. What already exists that this integrates with?
-```
+| App Type | Frontend | Backend | Database | Reference Template |
+| :--- | :--- | :--- | :--- | :--- |
+| Marketing / Blog / Docs | Astro or Next.js static | Static / Edge | Optional | `templates/astro-static/` or `templates/nextjs-static/` |
+| Full-Stack Web App / CRM | Next.js (App Router) | Next.js API / Server Actions | PostgreSQL (Prisma/Drizzle) | `templates/nextjs-fullstack/` |
+| SaaS + Billing | Next.js + Stripe | Next.js API + Webhooks | PostgreSQL + Redis | `templates/nextjs-saas/` |
+| Backend API (Node / Python) | — | Express/Hono or FastAPI | PostgreSQL | `templates/express-api/` or `templates/python-fastapi/` |
+| Mobile App | React Native (Expo) or Flutter | REST / GraphQL API | PostgreSQL / Local SQLite | `templates/react-native-app/` or `templates/flutter-app/` |
+| CLI / Extension / Desktop / Monorepo | Framework-specific | Local / Worker | Local / API | `templates/cli-tool/`, `chrome-extension/`, `electron-desktop/`, `monorepo-turborepo/` |
 
-Wait for answers. Stack decisions depend on these answers.
+Never wire client components directly to third-party LLM keys or privileged DB credentials; proxy sensitive calls through server routes/actions and ship `.env.example` with placeholders from day one.
 
----
+### Phase 3 — Dependency-Ordered Execution & AI-App Sequencing
 
-## Phase 2 — Stack Selection
+1. **Plan checkpoint**: Verify the plan file exists and is approved before writing application code.
+2. **Database & types first**: Define schema, migrations, and shared validation schemas (Zod/Pydantic).
+3. **Backend second**: Build endpoints/actions against the verified schema. For AI/RAG apps, strictly sequence: (1) vector embedding schema & indexing -> (2) document ingest pipeline (`load -> chunk -> embed -> store`) -> (3) retrieval + SSE streaming API route (`/api/generate`) -> (4) `EventSource`/streaming frontend with explicit loading/error states.
+4. **Frontend third**: Build UI components wired to the real API contracts and loading/empty/error states.
+5. **Tests & security fourth**: Add unit/integration/E2E tests and run security/lint checks before preview.
 
-|App Type|Frontend|Backend|Database|
-|Content / marketing site|Next.js|Next.js API routes|PostgreSQL (if dynamic)|
-|SaaS web app|Next.js|Next.js API routes / Fastify|PostgreSQL + Redis|
-|Mobile app (cross-platform)|React Native (Expo)|Node.js API|PostgreSQL|
-|Internal dashboard / admin|Next.js|Next.js API routes|Existing|
-|Real-time (chat, collaboration)|Next.js|Fastify + WebSockets|PostgreSQL + Redis|
-|Data-heavy API|—|FastAPI (Python)|PostgreSQL|
-|AI assistant / RAG app|Next.js (streaming)|Fastify + LLM SDK|PostgreSQL + pgvector|
-|Edge-global, latency-critical|Next.js|Hono (Cloudflare Workers)|Turso / Cloudflare KV|
+Keep module boundaries decoupled in generated scaffolds (`src/app/` thin routes + `(auth)`/`(dashboard)` route groups, `src/features/<domain>/` actions/queries/components, `src/shared/components/ui/` primitives, `src/server/db/` server-only data access, and matching `@/*` path aliases in `tsconfig.json`).
 
-**If unclear:** Next.js + PostgreSQL covers 80% of use cases and is the safest default for web apps.
+### Phase 4 — Integration & Cross-Boundary Verification
 
----
+Confirm before completion:
+- Every frontend `fetch`/action URL matches an existing backend route and response schema.
+- Every backend query matches real columns/tables in the schema.
+- Every `process.env.*` / `os.environ[...]` key is documented in `.env.example`.
+- Feature modules stay decoupled (thin route files, isolated domain modules, shared UI primitives).
 
-## AI-Native App Orchestration
-
-For RAG apps and AI assistants, the build order changes:
-
-```
-Step 1: vector-database-architect
-  → Design the embedding schema and chunking strategy
-  → Output: schema with vector column + indexing strategy
-
-Step 2: ingest-pipeline (backend-specialist)
-  → Build document ingestion: load → chunk → embed → store
-  → Output: ingest API endpoint
-
-Step 3: retrieval-api (backend-specialist, uses Steps 1+2)
-  → Build: embed query → vector search → rerank → prompt assembly
-  → Output: /api/generate endpoint with SSE streaming
-
-Step 4: streaming-frontend (frontend-specialist, uses Step 3)
-  → Build: EventSource consumer → streaming text UI → loading states
-  → Output: AI chat or search interface
-```
-
-**Never wire the frontend to the LLM directly** — always proxy through your backend to keep API keys server-side.
-
----
-
-## Phase 3 — Project Structure
-
-**Web (Next.js):**
-
-```
-app/
-  (auth)/       Auth pages — login, register
-  (app)/        Protected app routes
-  api/          API routes
-components/
-  ui/           Primitive components (button, input, modal)
-  features/     Feature-specific components
-lib/
-  db/           Database client and utilities
-  auth/         Auth helpers
-  utils/        Shared utilities
-```
-
-**API-only (Node.js / Fastify):**
-
-```
-src/
-  routes/       Route definitions (thin)
-  handlers/     Request handling and response formatting
-  services/     Business logic
-  repositories/ Database access
-  lib/          Shared utilities
-```
-
----
-
-## Phase 4 — Agent Coordination
-
-Build in dependency order:
-
-```
-Step 1: database-architect
-  → Design and document the schema
-  → Output: SQL schema, type definitions
-
-Step 2: backend-specialist (uses schema from Step 1)
-  → Build API routes
-  → Output: API endpoint spec (URL, method, request, response shapes)
-
-Step 3: frontend-specialist (uses API spec from Step 2)
-  → Build UI components
-  → Connect to real API contracts
-  → Output: Working pages
-
-Step 4: test-engineer (uses all of the above)
-  → Create integration and E2E tests
-  → Output: Test suite
-```
-
-**Never run Step 2 against a guessed schema. Never run Step 3 against a guessed API.**
-
----
-
-## Phase 5 — Integration Verification
-
-Before presenting to the user, verify consistency:
-
-- API endpoints the frontend calls → exist on the backend
-- Database column names the backend queries → exist in the schema
-- TypeScript types match across package boundaries
-- Environment variables referenced in code → are in `.env.example`
-
----
-
-## Phase 6 — Preview Launch
-
-After integration verification, start the dev server:
+### Phase 5 — Preview Launch
 
 ```bash
-# Check for dev script
 node .agent/scripts/auto_preview.js start
-
-# Or manually
-npm run dev
 ```
 
-Report the URL to the user.
+Or run the framework's native dev command if `auto_preview.js` is not applicable (e.g., FastAPI/Flutter/CLI).
 
----
+## Capability-Aware Fallbacks & Failure Handling
 
-## Template Index
+- **Missing template match**: Scaffold cleanly module-by-module using `templates/SKILL.md` principles without copying mismatched files.
+- **Install or build error**: Inspect Node/Python version, run `npx tsc --noEmit` or linter, fix concrete errors, and halt after 3 failed attempts with full error logs.
+- **Browser unavailable**: Run unit/integration tests and build checks, then report `STATUS: UNVERIFIED_NO_BROWSER` for live UI rendering rather than assuming visual correctness.
 
-|Template|Path|When to Use|
-|Next.js Full-Stack|`templates/nextjs-app/`|Web app with API routes|
-|React Native|`templates/react-native-app/`|Cross-platform mobile|
-|API Only|`templates/api-only/`|Backend service, no UI|
+## Verification-Before-Completion
 
----
-
-## Agent Coordination
-
-How App Builder orchestrates specialist agents.
-
-### Agent Pipeline
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                   APP BUILDER (Orchestrator)                 │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│                     PROJECT PLANNER                          │
-│  • Task breakdown                                            │
-│  • Dependency graph                                          │
-│  • File structure planning                                   │
-│  • Create {task-slug}.md in project root (MANDATORY)             │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│              CHECKPOINT: PLAN VERIFICATION                   │
-│  🔴 VERIFY: Does {task-slug}.md exist in project root?       │
-│  🔴 If NO → STOP → Create plan file first                    │
-│  🔴 If YES → Proceed to specialist agents                    │
-└─────────────────────────────────────────────────────────────┘
-                              │
-          ┌───────────────────┼───────────────────┐
-          ▼                   ▼                   ▼
-┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐
-│ DATABASE        │ │ BACKEND         │ │ FRONTEND        │
-│ ARCHITECT       │ │ SPECIALIST      │ │ SPECIALIST      │
-│                 │ │                 │ │                 │
-│ • Schema design │ │ • API routes    │ │ • Components    │
-│ • Migrations    │ │ • Controllers   │ │ • Pages         │
-│ • Seed data     │ │ • Middleware    │ │ • Styling       │
-└─────────────────┘ └─────────────────┘ └─────────────────┘
-          │                   │                   │
-          └───────────────────┼───────────────────┘
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│                 PARALLEL PHASE (Optional)                    │
-│  • Security Auditor → Vulnerability check                   │
-│  • Test Engineer → Unit tests                               │
-│  • Performance Optimizer → Bundle analysis                  │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│                     DEVOPS ENGINEER                          │
-│  • Environment setup                                         │
-│  • Preview deployment                                        │
-│  • Health check                                              │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### Execution Order
-
-| Phase | Agent(s)                        | Parallel? | Prerequisite        | CHECKPOINT                 |
-| ----- | ------------------------------- | --------- | ------------------- | -------------------------- |
-| 0     | Socratic Gate                   | ❌        | -                   | ✅ Ask 3 questions         |
-| 1     | Project Planner                 | ❌        | Questions answered  | ✅ **PLAN.md created**     |
-| 1.5   | **PLAN VERIFICATION**           | ❌        | PLAN.md exists      | ✅ **File exists in root** |
-| 2     | Database Architect              | ❌        | Plan ready          | Schema defined             |
-| 3     | Backend Specialist              | ❌        | Schema ready        | API routes created         |
-| 4     | Frontend Specialist             | ✅        | API ready (partial) | UI components ready        |
-| 5     | Security Auditor, Test Engineer | ✅        | Code ready          | Tests & audit pass         |
-| 6     | DevOps Engineer                 | ❌        | All code ready      | Deployment ready           |
-
-> 🔴 **CRITICAL:** Phase 1.5 is MANDATORY. No specialist agents proceed without PLAN.md verification.
-
----
-
-## Feature Building
-
-How to analyze and implement new features.
-
-### Feature Analysis
-
-```
-Request: "add payment system"
-
-Analysis:
-├── Required Changes:
-│   ├── Database: orders, payments tables
-│   ├── Backend: /api/checkout, /api/webhooks/stripe
-│   ├── Frontend: CheckoutForm, PaymentSuccess
-│   └── Config: Stripe API keys
-│
-├── Dependencies:
-│   ├── stripe package
-│   └── Existing user authentication
-│
-└── Estimated Time: 15-20 minutes
-```
-
-### Iterative Enhancement Process
-
-```
-1. Analyze existing project
-2. Create change plan
-3. Present plan to user
-4. Get approval
-5. Apply changes
-6. Test
-7. Show preview
-```
-
-### Error Handling
-
-| Error Type         | Solution Strategy                    |
-| ------------------ | ------------------------------------ |
-| TypeScript Error   | Fix type, add missing import         |
-| Missing Dependency | Run npm install                      |
-| Port Conflict      | Suggest alternative port             |
-| Database Error     | Check migration, validate connection |
-
-### Recovery Strategy
-
-```
-1. Detect error
-2. Try automatic fix
-3. If failed, report to user
-4. Suggest alternative
-5. Rollback if necessary
-```
-
----
-
-## Project Type Detection
-
-Analyze user requests to determine project type and template.
-
-### Keyword Matrix
-
-| Keywords                           | Project Type         | Template           |
-| ---------------------------------- | -------------------- | ------------------ |
-| blog, post, article                | Blog                 | astro-static       |
-| e-commerce, product, cart, payment | E-commerce           | nextjs-saas        |
-| dashboard, panel, management       | Admin Dashboard      | nextjs-fullstack   |
-| api, backend, service, rest        | API Service          | express-api        |
-| python, fastapi, django            | Python API           | python-fastapi     |
-| mobile, android, ios, react native | Mobile App (RN)      | react-native-app   |
-| flutter, dart                      | Mobile App (Flutter) | flutter-app        |
-| portfolio, personal, cv            | Portfolio            | nextjs-static      |
-| crm, customer, sales               | CRM                  | nextjs-fullstack   |
-| saas, subscription, stripe         | SaaS                 | nextjs-saas        |
-| landing, promotional, marketing    | Landing Page         | nextjs-static      |
-| docs, documentation                | Documentation        | astro-static       |
-| extension, plugin, chrome          | Browser Extension    | chrome-extension   |
-| desktop, electron                  | Desktop App          | electron-desktop   |
-| cli, command line, terminal        | CLI Tool             | cli-tool           |
-| monorepo, workspace                | Monorepo             | monorepo-turborepo |
-
-### Detection Process
-
-```
-1. Tokenize user request
-2. Extract keywords
-3. Determine project type
-4. Detect missing information → forward to conversation-manager
-5. Suggest tech stack
-```
-
----
-
-## Project Scaffolding
-
----
-
-### Next.js Full-Stack Structure (2025 Optimized)
-
-```
-project-name/
-├── src/
-│   ├── app/                        # Routes only (thin layer)
-│   │   ├── layout.tsx
-│   │   ├── page.tsx
-│   │   ├── globals.css
-│   │   ├── (auth)/                 # Route group - auth pages
-│   │   │   ├── login/page.tsx
-│   │   │   └── register/page.tsx
-│   │   ├── (dashboard)/            # Route group - dashboard layout
-│   │   │   ├── layout.tsx
-│   │   │   └── page.tsx
-│   │   └── api/
-│   │       └── [resource]/route.ts
-│   │
-│   ├── features/                   # Feature-based modules
-│   │   ├── auth/
-│   │   │   ├── components/
-│   │   │   ├── hooks/
-│   │   │   ├── actions.ts          # Server Actions
-│   │   │   ├── queries.ts          # Data fetching
-│   │   │   └── types.ts
-│   │   ├── products/
-│   │   │   ├── components/
-│   │   │   ├── actions.ts
-│   │   │   └── queries.ts
-│   │   └── cart/
-│   │       └── ...
-│   │
-│   ├── shared/                     # Shared utilities
-│   │   ├── components/ui/          # Reusable UI components
-│   │   ├── lib/                    # Utils, helpers
-│   │   └── hooks/                  # Global hooks
-│   │
-│   └── server/                     # Server-only code
-│       ├── db/                     # Database client (Prisma)
-│       ├── auth/                   # Auth config
-│       └── services/               # External API integrations
-│
-├── prisma/
-│   ├── schema.prisma
-│   ├── migrations/
-│   └── seed.ts
-│
-├── public/
-├── .env.example
-├── .env.local
-├── package.json
-├── tailwind.config.ts
-├── tsconfig.json
-└── README.md
-```
-
----
-
-### Structure Principles
-
-| Principle                    | Implementation                                                      |
-| ---------------------------- | ------------------------------------------------------------------- |
-| **Feature isolation**        | Each feature in `features/` with its own components, hooks, actions |
-| **Server/Client separation** | Server-only code in `server/`, prevents accidental client imports   |
-| **Thin routes**              | `app/` only for routing, logic lives in `features/`                 |
-| **Route groups**             | `(groupName)/` for layout sharing without URL impact                |
-| **Shared code**              | `shared/` for truly reusable UI and utilities                       |
-
----
-
-### Core Files
-
-| File                   | Purpose                                    |
-| ---------------------- | ------------------------------------------ |
-| `package.json`         | Dependencies                               |
-| `tsconfig.json`        | TypeScript + path aliases (`@/features/*`) |
-| `tailwind.config.ts`   | Tailwind config                            |
-| `.env.example`         | Environment template                       |
-| `README.md`            | Project documentation                      |
-| `.gitignore`           | Git ignore rules                           |
-| `prisma/schema.prisma` | Database schema                            |
-
----
-
-### Path Aliases (tsconfig.json)
-
-```json
-{
-  "compilerOptions": {
-    "paths": {
-      "@/*": ["./src/*"],
-      "@/features/*": ["./src/features/*"],
-      "@/shared/*": ["./src/shared/*"],
-      "@/server/*": ["./src/server/*"]
-    }
-  }
-}
-```
-
----
-
-### When to Use What
-
-| Need                  | Location                      |
-| --------------------- | ----------------------------- |
-| New page/route        | `app/(group)/page.tsx`        |
-| Feature component     | `features/[name]/components/` |
-| Server action         | `features/[name]/actions.ts`  |
-| Data fetching         | `features/[name]/queries.ts`  |
-| Reusable button/input | `shared/components/ui/`       |
-| Database query        | `server/db/`                  |
-| External API call     | `server/services/`            |
-
----
-
-## Tech Stack Selection (2026)
-
-Default and alternative technology choices for web applications.
-
-### Default Stack (Web App - 2026)
-
-```yaml
-Frontend:
-  framework: Next.js 16 (Stable)
-  language: TypeScript 5.7+
-  styling: Tailwind CSS v4
-  state: React 19 Actions / Server Components
-  bundler: Turbopack (Stable for Dev)
-
-Backend:
-  runtime: Node.js 23
-  framework: Next.js API Routes / Hono (for Edge)
-  validation: Zod / TypeBox
-
-Database:
-  primary: PostgreSQL
-  orm: Prisma / Drizzle
-  hosting: Supabase / Neon
-
-Auth:
-  provider: Auth.js (v5) / Clerk
-
-Monorepo:
-  tool: Turborepo 2.0
-```
-
-### Alternative Options
-
-| Need         | Default | Alternative                  |
-| ------------ | ------- | ---------------------------- |
-| Real-time    | -       | Supabase Realtime, Socket.io |
-| File storage | -       | Cloudinary, S3               |
-| Payment      | Stripe  | LemonSqueezy, Paddle         |
-| Email        | -       | Resend, SendGrid             |
-| Search       | -       | Algolia, Typesense           |
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `orchestrator` · `agent-organizer` · `logic-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Did I deconstruct the root objective before proposing architecture?
-✅ Did I identify dependencies, bottlenecks, and parallelizable sub-tasks?
-✅ Did I avoid over-engineering and select the simplest effective pattern?
-✅ Did I verify assumptions with concrete file reads instead of speculation?
-✅ Did I establish measurable verification criteria before completion?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Dependencies resolve cleanly (`npm install` / `pip install` / package manager check) with zero phantom imports.
+2. Typechecking, lint, production build, and generated tests execute with observed exit code `0`.
+3. Preview server readiness and any unverified browser/runtime checks are reported truthfully.

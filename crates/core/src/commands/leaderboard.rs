@@ -1,39 +1,31 @@
+use crate::commands::fitness_scorer::{compute_fitness_summary, compute_fitness_summary_in_root};
 use anyhow::{Context, Result};
 use owo_colors::OwoColorize;
-use serde::{Deserialize, Serialize};
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct FitnessReport {
-    pub skill_name: String,
-    pub coverage_score: f64,
-    pub specificity_score: f64,
-    pub dedup_score: f64,
-    pub trap_density: f64,
-    pub recency_score: f64,
-    pub section_depth: f64,
-    pub composite_fitness: f64,
-    pub total_tokens_estimate: usize,
-    pub recommendations: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Debug)]
-pub struct FitnessSummary {
-    pub success: bool,
-    pub total_skills: usize,
-    pub scored_skills: usize,
-    pub average_fitness: f64,
-    pub top_skills: Vec<FitnessReport>,
-    pub bottom_skills: Vec<FitnessReport>,
-    pub reports: Vec<FitnessReport>,
-}
+use std::path::Path;
 
 pub fn render_leaderboard(skills_dir: &str, repo_path: &str, limit: usize) -> Result<String> {
-    // 1. Run the fitness scorer to get live scores
-    let summary_json = crate::commands::fitness_scorer::score_all_skills(skills_dir, repo_path)
-        .context("Failed to run fitness scorer for leaderboard")?;
+    let _verified_repo = crate::commands::security::contain_cli_path(repo_path)?;
+    let summary = compute_fitness_summary(skills_dir)
+        .context("Failed to compute fitness summary for leaderboard")?;
+    format_leaderboard(&summary, limit)
+}
 
-    let summary: FitnessSummary = serde_json::from_str(&summary_json)?;
+pub fn render_leaderboard_in_root(
+    root: &Path,
+    skills_dir: &str,
+    repo_path: &str,
+    limit: usize,
+) -> Result<String> {
+    let _verified_repo = crate::commands::security::contain_path_in_root(root, repo_path)?;
+    let summary = compute_fitness_summary_in_root(root, skills_dir)
+        .context("Failed to compute fitness summary for leaderboard")?;
+    format_leaderboard(&summary, limit)
+}
 
+fn format_leaderboard(
+    summary: &crate::commands::fitness_scorer::FitnessSummary,
+    limit: usize,
+) -> Result<String> {
     let mut out = String::new();
     out.push_str(&format!(
         "\n{}\n",
@@ -103,12 +95,15 @@ routing:
 "#;
         fs::write(skill1.join("SKILL.md"), md).unwrap();
 
-        let table = render_leaderboard(skills_dir.to_str().unwrap(), temp_dir.to_str().unwrap(), 5)
-            .unwrap();
+        let table = render_leaderboard_in_root(&temp_dir, "skills", ".", 5).unwrap();
         assert!(table.contains("Tribunal Kit Skill Leaderboard"));
         assert!(table.contains("Total Skills:"));
         assert!(table.contains("Avg Fitness:"));
         assert!(table.contains("leader-skill"));
+        assert!(
+            !temp_dir.join(".tribunal").exists(),
+            "Leaderboard must be read-only and never write .tribunal/"
+        );
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -120,11 +115,24 @@ routing:
         let skills_dir = temp_dir.join("skills");
         fs::create_dir_all(&skills_dir).unwrap();
 
-        let table = render_leaderboard(skills_dir.to_str().unwrap(), temp_dir.to_str().unwrap(), 5)
-            .unwrap();
+        let table = render_leaderboard_in_root(&temp_dir, "skills", ".", 5).unwrap();
         assert!(table.contains("Tribunal Kit Skill Leaderboard"));
         assert!(table.contains("Total Skills:"));
         assert!(table.contains("Avg Fitness:"));
+        assert!(!temp_dir.join(".tribunal").exists());
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_render_leaderboard_rejects_escape() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("leaderboard_sec_{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        assert!(render_leaderboard_in_root(&temp_dir, "../outside", ".", 5).is_err());
+        assert!(render_leaderboard_in_root(&temp_dir, "skills", "../outside", 5).is_err());
+        assert!(render_leaderboard(temp_dir.to_str().unwrap(), temp_dir.to_str().unwrap(), 5).is_err());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

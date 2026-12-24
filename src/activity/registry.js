@@ -355,6 +355,7 @@ class OperationRecord {
    */
   recordRetry(options = {}) {
     const nowIso = new Date().toISOString();
+    const nextAttempt = this.attempt + 1;
     const failureRecord = {
       attempt: this.attempt,
       failedAt: nowIso,
@@ -365,16 +366,15 @@ class OperationRecord {
         : null,
     };
 
-    this.retries.push(failureRecord);
-    this.attempt += 1;
-    this.error = null;
-
-    // Transition to retrying status
+    // Guard transition BEFORE mutating retry counters or error state
     this.transitionTo(LIFECYCLE_STATES.RETRYING, {
-      attempt: this.attempt,
+      attempt: nextAttempt,
       reason: options.reason,
     });
 
+    this.retries.push(failureRecord);
+    this.attempt = nextAttempt;
+    this.error = null;
     this.timestamps.updatedAt = nowIso;
     return failureRecord;
   }
@@ -388,13 +388,15 @@ class OperationRecord {
     }
 
     const nowIso = new Date().toISOString();
+    // Guard transition BEFORE writing cancellation metadata
+    this.transitionTo(LIFECYCLE_STATES.CANCELLED, { reason });
+
     this.cancellation = {
       reason,
       cancelledAt: nowIso,
       metadata: { ...metadata },
     };
 
-    this.transitionTo(LIFECYCLE_STATES.CANCELLED, { reason });
     return this;
   }
 

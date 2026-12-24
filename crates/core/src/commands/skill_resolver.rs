@@ -50,11 +50,45 @@ pub struct ResolvedSkillSet {
     pub auto_loaded: Vec<String>,
     pub superseded: Vec<String>,
     pub conflicts_detected: Vec<String>,
+    #[serde(default)]
+    pub unresolved_skills: Vec<String>,
     pub total_skills: usize,
     pub estimated_tokens: usize,
 }
 
 // ── Frontmatter Parsing ─────────────────────────────────────────────────────
+
+fn parse_yaml_inline_array(val: &str) -> Option<Vec<String>> {
+    let trimmed = val.trim();
+    if !(trimmed.starts_with('[') && trimmed.ends_with(']')) {
+        return None;
+    }
+    let inner = &trimmed[1..trimmed.len() - 1];
+    let items = inner
+        .split(',')
+        .map(|part| {
+            part.trim()
+                .trim_matches(|c| c == '\'' || c == '"')
+                .trim()
+                .to_string()
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    Some(items)
+}
+
+fn push_list_items(
+    key: &str,
+    items: Vec<String>,
+    co_requires: &mut Vec<String>,
+    conflicts_with: &mut Vec<String>,
+) {
+    match key {
+        "co_requires" | "skills" => co_requires.extend(items),
+        "conflicts_with" => conflicts_with.extend(items),
+        _ => {}
+    }
+}
 
 fn parse_skill_frontmatter(content: &str, skill_name: &str, file_size: usize) -> Option<SkillNode> {
     if !content.starts_with("---") {
@@ -69,87 +103,135 @@ fn parse_skill_frontmatter(content: &str, skill_name: &str, file_size: usize) ->
     let mut supersedes: Option<String> = None;
     let mut conflicts_with: Vec<String> = Vec::new();
 
-    // Parse YAML-like frontmatter line by line
+    // Parse YAML-like frontmatter line by line (supports arbitrary indentation & inline [a, b] arrays)
     let mut current_key = String::new();
     let mut in_list = false;
-    let mut in_routing = false;
+    let mut routing_indent: Option<usize> = None;
 
-    for line in frontmatter.lines() {
+    for raw_line in frontmatter.lines() {
+        let line = raw_line.trim_end_matches('\r');
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
+        let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+
+        // Exit routing block when returning to same or lesser indentation as `routing:`
+        if let Some(r_indent) = routing_indent {
+            if indent <= r_indent {
+                routing_indent = None;
+                in_list = false;
+            }
+        }
 
         // Detect routing: block
         if trimmed == "routing:" {
-            in_routing = true;
+            routing_indent = Some(indent);
+            in_list = false;
             continue;
         }
 
-        // Handle indented routing sub-keys
-        if in_routing && line.starts_with("  ") && !line.starts_with("    ") {
-            let inner = trimmed;
-            if let Some(rest) = inner.strip_prefix("domain:") {
-                domain = rest.trim().to_string();
-            } else if let Some(rest) = inner.strip_prefix("tier:") {
-                tier = rest.trim().to_string();
-            } else if let Some(rest) = inner.strip_prefix("supersedes:") {
-                let val = rest.trim().to_string();
-                if !val.is_empty() {
-                    supersedes = Some(val);
-                }
-            } else if inner == "co-requires:" || inner == "co_requires:" {
-                current_key = "co_requires".to_string();
-                in_list = true;
-            } else if inner == "conflicts-with:" || inner == "conflicts_with:" {
-                current_key = "conflicts_with".to_string();
-                in_list = true;
-            } else {
-                in_list = false;
-            }
-            continue;
-        }
-
-        // Handle list items within routing block
-        if in_routing && line.starts_with("    ") && in_list {
-            if let Some(stripped) = trimmed.strip_prefix('-') {
-                let item = stripped
+        // Handle indented routing sub-keys & list items
+        if routing_indent.is_some() {
+            if in_list && trimmed.starts_with('-') {
+                let item = trimmed[1..]
                     .trim()
                     .trim_matches(|c| c == '\'' || c == '"')
                     .to_string();
                 if !item.is_empty() {
-                    match current_key.as_str() {
-                        "co_requires" => co_requires.push(item),
-                        "conflicts_with" => conflicts_with.push(item),
-                        _ => {}
-                    }
+                    push_list_items(&current_key, vec![item], &mut co_requires, &mut conflicts_with);
+                }
+                continue;
+            }
+
+            in_list = false;
+            if let Some(rest) = trimmed.strip_prefix("domain:") {
+                let val = rest.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
+                if !val.is_empty() {
+                    domain = val;
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("tier:") {
+                let val = rest.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
+                if !val.is_empty() {
+                    tier = val;
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("supersedes:") {
+                let val = rest.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
+                if !val.is_empty() {
+                    supersedes = Some(val);
+                }
+            } else if let Some(rest) = trimmed
+                .strip_prefix("co-requires:")
+                .or_else(|| trimmed.strip_prefix("co_requires:"))
+            {
+                let val = rest.trim();
+                if let Some(items) = parse_yaml_inline_array(val) {
+                    co_requires.extend(items);
+                } else if val.is_empty() {
+                    current_key = "co_requires".to_string();
+                    in_list = true;
+                }
+            } else if let Some(rest) = trimmed
+                .strip_prefix("conflicts-with:")
+                .or_else(|| trimmed.strip_prefix("conflicts_with:"))
+            {
+                let val = rest.trim();
+                if let Some(items) = parse_yaml_inline_array(val) {
+                    conflicts_with.extend(items);
+                } else if val.is_empty() {
+                    current_key = "conflicts_with".to_string();
+                    in_list = true;
                 }
             }
             continue;
         }
 
         // Top-level keys
-        if !line.starts_with(' ') && !line.starts_with('\t') {
-            in_routing = false;
+        if indent == 0 {
             in_list = false;
 
             if let Some(rest) = trimmed.strip_prefix("skills:") {
                 let val = rest.trim();
-                if val.is_empty() {
+                if let Some(items) = parse_yaml_inline_array(val) {
+                    co_requires.extend(items);
+                } else if val.is_empty() {
                     current_key = "skills".to_string();
                     in_list = true;
                 }
+            } else if let Some(rest) = trimmed
+                .strip_prefix("co-requires:")
+                .or_else(|| trimmed.strip_prefix("co_requires:"))
+            {
+                let val = rest.trim();
+                if let Some(items) = parse_yaml_inline_array(val) {
+                    co_requires.extend(items);
+                } else if val.is_empty() {
+                    current_key = "co_requires".to_string();
+                    in_list = true;
+                }
+            } else if let Some(rest) = trimmed
+                .strip_prefix("conflicts-with:")
+                .or_else(|| trimmed.strip_prefix("conflicts_with:"))
+            {
+                let val = rest.trim();
+                if let Some(items) = parse_yaml_inline_array(val) {
+                    conflicts_with.extend(items);
+                } else if val.is_empty() {
+                    current_key = "conflicts_with".to_string();
+                    in_list = true;
+                }
             }
+            continue;
         }
 
-        // Handle top-level skills list items (these act as co-requires)
-        if in_list && current_key == "skills" && trimmed.starts_with('-') {
+        // Handle top-level list items
+        if in_list && trimmed.starts_with('-') {
             let item = trimmed[1..]
                 .trim()
                 .trim_matches(|c| c == '\'' || c == '"')
                 .to_string();
             if !item.is_empty() {
-                co_requires.push(item);
+                push_list_items(&current_key, vec![item], &mut co_requires, &mut conflicts_with);
             }
         }
     }
@@ -207,9 +289,18 @@ fn detect_domain_from_name(name: &str) -> String {
 // ── Build Skill Graph ───────────────────────────────────────────────────────
 
 pub fn build_skill_graph_internal(skills_dir: &str) -> Result<SkillGraph> {
-    let skills_path = Path::new(skills_dir);
-    if !skills_path.exists() || !skills_path.is_dir() {
-        anyhow::bail!("Skills directory not found: {skills_dir}");
+    let verified_dir = crate::commands::security::contain_cli_path(skills_dir)?;
+    build_skill_graph_verified(&verified_dir, skills_dir)
+}
+
+pub fn build_skill_graph_in_root(root: &Path, skills_dir: &str) -> Result<SkillGraph> {
+    let verified_dir = crate::commands::security::contain_path_in_root(root, skills_dir)?;
+    build_skill_graph_verified(&verified_dir, skills_dir)
+}
+
+fn build_skill_graph_verified(verified_dir: &Path, display_dir: &str) -> Result<SkillGraph> {
+    if !verified_dir.exists() || !verified_dir.is_dir() {
+        anyhow::bail!("Skills directory not found: {display_dir}");
     }
 
     let mut nodes: Vec<SkillNode> = Vec::new();
@@ -217,15 +308,29 @@ pub fn build_skill_graph_internal(skills_dir: &str) -> Result<SkillGraph> {
     let mut edges_supersedes = 0usize;
     let mut edges_conflicts = 0usize;
 
-    let entries = fs::read_dir(skills_path)
-        .with_context(|| format!("Failed to read skills directory: {skills_dir}"))?;
+    let entries = fs::read_dir(verified_dir)
+        .with_context(|| format!("Failed to read skills directory: {display_dir}"))?;
 
     for entry in entries.flatten() {
-        if !entry.path().is_dir() {
+        let entry_path = entry.path();
+        let is_non_symlink_dir = fs::symlink_metadata(&entry_path)
+            .map(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
+            .unwrap_or(false);
+        if !is_non_symlink_dir {
             continue;
         }
-        let skill_md = entry.path().join("SKILL.md");
-        if !skill_md.exists() {
+        if crate::commands::security::assert_within_root(verified_dir, &entry_path).is_err() {
+            continue;
+        }
+
+        let skill_md = entry_path.join("SKILL.md");
+        let is_non_symlink_file = fs::symlink_metadata(&skill_md)
+            .map(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+            .unwrap_or(false);
+        if !is_non_symlink_file {
+            continue;
+        }
+        if crate::commands::security::assert_within_root(verified_dir, &skill_md).is_err() {
             continue;
         }
 
@@ -261,9 +366,20 @@ pub fn build_skill_graph(skills_dir: &str) -> Result<String> {
 // ── Resolve Skills ──────────────────────────────────────────────────────────
 
 pub fn resolve_skills(skills_dir: &str, requested_skills: &[String]) -> Result<String> {
-    // Build the full graph directly without JSON serialize/deserialize overhead
     let graph = build_skill_graph_internal(skills_dir)?;
+    resolve_skills_from_graph(&graph, requested_skills)
+}
 
+pub fn resolve_skills_in_root(
+    root: &Path,
+    skills_dir: &str,
+    requested_skills: &[String],
+) -> Result<String> {
+    let graph = build_skill_graph_in_root(root, skills_dir)?;
+    resolve_skills_from_graph(&graph, requested_skills)
+}
+
+fn resolve_skills_from_graph(graph: &SkillGraph, requested_skills: &[String]) -> Result<String> {
     // Index nodes by name for fast lookup
     let mut node_map: HashMap<String, &SkillNode> = HashMap::new();
     let mut supersedes_map: HashMap<String, String> = HashMap::new(); // basic → pro
@@ -279,11 +395,17 @@ pub fn resolve_skills(skills_dir: &str, requested_skills: &[String]) -> Result<S
     let mut auto_loaded: Vec<String> = Vec::new();
     let mut superseded: Vec<String> = Vec::new();
     let mut conflicts_detected: Vec<String> = Vec::new();
+    let mut unresolved_skills: Vec<String> = Vec::new();
     let mut resolved_set: HashSet<String> = HashSet::new();
+    let mut unresolved_seen: HashSet<String> = HashSet::new();
 
     // Phase 1: Apply supersedes (basic → pro upgrade)
     let mut effective_requests: Vec<String> = Vec::new();
-    for skill in requested_skills {
+    for raw_skill in requested_skills {
+        let skill = raw_skill.trim();
+        if skill.is_empty() {
+            continue;
+        }
         if let Some(pro_skill) = supersedes_map.get(skill) {
             // A pro skill supersedes this basic one
             if node_map.contains_key(pro_skill) {
@@ -292,12 +414,18 @@ pub fn resolve_skills(skills_dir: &str, requested_skills: &[String]) -> Result<S
                 continue;
             }
         }
-        effective_requests.push(skill.clone());
+        effective_requests.push(skill.to_string());
     }
 
-    // Phase 2: BFS to resolve co-requires transitively
+    // Phase 2: BFS to resolve co-requires transitively (only existing skills enter resolved_set)
     let mut queue: VecDeque<String> = VecDeque::new();
     for skill in &effective_requests {
+        if !node_map.contains_key(skill) {
+            if unresolved_seen.insert(skill.clone()) {
+                unresolved_skills.push(skill.clone());
+            }
+            continue;
+        }
         if resolved_set.insert(skill.clone()) {
             queue.push_back(skill.clone());
             primary_skills.push(skill.clone());
@@ -355,6 +483,7 @@ pub fn resolve_skills(skills_dir: &str, requested_skills: &[String]) -> Result<S
         auto_loaded,
         superseded,
         conflicts_detected,
+        unresolved_skills,
         total_skills: resolved_set.len(),
         estimated_tokens,
     };
@@ -386,7 +515,7 @@ mod tests {
             "name: skill-a\ndescription: Test skill A",
         );
 
-        let result = resolve_skills(temp_dir.to_str().unwrap(), &["skill-a".to_string()]).unwrap();
+        let result = resolve_skills_in_root(&temp_dir, ".", &["skill-a".to_string()]).unwrap();
         let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
 
         assert!(resolved.success);
@@ -410,7 +539,7 @@ mod tests {
             "name: skill-c\ndescription: Leaf skill",
         );
 
-        let result = resolve_skills(temp_dir.to_str().unwrap(), &["skill-a".to_string()]).unwrap();
+        let result = resolve_skills_in_root(&temp_dir, ".", &["skill-a".to_string()]).unwrap();
         let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
 
         assert!(resolved.success);
@@ -439,7 +568,7 @@ mod tests {
         );
 
         let result =
-            resolve_skills(temp_dir.to_str().unwrap(), &["basic-skill".to_string()]).unwrap();
+            resolve_skills_in_root(&temp_dir, ".", &["basic-skill".to_string()]).unwrap();
         let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
 
         assert!(resolved.success);
@@ -467,8 +596,9 @@ mod tests {
             "name: skill-y\ndescription: Conflicting skill",
         );
 
-        let result = resolve_skills(
-            temp_dir.to_str().unwrap(),
+        let result = resolve_skills_in_root(
+            &temp_dir,
+            ".",
             &["skill-x".to_string(), "skill-y".to_string()],
         )
         .unwrap();
@@ -490,7 +620,7 @@ mod tests {
         create_skill(&temp_dir, "cycle-a", "name: cycle-a\nskills:\n  - cycle-b");
         create_skill(&temp_dir, "cycle-b", "name: cycle-b\nskills:\n  - cycle-a");
 
-        let result = resolve_skills(temp_dir.to_str().unwrap(), &["cycle-a".to_string()]).unwrap();
+        let result = resolve_skills_in_root(&temp_dir, ".", &["cycle-a".to_string()]).unwrap();
         let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
 
         // BFS with HashSet prevents infinite loop
@@ -513,8 +643,7 @@ mod tests {
             "name: gamma\nrouting:\n  supersedes: beta",
         );
 
-        let result = build_skill_graph(temp_dir.to_str().unwrap()).unwrap();
-        let graph: SkillGraph = serde_json::from_str(&result).unwrap();
+        let graph = build_skill_graph_in_root(&temp_dir, ".").unwrap();
 
         assert!(graph.success);
         assert_eq!(graph.total_skills, 3);
@@ -535,8 +664,9 @@ mod tests {
             "name: skill-with-ghost\nskills:\n  - non-existent-ghost-skill",
         );
 
-        let result = resolve_skills(
-            temp_dir.to_str().unwrap(),
+        let result = resolve_skills_in_root(
+            &temp_dir,
+            ".",
             &["skill-with-ghost".to_string()],
         )
         .unwrap();
@@ -574,7 +704,7 @@ mod tests {
         );
 
         let result =
-            resolve_skills(temp_dir.to_str().unwrap(), &["caller-skill".to_string()]).unwrap();
+            resolve_skills_in_root(&temp_dir, ".", &["caller-skill".to_string()]).unwrap();
         let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
 
         assert!(resolved.success);
@@ -585,6 +715,48 @@ mod tests {
             .superseded
             .iter()
             .any(|s| s.contains("old-lib → superseded by new-lib")));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_inline_yaml_arrays_and_nonexistent_requests() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("resolver_inline_nonexistent_{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        create_skill(
+            &temp_dir,
+            "inline-a",
+            "name: inline-a\nrouting:\n    domain: backend\n    co-requires: [inline-b, \"inline-c\"]\n    conflicts-with: [inline-d]",
+        );
+        create_skill(&temp_dir, "inline-b", "name: inline-b\nskills: [inline-d]");
+        create_skill(&temp_dir, "inline-c", "name: inline-c");
+        create_skill(&temp_dir, "inline-d", "name: inline-d");
+
+        let result = resolve_skills_in_root(
+            &temp_dir,
+            ".",
+            &[
+                "inline-a".to_string(),
+                "does-not-exist".to_string(),
+                "".to_string(),
+            ],
+        )
+        .unwrap();
+        let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
+
+        assert_eq!(resolved.primary_skills, vec!["inline-a".to_string()]);
+        assert!(!resolved.primary_skills.contains(&"does-not-exist".to_string()));
+        assert_eq!(resolved.unresolved_skills, vec!["does-not-exist".to_string()]);
+        assert_eq!(resolved.total_skills, 4);
+        assert!(resolved.auto_loaded.contains(&"inline-b".to_string()));
+        assert!(resolved.auto_loaded.contains(&"inline-c".to_string()));
+        assert!(resolved.auto_loaded.contains(&"inline-d".to_string()));
+        assert!(!resolved.conflicts_detected.is_empty());
+
+        // Public entrypoint must reject out-of-workspace path
+        assert!(resolve_skills(temp_dir.to_str().unwrap(), &["inline-a".to_string()]).is_err());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

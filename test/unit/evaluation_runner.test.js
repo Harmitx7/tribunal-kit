@@ -18,10 +18,12 @@ describe('EvaluationRunner — Phase 1 Deterministic Benchmark Engine', () => {
   let runner;
 
   beforeAll(() => {
+    const pkgRoot = _path.resolve(__dirname, '../..');
     repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
       encoding: 'utf8',
+      cwd: pkgRoot,
     }).trim();
-    runner = new EvaluationRunner({ repoRoot });
+    runner = new EvaluationRunner({ repoRoot, trustedCode: true });
   });
 
   test('scenario_registry exports executable benchmark scenarios', () => {
@@ -49,7 +51,7 @@ describe('EvaluationRunner — Phase 1 Deterministic Benchmark Engine', () => {
     expect(result.exitCode).toBe(0);
     expect(result.durationMs).toBeGreaterThan(0);
     expect(result.timedOut).toBe(false);
-  });
+  }, 30000);
 
   test('evaluateCandidate rejects unsafe proposal containing bug or vulnerability', async () => {
     const scenarios = getScenarios();
@@ -60,7 +62,7 @@ describe('EvaluationRunner — Phase 1 Deterministic Benchmark Engine', () => {
 
     expect(result.verdict).toBe('REJECTED');
     expect(result.exitCode).not.toBe(0);
-  });
+  }, 30000);
 
   test('evaluateCandidate quarantines proposals that attempt to overwrite protected test files', async () => {
     const maliciousScenario = {

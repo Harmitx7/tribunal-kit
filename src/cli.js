@@ -20,7 +20,8 @@ exports.cmdGraph = (flags, quiet) => loadCmd('./commands/graph', 'cmdGraph')(fla
 exports.cmdArch = (flags, argv, quiet) => loadCmd('./commands/arch', 'cmdArch')(flags, argv, quiet);
 exports.cmdMutate = (flags, argv) => loadCmd('./commands/mutate', 'cmdMutate')(flags, argv);
 exports.cmdContext = (flags, argv) => loadCmd('./commands/context', 'cmdContext')(flags, argv);
-exports.cmdSync = () => loadCmd('./commands/sync', 'cmdSync')();
+exports.cmdSync = (flags = {}, quiet = false, processArgs = process.argv) =>
+  loadCmd('./commands/sync', 'cmdSync')(flags, quiet, processArgs);
 exports.cmdAlign = (flags, argv, quiet) =>
   loadCmd('./commands/align', 'cmdAlign')(flags, argv, quiet);
 exports.alignText = text => loadCmd('./commands/align', 'alignText')(text);
@@ -75,6 +76,7 @@ exports.cmdActivity = (flags, argv, quiet) =>
   loadCmd('./commands/activity', 'cmdActivity')(flags, argv, quiet);
 exports.cmdCockpit = (flags, argv, quiet) =>
   loadCmd('./commands/cockpit', 'cmdCockpit')(flags, argv, quiet);
+exports.cmdMcp = () => loadCmd('./commands/mcp', 'cmdMcp')();
 async function cmdAdapt(subArgs = []) {
   const path = require('path');
   const child_process = require('child_process');
@@ -103,6 +105,8 @@ exports.cmdAdapt = cmdAdapt;
 exports.cmdUnderstand = (flags, argv, quiet) =>
   loadCmd('./commands/understand', 'cmdUnderstand')(flags, argv, quiet);
 exports.cmdAutopilot = argv => loadCmd('./commands/autopilot', 'cmdAutopilot')(argv);
+exports.generateIDEBridges = (cwd, agentDest, dryRun = false, isMinimal = false, options = {}) =>
+  loadCmd('./commands/init', 'generateIDEBridges')(cwd, agentDest, dryRun, isMinimal, options);
 
 let _activityCache = null;
 function getActivity() {
@@ -120,18 +124,37 @@ module.exports = new Proxy(baseExports, {
     return getActivity()[prop];
   },
   has(target, prop) {
-    return prop in target || prop in getActivity();
+    return prop === 'activity' || prop in target || prop in getActivity();
   },
   ownKeys(target) {
-    return Array.from(new Set([...Reflect.ownKeys(target), ...Reflect.ownKeys(getActivity())]));
+    return Array.from(
+      new Set(['activity', ...Reflect.ownKeys(target), ...Reflect.ownKeys(getActivity())]),
+    );
   },
   getOwnPropertyDescriptor(target, prop) {
+    if (prop === 'activity') {
+      return { enumerable: true, configurable: true, get: getActivity };
+    }
     if (prop in target) return Reflect.getOwnPropertyDescriptor(target, prop);
     return Reflect.getOwnPropertyDescriptor(getActivity(), prop);
   },
 });
 const logger_1 = require('./utils/logger');
 const helpers_1 = require('./utils/helpers');
+exports.C = logger_1.C;
+exports.colorize = logger_1.colorize;
+exports.c = logger_1.c;
+exports.bold = logger_1.bold;
+exports.setLogLevels = logger_1.setLogLevels;
+exports.log = logger_1.log;
+exports.ok = logger_1.ok;
+exports.warn = logger_1.warn;
+exports.err = logger_1.err;
+exports.dim = logger_1.dim;
+exports.dbg = logger_1.dbg;
+exports.runShellAsync = helpers_1.runShellAsync;
+exports.getKitAgent = helpers_1.getKitAgent;
+exports.banner = helpers_1.banner;
 const PKG = require('../package.json');
 const CURRENT_VERSION = PKG.version;
 // ── Arg Parser ───────────────────────────────────────────
@@ -286,6 +309,7 @@ function cmdHelp(quiet = false) {
   console.log(cmd('autopilot', 'Plan scoped work or run bounded repository inspection'));
   console.log(cmd('update', 'Re-install to upgrade to latest engine'));
   console.log(cmd('sync', 'Synchronize IDE bridge files (.cursorrules, etc.)'));
+  console.log(cmd('mcp', 'Run the MCP server over stdio (for MCP clients)'));
   console.log(cmd('guardrail', 'Validate .agent/ integrity & detect drift'));
   console.log(cmd('uninstall', 'Remove .agent/ folder from current project'));
 
@@ -338,6 +362,9 @@ function cmdHelp(quiet = false) {
     opt('--minimal', `Install core agents & skills only (~${coreAgentCount} specialists)`),
   );
   console.log(opt('--version, -v', 'Print installed package version'));
+  console.log(
+    `    ${dim('Native-only acceleration tools require a verified core binary; uncertified legacy commands are disabled.')}`,
+  );
 
   section('Aliases & Shortcuts', '❯');
   console.log(
@@ -435,7 +462,7 @@ async function runWithUpdateCheck(command, flags) {
     }
     case 'sync': {
       const cmdSync = loadCmd('./commands/sync', 'cmdSync');
-      await cmdSync();
+      await cmdSync(flags, quiet, process.argv);
       break;
     }
     case 'align': {
@@ -621,6 +648,10 @@ async function runWithUpdateCheck(command, flags) {
       await cmdCockpit(flags, process.argv, quiet);
       break;
     }
+    case 'mcp': {
+      loadCmd('./commands/mcp', 'cmdMcp')();
+      break;
+    }
     case 'help':
     case '--help':
     case '-h':
@@ -631,11 +662,38 @@ async function runWithUpdateCheck(command, flags) {
     case '-v':
       (0, logger_1.log)(CURRENT_VERSION);
       break;
-    default:
-      (0, logger_1.err)(`Unknown command: "${command}"`);
+    default: {
+      const QUARANTINED_WITHOUT_JS = new Set([
+        'benchmark',
+        'genome',
+        'heatmap',
+        'leaderboard',
+        'telemetry-summary',
+        'fitness',
+        'pollinate',
+        'purge',
+      ]);
+      const NATIVE_ONLY_NO_JS = new Set([
+        'context-broker',
+        'telemetry-record',
+        'resolve-skills',
+        'ast-extract',
+      ]);
+      if (QUARANTINED_WITHOUT_JS.has(command)) {
+        (0, logger_1.err)(
+          `Command "${command}" is quarantined and unavailable (uncertified native handler with no JS fallback).`,
+        );
+      } else if (NATIVE_ONLY_NO_JS.has(command)) {
+        (0, logger_1.err)(
+          `Command "${command}" requires a verified native core binary and is unavailable in JS fallback mode.`,
+        );
+      } else {
+        (0, logger_1.err)(`Unknown command: "${command}"`);
+      }
       console.log();
       (0, logger_1.dim)('Run tribunal-kit --help for usage');
       process.exit(1);
+    }
   }
 }
 // ── Main ──────────────────────────────────────────────────

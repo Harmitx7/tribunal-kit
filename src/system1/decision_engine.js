@@ -17,7 +17,27 @@
  *    which signals fired, which capabilities were consulted or unavailable, and whether fallback was used.
  */
 
+const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
+
+const PACKAGE_ROOT = path.resolve(__dirname, '../..');
+
+function resolveDefaultRepoRoot(explicitRoot) {
+  if (explicitRoot) return path.resolve(explicitRoot);
+  const cwd = process.cwd();
+  if (
+    fs.existsSync(path.join(cwd, 'package.json')) ||
+    fs.existsSync(path.join(cwd, 'SECURITY.md')) ||
+    fs.existsSync(path.join(cwd, '.git'))
+  ) {
+    return cwd;
+  }
+  if (fs.existsSync(path.join(PACKAGE_ROOT, 'package.json'))) {
+    return PACKAGE_ROOT;
+  }
+  return cwd;
+}
 const {
   HIGH_RISK_PATTERNS,
   HIGH_RISK_EXTENSIONS,
@@ -29,11 +49,61 @@ const { evaluateBrowserRequirement } = require('./browser_intelligence');
 const { orchestrateReviewers } = require('./reviewer_orchestrator');
 const { buildIntentContext, verifyInline } = require('../autopilot/intent_context');
 
+const TRUSTED_DECISIONS = new WeakMap();
+
+function sealDecision(decisionObj, extra = {}) {
+  if (decisionObj && typeof decisionObj === 'object') {
+    TRUSTED_DECISIONS.set(
+      decisionObj,
+      Object.freeze({
+        decision_id: decisionObj.decision_id,
+        tier: decisionObj.tier,
+        tier_name: decisionObj.tier_name,
+        escalated: Boolean(decisionObj.escalated),
+        ...extra,
+      }),
+    );
+  }
+  return decisionObj;
+}
+
+function getTrustedDecision(decisionObj) {
+  if (!decisionObj || typeof decisionObj !== 'object' || Array.isArray(decisionObj)) {
+    return null;
+  }
+  const meta = TRUSTED_DECISIONS.get(decisionObj) || null;
+  if (!meta) return null;
+  if (
+    decisionObj.decision_id !== meta.decision_id ||
+    decisionObj.tier !== meta.tier ||
+    decisionObj.tier_name !== meta.tier_name ||
+    Boolean(decisionObj.escalated) !== meta.escalated
+  ) {
+    return null;
+  }
+  return meta;
+}
+
+function isPlainObject(value) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.prototype.toString.call(value) === '[object Object]'
+  );
+}
+
 /**
  * @param {Record<string, any>} [options]
  */
 function resolveMonotonicImpactTier(options = {}) {
-  const opts = options && typeof options === 'object' ? options : {};
+  // Preserve legacy null/undefined -> empty options (Tier 0) contract tested by
+  // test/integration/full_spectrum_adversarial_chaos.test.js, while failing closed
+  // on explicit non-null malformed inputs (arrays, primitives, exotic objects).
+  if (options !== null && options !== undefined && !isPlainObject(options)) {
+    return 3;
+  }
+  const opts = isPlainObject(options) ? options : {};
   const rawFiles = opts.files;
   const files = (
     Array.isArray(rawFiles) ? rawFiles : typeof rawFiles === 'string' ? rawFiles.split(',') : []
@@ -113,10 +183,10 @@ function resolveMonotonicImpactTier(options = {}) {
     return 0;
   }
 
-  // 4. Ambiguity tier: short vague tasks (<= 2 words) touching non-doc code files
+  // 4. Ambiguity tier: short vague tasks (<= 2 words) touching non-doc, non-fast-pass code files
   let ambiguityTier = 0;
   const wordCount = task.trim().length > 0 ? task.trim().split(/\s+/).length : 0;
-  if (wordCount > 0 && wordCount <= 2 && fileCount > 0 && !isPureDocFiles) {
+  if (wordCount > 0 && wordCount <= 2 && fileCount > 0 && !isPureDocFiles && !isFastPass) {
     ambiguityTier = 2;
   }
 
@@ -146,7 +216,81 @@ function resolveMonotonicImpactTier(options = {}) {
  * @param {Function} [options.tierResolver] - Optional tier resolver function
  * @returns {Object} Comprehensive Decision Payload
  */
-function evaluateDecision(options = {}) {
+function buildMalformedInputDecision() {
+  let reviewerResult;
+  try {
+    reviewerResult = orchestrateReviewers({
+      tier: 3,
+      files: [],
+      diff: '',
+      task: 'Fail-closed security audit on malformed input',
+      evidence: [],
+    });
+  } catch (_) {
+    reviewerResult = null;
+  }
+  if (!reviewerResult || !Array.isArray(reviewerResult.selected) || reviewerResult.selected.length === 0) {
+    reviewerResult = {
+      selected: [
+        { reviewer: 'security-auditor', mandatory: true, reason: 'Fail-closed fallback' },
+        { reviewer: 'logic-reviewer', mandatory: true, reason: 'Fail-closed fallback' },
+      ],
+      rejected: [],
+      total_selected: 2,
+      coverage: { all_risks_covered: true },
+    };
+  }
+  const safeguards = [
+    'Fail-closed to Tier 3: Malformed or null non-object input passed to evaluateDecision',
+  ];
+  return sealDecision({
+    decision_id: `DEC-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+    timestamp: new Date().toISOString(),
+    tier: 3,
+    tier_name: TIER_NAMES[3],
+    routing: ROUTING_NAMES[3],
+    socratic_gate: 'required',
+    escalated: false,
+    escalation_reason: null,
+    confidence: 'L4',
+    explanation: {
+      why_tier_selected:
+        'Classified as Full Gauntlet (Tier 3). Fail-closed fallback on malformed non-object decision input.',
+      influencing_evidence: [],
+      fired_risk_signals: ['MALFORMED_DECISION_INPUT (non-object options failed closed to Tier 3)'],
+      capabilities_consulted: ['fail_closed_guard', 'reviewer_orchestrator'],
+      capabilities_unavailable: ['laya_onnx'],
+      fallback_used: true,
+      monotonic_safeguards_applied: safeguards,
+    },
+    signals: {
+      change_lines: 0,
+      change_files_count: 0,
+      impact_tier_raw: 3,
+      laya_tier: null,
+      evidence_confidence: 'L4',
+      browser_validation_level: 'NONE',
+      browser_available: 'UNKNOWN',
+    },
+    evidence_summary: {
+      total_evaluated: 0,
+      total_selected: 0,
+      critical_count: 0,
+      confidence: 'L4',
+    },
+    reviewers: {
+      selected: reviewerResult.selected,
+      rejected: reviewerResult.rejected,
+      total_selected: reviewerResult.total_selected,
+      all_risks_covered: reviewerResult.coverage?.all_risks_covered ?? true,
+    },
+  });
+}
+
+function evaluateDecision(options) {
+  if (!isPlainObject(options)) {
+    return buildMalformedInputDecision();
+  }
   const rawTask = typeof options.task === 'string' ? options.task : '';
   const task = rawTask.replace(/[\u200B-\u200D\uFEFF]/g, '');
   const rawDiff = typeof options.diff === 'string' ? options.diff : '';
@@ -169,7 +313,7 @@ function evaluateDecision(options = {}) {
       ? options.lines
       : parseInt(String(options.lines || '0'), 10) || (diff ? diff.split('\n').length : 0);
   const lines = Math.max(0, rawLines);
-  const repoRoot = options.repoRoot || process.cwd();
+  const repoRoot = resolveDefaultRepoRoot(options.repoRoot);
   const layaTier = options.layaTier ?? null;
 
   const capabilitiesConsulted = [];
@@ -450,7 +594,7 @@ function evaluateDecision(options = {}) {
     decisionConfidence = evidenceConfidence;
   }
 
-  return {
+  return sealDecision({
     decision_id: `DEC-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
     timestamp: new Date().toISOString(),
     tier: finalTier,
@@ -490,7 +634,7 @@ function evaluateDecision(options = {}) {
       total_selected: reviewerResult.total_selected,
       all_risks_covered: reviewerResult.coverage?.all_risks_covered ?? true,
     },
-  };
+  });
 }
 
 /**
@@ -531,6 +675,7 @@ function planAutopilot(input = {}) {
 
 module.exports = {
   evaluateDecision,
+  getTrustedDecision,
   planAutopilot,
   resolveMonotonicImpactTier,
   HIGH_RISK_PATTERNS,

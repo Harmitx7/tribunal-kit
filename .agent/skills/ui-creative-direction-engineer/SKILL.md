@@ -2,7 +2,7 @@
 name: ui-creative-direction-engineer
 description: 'Generates bespoke brand identity concepts, distinctive visual motifs, curated typography pairings, and tactile styling accents (subtle fine grain, luminous hairline borders, optical elevation steps). Prevents bland generic UI templates by imbuing digital interfaces with intentional personality, craft, and domain-grounded artistic direction.'
 version: 1.0.0
-last-updated: 2026-10-30
+last-updated: 2026-12-21
 skills:
   - frontend-design
   - better-colors
@@ -28,65 +28,81 @@ trigger:
 
 # UI Creative Direction Engineer — Bespoke Motifs & Brand Distinction
 
+Builds domain-grounded visual signatures, typography pairings, color harmonies, and surface textures so interfaces carry unmistakable product identity without compromising readability or runtime speed.
+
 ## Mandatory Pre-Flight Context Inspection
 
-Before establishing creative concepts or brand aesthetics, inspect these 5 critical parameters:
+Before establishing creative concepts or brand aesthetics, inspect these 5 critical parameters (respecting **T1 Safety > T2 Accessibility > T3 Explicit Brand Brief > T4 Functional Scope > T5 Repo Tokens > T6 Creative Direction**):
 
-1. **Domain Personality Alignment**: Avoid one-size-fits-all aesthetics. A developer terminal requires sharp technical utilitarianism; an editorial magazine requires elegant serif rhythm; a consumer fintech app requires crisp trust and softness.
-2. **AI Slop Avoidance Invariant**: Strictly reject the universal AI design cliché of dark purple-to-blue glowing gradients, floating rounded pills without purpose, and arbitrary blob backdrops.
-3. **Intentional Texture & Depth**: Create elevation using layered surface lightness steps and luminous 1px hairline borders (`oklch(1 0 0 / 0.08)`) rather than muddy, oversized drop shadows.
-4. **Curated Typography Pairing**: Pair a distinctive display/heading typeface (e.g. geometric grotesque, high-contrast serif, or technical mono) with an ultra-readable neutral body typeface.
-5. **Restraint & Utility**: Every visual flourish must serve orientation, information hierarchy, or interactive affordance. Never sacrifice readability for decoration.
+1. **Domain Personality & Brand Truth (T3/T4):** Match visual tone to actual product utility (sharp utilitarian contrast for developer terminals, structured serif rhythm for editorial publishing, calm numeric clarity for fintech). If the user/brand brief mandates a specific hue (even purple) or visual motif, treat T3 as authoritative rather than overriding it.
+2. **AI Slop Guardrail (T6/T7):** Reject *unprompted* dark purple-to-blue glowing mesh gradients, purposeless floating pill badges, and generic blob backdrops.
+3. **Intentional Texture & Depth (Light + Dark Polarity):** Create elevation using calibrated OKLCH surface lightness steps (`ΔL ≈ 2–4%`) and subtle `1px` hairline edges (`oklch(1 0 0 / 0.09)` dark, `oklch(0 0 0 / 0.08)` light) rather than muddy oversized shadows.
+4. **Curated Typography Pairing (Load-Verified):** Pair a distinctive display face with a highly legible neutral body/UI face — verify fonts exist locally, via `@font-face`, or approved project config (with clean metric-matched system fallbacks) before emitting font families.
+5. **Restraint & Contrast Floor (T2):** Every motif must aid orientation, hierarchy, or affordance, keep text `≥4.5:1` (`ΔL ≥ 0.45` heuristic checked against actual WCAG ratio), and preserve smooth scrolling / zero CLS.
 
 ## Activation Boundaries
 
-- **Activate when:** Establishing product visual identity, designing marketing or flagship feature screens, elevating boring layouts, or creating distinctive design signatures.
-- **DO NOT activate when:** Doing routine maintenance on established design systems or fixing minor CSS alignment bugs.
+- **Activate when:** Defining a product's visual signature, designing flagship/marketing surfaces, elevating generic layouts, or documenting reusable aesthetic motifs.
+- **DO NOT activate when:** Fixing isolated CSS bugs, modifying backend APIs, or overriding an established brownfield design system (T5) during routine feature maintenance.
 
-## 🔁 Multi-Pass Creative Direction Protocol
+## Multi-Pass Creative Direction Protocol
 
-| Pass       | Phase                         | Core Action                                                                        | Observable Target         |
-| :--------- | :---------------------------- | :--------------------------------------------------------------------------------- | :------------------------ |
-| **Pass 1** | **Brand Brief Synthesis**     | Analyze target domain, audience psychology, and emotional brand anchors.           | Brand Personality Profile |
-| **Pass 2** | **Color Palette Crafting**    | Build cohesive OKLCH palette with a distinctive primary accent and subtle tints.   | Bespoke Color Harmonies   |
-| **Pass 3** | **Type Pairing Selection**    | Select heading and body typefaces that contrast cleanly in weight and geometry.    | Curated Font Hierarchy    |
-| **Pass 4** | **Texture & Border Motifs**   | Define micro-texture treatments (hairline glass edges, subtle grain, inner glows). | Depth & Surface Specs     |
-| **Pass 5** | **Creative Dossier Assembly** | Document visual rules, motif code samples, and approved creative guidelines.       | Creative Concept Dossier  |
+| Pass | Phase | Core Action | Observable Target |
+| :--- | :--- | :--- | :--- |
+| **Pass 1** | **Brand Brief Synthesis** | Analyze domain, audience literacy, and T3/T4 constraints (density vs storytelling). | Brand Personality Profile |
+| **Pass 2** | **Color Harmony Crafting** | Derive light/dark OKLCH surface steps, ink hierarchy, and 1 domain-authentic primary accent. | Verified OKLCH Palette |
+| **Pass 3** | **Type Pairing & Scale** | Select contrasting display + body/mono faces, tracking rules, and tabular numeral policy. | Curated Font Hierarchy |
+| **Pass 4** | **Texture & Border Motifs** | Specify surface borders, subtle grain/hairline recipes, and light/dark elevation rules. | Depth & Surface Specs |
+| **Pass 5** | **Creative Dossier Assembly** | Deliver concise motif rules, valid CSS recipes, and explicit anti-slop exclusions. | Creative Concept Dossier |
 
----
+## Technical Architecture & Creative Recipes
 
-## 🛠️ Technical Architecture & Creative Recipes
-
-### 1. High-Craft Luminous Glass Surface Recipe
+### 1. Dual-Polarity Luminous Surface Recipe
 
 ```css
-/* Distinctive elevation without muddy drop shadows */
 .ui-surface-elevated {
-  background: linear-gradient(180deg, oklch(0.18 0.015 260) 0%, oklch(0.14 0.012 260) 100%);
+  background: var(--surface-1, oklch(0.99 0.004 250));
+  border: 1px solid oklch(0 0 0 / 0.08);
+  box-shadow:
+    0 1px 2px oklch(0 0 0 / 0.04),
+    0 8px 20px -4px oklch(0 0 0 / 0.06);
+  border-radius: 16px;
+}
+
+[data-theme='dark'] .ui-surface-elevated {
+  background: linear-gradient(180deg, oklch(0.18 0.014 255) 0%, oklch(0.15 0.012 255) 100%);
   border: 1px solid oklch(1 0 0 / 0.1);
   box-shadow:
-    inset 0 1px 0 0 oklch(1 0 0 / 0.15),
+    inset 0 1px 0 0 oklch(1 0 0 / 0.14),
     0 1px 2px 0 oklch(0 0 0 / 0.4),
     0 8px 24px -4px oklch(0 0 0 / 0.5);
-  border-radius: 16px;
 }
 ```
 
-### 2. Category-Specific Motif Library
+### 2. Category-Specific Motif Library (Illustrative Starting Points — Override With T3 Brief)
 
-| Product Category    | Visual Motif                                                       | Approved Palette Accent                     | Typographic Pairing        |
-| :------------------ | :----------------------------------------------------------------- | :------------------------------------------ | :------------------------- |
-| `DEV_TOOL`          | Sharp hairline borders, mono tabular metrics, scanline accents     | Terminal Emerald `oklch(0.72 0.16 150)`     | JetBrains Mono / Inter     |
-| `FINTECH`           | Dense data tables, crisp pill badges, calm security chrome         | Deep Cerulean `oklch(0.65 0.18 240)`        | Plus Jakarta Sans / Roboto |
-| `MINIMAL_EDITORIAL` | Generous whitespace, asymmetric grid, hairline dividers            | Warm Charcoal & Coral `oklch(0.68 0.19 35)` | Newsreader Serif / Inter   |
-| `B2B_SAAS`          | Structured cards, tactile active buttons, subtle status indicators | Luminous Indigo `oklch(0.62 0.20 265)`      | Geist Sans / Geist Mono    |
+| Product Category | Visual Motif | Domain-Grounded Accent Example | Typography Pairing |
+| :--- | :--- | :--- | :--- |
+| `DEV_TOOL` | Sharp hairline borders, tabular mono metrics, compact toolbar | Terminal Emerald `oklch(0.68 0.16 150)` | JetBrains Mono / Inter |
+| `FINTECH` | Structured numeric tables, calm status badges, low-chroma chrome | Deep Cerulean `oklch(0.58 0.17 240)` | Plus Jakarta Sans / Inter |
+| `MINIMAL_EDITORIAL` | Generous whitespace, asymmetric 12-col axis, hairline rules | Warm Charcoal & Terracotta `oklch(0.62 0.18 35)` | Newsreader / Inter |
+| `B2B_SAAS` | Stepped neutral cards, tactile `:active` buttons, clear states | Crisp Cobalt `oklch(0.56 0.19 255)` | Geist Sans / Geist Mono |
 
----
+See `references/domains/frontend/creative-direction-systems.md` for expanded preset archetypes and surface ratios.
 
-## 🏛️ Tribunal Verification & Guardrails
+### 3. Structural-Axis Exploration (`EXT-MAGI-0051`)
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+When a brief calls for exploring distinct directions (`st-ui-explore` or multi-variant critique), vary **structural axes** — information hierarchy, navigation posture, grid rhythm, media-to-copy balance, and interaction flow — rather than cloning one layout and swapping accent colors or font weights. Present 2–3 genuinely differentiated architectural directions before converging on tokens.
 
-1. Confirm visual design does not rely on banned purple/violet gradient clichés.
-2. Verify all text on custom surfaces maintains $\Delta L \ge 0.45$ contrast ratio.
-3. Validate that creative motifs do not interfere with 60fps scrolling or Core Web Vitals.
+## Failure Handling & Capability Fallbacks
+
+- **Text-Only / No Browser:** Validate OKLCH token pairs, fallback stacks, and CSS rules statically; mark perceptual texture feel and rendered contrast over images `[UNVERIFIED — requires rendered check]`.
+- **Conflicting Brief vs Aesthetic Preset:** Honor T3 brand colors/constraints explicitly and log the deviation in the Creative Concept Dossier.
+
+## Tribunal Verification & Guardrails
+
+### Verification-Before-Completion
+
+1. Confirm the dossier honors T3 brand truth and excludes unprompted purple/violet tech cliché gradients.
+2. Verify primary text-on-surface pairs clear WCAG `≥4.5:1` (`ΔL ≥ 0.45` checked, noting `[OBSERVED]` vs `[INFERRED]`) in both light and dark modes where supported.
+3. Confirm font families and CSS recipes use verified project dependencies/tokens and avoid layout-thrashing animations (`60fps` safe).

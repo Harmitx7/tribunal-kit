@@ -19,14 +19,18 @@ if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(VERSION)) {
 function updateFiles() {
   const filesToUpdate = [
     'plugins/core-plugin.json',
+    'plugins/claude/plugin.json',
+    'plugins/codex/plugin.json',
+    'plugins/cursor/plugin.json',
+    'plugins/devin/plugin.json',
+    'plugins/kimi/plugin.json',
+    'plugins/hermes/plugin.yaml',
     'plugins/gemini/extension.json',
+    '.agent/config/plugin.json',
+    '.agent/config/claude.json',
+    // Keep only the tracked template in git; never mutate gitignored npm/packages/*/package.json
+    // because local npm/packages/* may contain stale or unbuilt binaries.
     'npm/core-template/package.json',
-    'npm/packages/core-darwin-arm64/package.json',
-    'npm/packages/core-darwin-x64/package.json',
-    'npm/packages/core-linux-arm64/package.json',
-    'npm/packages/core-linux-x64/package.json',
-    'npm/packages/core-win32-arm64/package.json',
-    'npm/packages/core-win32-x64/package.json',
     'README.md',
     '.agent/config/system-prompt.md',
     'crates/core/Cargo.toml',
@@ -46,6 +50,9 @@ function updateFiles() {
         const json = JSON.parse(content);
         json.version = VERSION;
         fs.writeFileSync(fullPath, JSON.stringify(json, null, 2) + '\n');
+      } else if (relPath === 'plugins/hermes/plugin.yaml') {
+        content = content.replace(/^version:\s*.+$/m, `version: ${VERSION}`);
+        fs.writeFileSync(fullPath, content);
       } else if (relPath === 'crates/core/Cargo.toml') {
         content = content.replace(/^version\s*=\s*"[^"]+"/m, `version = "${VERSION}"`);
         fs.writeFileSync(fullPath, content);
@@ -101,7 +108,10 @@ function updateFiles() {
     }
   }
 
-  // Update optionalDependencies in package.json
+  // Update optionalDependencies in package.json.
+  // Note: Retain `^${VERSION}` to match package-lock.json and production_readiness_evidence.test.js;
+  // release-day version skew is prevented by release.yml Steps 8-10 publishing & verifying all
+  // 6 @tribunal-kit/core-* packages at exact ${VERSION} before publishing root tribunal-kit.
   if (PKG.optionalDependencies) {
     for (const key of Object.keys(PKG.optionalDependencies)) {
       if (key.startsWith('@tribunal-kit/core-')) PKG.optionalDependencies[key] = `^${VERSION}`;

@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
+const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const SPECIALIST_REGISTRY = path.join(ROOT, '.agent', 'config', 'specialist-registry.json');
 const SLASH_COMMANDS = path.join(ROOT, '.agent', 'config', 'slash-commands.json');
 const PLUGIN_JSON = path.join(ROOT, '.agent', 'config', 'plugin.json');
@@ -147,17 +148,17 @@ const diskSkillsCount = fs
   .readdirSync(SKILLS_DIR)
   .filter(d => fs.statSync(path.join(SKILLS_DIR, d)).isDirectory()).length;
 const pluginData = JSON.parse(fs.readFileSync(PLUGIN_JSON, 'utf8'));
-pluginData.version = '9.4.0';
+pluginData.version = PKG_VERSION;
 pluginData.specialists.total = specData.specialists.length;
 pluginData.skills.total = diskSkillsCount;
 pluginData.workflows.total = workflowFiles.length;
 fs.writeFileSync(PLUGIN_JSON, JSON.stringify(pluginData, null, 2) + '\n', 'utf8');
 console.log(
-  `✓ Synchronized plugin.json (version: 9.4.0, skills: ${diskSkillsCount}, workflows: ${workflowFiles.length}, specialists: ${specData.specialists.length})`,
+  `✓ Synchronized plugin.json (version: ${PKG_VERSION}, skills: ${diskSkillsCount}, workflows: ${workflowFiles.length}, specialists: ${specData.specialists.length})`,
 );
 
 // 4. Sync Claude Metadata
 const claudeData = JSON.parse(fs.readFileSync(CLAUDE_JSON, 'utf8'));
-claudeData.version = '9.4.0';
+claudeData.version = PKG_VERSION;
 fs.writeFileSync(CLAUDE_JSON, JSON.stringify(claudeData, null, 2) + '\n', 'utf8');
-console.log(`✓ Synchronized claude.json (version: 9.4.0)`);
+console.log(`✓ Synchronized claude.json (version: ${PKG_VERSION})`);

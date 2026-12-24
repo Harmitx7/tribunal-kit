@@ -99,8 +99,12 @@ describe('ControlledWriteService & TransactionManager Lifecycle Invariants (Phas
     // Corrupt wal.json intentionally
     fs.writeFileSync(tx.walPath, '{ corrupted json', 'utf8');
 
-    // Simulate stale lock recovery
-    const _stats = fs.statSync(tx.lockPath);
+    // Simulate crashed holder (dead PID + expired lock timestamp)
+    const lockRec = JSON.parse(fs.readFileSync(tx.lockPath, 'utf8'));
+    lockRec.pid = 999999999;
+    lockRec.acquiredAtMs = Date.now() - 20000;
+    lockRec.heartbeatMs = Date.now() - 20000;
+    fs.writeFileSync(tx.lockPath, JSON.stringify(lockRec), 'utf8');
     const oldTime = new Date(Date.now() - 20000);
     fs.utimesSync(tx.lockPath, oldTime, oldTime);
 

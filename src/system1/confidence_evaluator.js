@@ -19,6 +19,12 @@ const {
 const { executeWithEvidenceRequests, resolveEvidenceRequests } = require('./evidence_resolver');
 const { progressiveContextExpansion } = require('./progressive_context');
 const { HIGH_RISK_PATTERNS } = require('./constants');
+const {
+  getTrustedReviewResult,
+  sealReviewRun,
+  AUTHORITATIVE_EXECUTION_MODES,
+  EXECUTION_MODES,
+} = require('../execution/provider_adapter');
 
 /**
  * Generates a unique assessment ID with "conf_" prefix.
@@ -670,7 +676,21 @@ async function executeWithConfidenceEscalation(options = {}) {
     assessment: lastAssessment,
   };
 
-  return {
+  const allSealed = allResults.length > 0 && allResults.every(r => Boolean(getTrustedReviewResult(r)));
+  const allAuthoritative =
+    allSealed &&
+    allResults.every(r => {
+      const t = getTrustedReviewResult(r);
+      return t && t.authoritative && AUTHORITATIVE_EXECUTION_MODES.has(t.executionMode);
+    });
+  const firstTrusted = allResults.length > 0 ? getTrustedReviewResult(allResults[0]) : null;
+  const runExecutionMode = allAuthoritative
+    ? firstTrusted.executionMode
+    : firstTrusted
+      ? firstTrusted.executionMode
+      : EXECUTION_MODES.UNCONFIGURED;
+
+  const finalRun = {
     reviewRunId,
     results: allResults,
     durationMs: totalDurationMs,
@@ -679,7 +699,18 @@ async function executeWithConfidenceEscalation(options = {}) {
     final_context_expansion: finalContextExpansion,
     confidence_decision: confidenceDecision,
     assessment: lastAssessment,
+    executionMode: runExecutionMode,
+    endpointTrust: firstTrusted ? firstTrusted.endpointTrust : 'NONE',
+    authoritative: allAuthoritative,
   };
+  if (allSealed) {
+    try {
+      sealReviewRun(finalRun, {
+        candidateDigest: firstTrusted ? firstTrusted.candidateDigest : null,
+      });
+    } catch (_) {}
+  }
+  return finalRun;
 }
 
 module.exports = {

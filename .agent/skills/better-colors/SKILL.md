@@ -1,12 +1,11 @@
 ---
 name: better-colors
-description: 'Modern OKLCH color science & perceptual contrast engine. Computes lightness deltas for WCAG AA compliance (delta L >= 0.45) and generates CSS Relative Color Syntax tokens.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Engineers perceptually uniform OKLCH color tokens, CSS Relative Color Syntax ramps, Display P3 gamut boundaries, dark-mode chroma desaturation, and exact WCAG 2.2 luminance plus complementary APCA contrast verification.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
-  - better-ui
-  - baseline-ui
   - colorize
+  - baseline-ui
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
@@ -18,181 +17,91 @@ outputs:
   result: 'string'
   verification_status: 'boolean'
 trigger:
-  - 'better'
-  - 'colors'
+  - 'better-colors'
+  - 'oklch'
+  - 'color-contrast'
+  - 'relative-color-syntax'
 ---
 
-# Better Colors — OKLCH & Modern Web Color Systems
+# Better Colors — OKLCH Color Science & Contrast Verification
 
-## Mandatory Pre-Flight Context Inspection
+Use `better-colors` to build perceptually uniform color scales, safe wide-gamut tokens, adaptive light/dark surfaces, and mathematically verified contrast pairs.
 
-Before reading, generating, or refactoring code in the `better-colors` domain, inspect these 5 critical parameters:
+## Scope & Non-Activation
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Use for:** OKLCH palette engineering, CSS Relative Color Syntax (`oklch(from ...)`), `light-dark()` tokens, Display P3 gamut checks, dark-mode chroma calibration, and WCAG 2.2 / APCA contrast audits.
+- **Do NOT use for:** Brand mood-board selection or art-direction narratives (`ui-creative-direction-engineer`), layout/spacing fixes (`ui-layout-and-composition-engineer`), or typography hierarchy (`better-typography`).
 
-## Activation Boundaries
+## Precedence (T1–T7)
 
-- **Activate when:** Use when building, styling, optimizing, and auditing better colors components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `better-colors` domain or is managed by a different dedicated specialist agent.
+**T1** Safety (never hide destructive warnings or convey status by hue alone) > **T2** WCAG 2.2 AA contrast (`4.5:1` normal text, `3.0:1` large text & essential 1.4.11 UI boundaries, `forced-colors` support) > **T3** Explicit user/brand colors (preserve brand hue even if it is violet/purple!) > **T4** Domain utility (distinct data-viz hues safe for CVD) > **T5** Design system / `@layer` / Tailwind v4 `@theme static` tokens > **T6** Creative defaults > **T7** Generic defaults.
 
-## 🔁 Multi-Pass Execution Protocol
+## 1. OKLCH Over HSL / RGB
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+In HSL, yellow (`hsl(60 100% 50%)`) has dramatically higher luminance than blue (`hsl(240 100% 50%)`) despite sharing `L = 50%`, and lightening blue shifts hue toward magenta/violet. OKLCH separates perceptual **Lightness** (`L`: `0`–`1`), **Chroma** (`C`: `0` neutral up to ~`0.37` peak; typical UI `0.005–0.22`), and **Hue** (`H`: `0–360deg`):
+- Changing `L` produces predictable step intervals across hues.
+- Subtle brand-tinted neutrals (`C: 0.005–0.02`) harmonize surfaces without flat sterile grays.
+- Display P3 colors unlock higher chroma on modern screens, but always pair extreme chroma values with sRGB-safe fallbacks or CSS gamut mapping verification so colors do not clip unpredictably.
 
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
----
-
-## 1. Why OKLCH Over HSL / RGB
-
-- **Perceptual Uniformity**: In HSL, yellow (`hsl(60, 100%, 50%)`) is far brighter than blue (`hsl(240, 100%, 50%)`) at the exact same lightness value. OKLCH fixes this: lightness (`L`) corresponds directly to human eye perception.
-- **Predictable Palette Steps**: Changing lightness in OKLCH scales brightness smoothly without hue drift (e.g. blue turning purple when lightened in HSL).
-- **Wide Gamut Access**: Access Display P3 wide-gamut colors (`oklch(L C H)`), producing significantly richer, punchier vibrant tones on modern displays.
-
----
-
-## 2. OKLCH Syntax & Variables
-
-$$\text{Format: } \text{oklch}(L \quad C \quad H [\quad / \quad A])$$
-
-- `L` (Lightness): `0%` (black) to `100%` (white) or `0` to `1`.
-- `C` (Chroma): `0` (gray) to `0.37+` (vibrant peak). Typical UI chroma range: `0.02` to `0.22`.
-- `H` (Hue): `0` to `360` degrees.
-  - `0` / `360`: Red / Magenta
-  - `90`: Yellow / Gold
-  - `140`: Green / Emerald
-  - `250`: Blue / Indigo
-  - `300`: Purple / Violet
-
-### CSS Custom Properties & Relative Color Syntax
+## 2. Token Architecture & CSS Relative Color Syntax
 
 ```css
 :root {
-  /* Brand Primary: Vibrant Indigo */
-  --color-primary: oklch(0.55 0.22 260);
-  /* Modern CSS Relative Color Syntax (Modifying Lightness/Chroma dynamically) */
-  --color-primary-hover: oklch(from var(--color-primary) calc(l - 0.08) c h);
-  --color-primary-active: oklch(from var(--color-primary) calc(l - 0.14) c h);
-  --color-primary-subtle: oklch(from var(--color-primary) 0.95 0.04 h);
-
-  /* Neutrals: Subtly Tinted (Chroma ~ 0.015) */
-  --bg-surface: oklch(0.99 0.005 260);
-  --bg-surface-raised: oklch(0.96 0.01 260);
-  --text-main: oklch(0.2 0.02 260);
-  --text-muted: oklch(0.45 0.02 260);
-  --border-subtle: oklch(0.88 0.015 260);
-}
-
-/* Native CSS light-dark() declaration mode */
-:root {
   color-scheme: light dark;
-  --surface-adaptive: light-dark(oklch(0.99 0.005 260), oklch(0.14 0.015 260));
-  --text-adaptive: light-dark(oklch(0.2 0.02 260), oklch(0.96 0.01 260));
+
+  /* Example neutral-teal anchor — replace hue with T3 brand truth */
+  --brand-base: oklch(0.52 0.14 210);
+  --brand-hover: oklch(from var(--brand-base) calc(l - 0.07) c h);
+  --brand-active: oklch(from var(--brand-base) calc(l - 0.12) c h);
+  --brand-subtle: oklch(from var(--brand-base) 0.95 0.03 h);
+
+  /* Tinted light/dark surfaces and text */
+  --bg-canvas: light-dark(oklch(0.985 0.004 210), oklch(0.145 0.012 210));
+  --bg-raised: light-dark(oklch(0.96 0.006 210), oklch(0.19 0.014 210));
+  --text-primary: light-dark(oklch(0.20 0.015 210), oklch(0.95 0.008 210));
+  --text-muted: light-dark(oklch(0.45 0.015 210), oklch(0.72 0.012 210));
+  --border-subtle: light-dark(oklch(0.87 0.010 210), oklch(0.28 0.014 210));
+  /* Essential input/control boundary: stronger contrast for WCAG 1.4.11 */
+  --border-control: light-dark(oklch(0.55 0.014 210), oklch(0.58 0.016 210));
 }
 
-@media (prefers-color-scheme: dark) {
+@media (prefers-contrast: more) {
   :root {
-    --bg-surface: oklch(0.14 0.015 260);
-    --bg-surface-raised: oklch(0.19 0.02 260);
-    --text-main: oklch(0.96 0.01 260);
-    --text-muted: oklch(0.68 0.02 260);
-    --border-subtle: oklch(0.26 0.02 260);
+    --text-muted: light-dark(oklch(0.28 0.015 210), oklch(0.88 0.008 210));
+    --border-subtle: light-dark(oklch(0.45 0.015 210), oklch(0.72 0.012 210));
   }
 }
 ```
 
----
+For Tailwind v4 projects, expose semantic color tokens inside `@theme static` so utility classes and raw `var()` references resolve consistently across cascade layers (`references/domains/frontend/tailwind-v4-tokens.md`).
 
-## 3. WCAG 2.2 AA Contrast Standards
+## 3. Contrast Verification: Authoritative WCAG 2.2 vs Heuristics
 
-Always verify contrast using WCAG AA minimum thresholds:
+- **Authoritative audit metric (WCAG 2.2):** Compute sRGB **relative luminance** contrast ratio `(L1 + 0.05) / (L2 + 0.05)`:
+  - Normal text (`< 24px` or `< 18.66px` bold): **`>= 4.5:1`**
+  - Large text (`>= 24px` or `>= 18.66px` bold): **`>= 3.0:1`**
+  - UI components, focus rings, icons, and essential input boundaries (WCAG 1.4.11): **`>= 3.0:1`** against adjacent color (*exception:* decorative card dividers not needed to identify an interactive control or state).
+- **Quick OKLCH drafting heuristic:** `|ΔL| >= 0.45` (e.g., text `L <= 0.45` on `L ≈ 0.98` light canvas, or text `L >= 0.72` on `L ≈ 0.14` dark canvas) helps *draft* candidates quickly, **but NEVER replaces exact relative luminance calculation**—mid-chroma blues/greens/yellows shift real luminance nonlinearly.
+- **Complementary perceptual metric (APCA):** When evaluating dark-mode legibility or small-weight display copy, APCA `Lc` (e.g. `|Lc| >= 75` body text, `|Lc| >= 60` large headings/UI) helps catch harsh halation that WCAG 2.2 misses. Treat APCA as supplemental; WCAG 2.2 AA remains the compliance gate.
 
-- **Normal Text (< 18pt / < 24px)**: Minimum **4.5:1** contrast ratio.
-- **Large Text (≥ 18pt / ≥ 24px bold)**: Minimum **3.0:1** contrast ratio.
-- **UI Components & Icons**: Minimum **3.0:1** contrast ratio against adjacent surface.
+## 4. Dark Mode & Color-Vision Safety
 
-### Rule of Thumb in OKLCH:
+- **Avoid harsh raw `#000000` with `#FFFFFF` text** for reading-heavy apps (halation/astigmatism blur); prefer deep tinted neutrals (`oklch(0.14–0.16 0.012 H)`) and off-white ink (`oklch(0.93–0.96 0.008 H)`). True `#000` is fine only when explicitly required for OLED power savings or media theater views (T3/T4).
+- **Desaturate accents in dark mode:** Trim chroma by ~20–30% (e.g., `C: 0.20` -> `0.13–0.15`) to stop chromatic vibration on dark cards.
+- **Step elevation by lightness, not shadow:** On dark backgrounds raise surfaces by `+0.035–0.05` `L` per layer plus `8–12%` alpha hairline borders.
+- **Never encode meaning by color alone:** Pair status colors with icon/shape/text labels for deuteranopia/protanopia users and `@media (forced-colors: active)` (`Canvas`, `CanvasText`, `Highlight`).
 
-To achieve 4.5:1 text contrast against a surface:
+## Capability-Aware Fallbacks & Failure Handling
 
-- Against Light Surface (`L ≈ 98%`): Text lightness `L` MUST be **`≤ 45%`**.
-- Against Dark Surface (`L ≈ 14%`): Text lightness `L` MUST be **`≥ 70%`**.
+- **Older browser targets / Tailwind v3:** Provide sRGB hex fallback variables before `oklch()` / `oklch(from ...)` declarations, or wrap relative color overrides in `@supports (color: oklch(from white l c h))`.
+- **No color-conversion CLI / browser:** Flag estimated contrast ratios as `[INFERRED]` and explicitly list the exact hex/OKLCH pairs needing programmatic luminance verification before release.
+- **Out-of-gamut clipping:** If vibrant `oklch()` looks washed out or shifts hue in sRGB exports, reduce `C` until the sRGB channel values fall inside `[0, 1]` rather than letting browsers naively clamp channels.
 
----
+## Verification Criteria
 
-## 4. Dark Mode & Gamut Boundaries
+1. Foreground/background pairs pass exact WCAG 2.2 relative luminance ratios (`4.5:1` / `3.0:1`), not only `ΔL` estimation.
+2. Essential input borders, focus indicators, and interactive states pass 1.4.11 (`3.0:1`), while decorative dividers are clearly distinguished.
+3. Dark mode reduces accent chroma and steps surface lightness cleanly without halation.
+4. No status state depends solely on hue; `prefers-contrast: more` and `forced-colors` preserve legibility.
 
-- **Avoid Raw Black (`#000`)**: Use deep OKLCH neutrals (`oklch(0.14 0.015 250)`). Pure black destroys depth perception and makes borders look harsh.
-- **Desaturate Accent Colors in Dark Mode**: High chroma values (`C > 0.20`) cause visual fatigue and vibration on dark backgrounds. Lower chroma by ~20-30% (`C ≈ 0.14-0.16`).
-
----
-
-## Anti-Slop Table
-
-| Anti-Pattern                      | OKLCH Solution                                         | Rationale                                         |
-| --------------------------------- | ------------------------------------------------------ | ------------------------------------------------- |
-| Single gray for all backgrounds   | Neutral tinted with brand hue (`C: 0.01-0.02`)         | Creates cohesive, harmonious UI surfaces          |
-| Over-saturated dark mode accents  | Scale chroma down (`C: 0.22` → `C: 0.15`) in dark mode | Eliminates glowing text vibration & visual strain |
-| Harsh pure black borders (`#000`) | Alpha-tinted borders (`rgba(255,255,255,0.08)`)        | Smooths elevation layers                          |
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+See `references/domains/frontend/perceptual-color-and-gamut.md` for Display-P3 gamut mapping, 3-surface status contrast triads, `color-mix()` state derivation, and alpha compositing invariants.

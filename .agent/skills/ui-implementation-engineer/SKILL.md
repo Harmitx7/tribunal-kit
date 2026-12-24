@@ -1,16 +1,15 @@
 ---
 name: ui-implementation-engineer
-description: 'Translates approved Design Decision Records (DDR) and design tokens into production-grade frontend component implementations. Enforces strict semantic HTML5, accessible landmark regions, modern Tailwind v4 / CSS utility architecture, mathematical spatial layout, and zero arbitrary inline styles.'
+description: 'Implements production frontend components and pages from design specs, tokens, and wireframes using semantic HTML5 landmarks, strict TypeScript, Tailwind v4 / CSS logical layout robustness, and verified 8-state interactive targets without placeholder copy or unlayered style hacks.'
 version: 1.0.0
-last-updated: 2026-10-30
+last-updated: 2026-12-21
 skills:
-  - frontend-design
-  - better-ui
-  - adapt
+  - ui-component-state-engineer
+  - ui-accessibility-engineer
+  - tailwind-patterns
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
 inputs:
   designDecisionRecord: 'object'
   targetFramework: 'string'
@@ -26,64 +25,67 @@ trigger:
   - 'frontend-markup'
 ---
 
-# UI Implementation Engineer — Production Component Engineering
+# UI Implementation Engineer — Production Frontend Construction
+
+Translate design specifications, Design Decision Records (DDR), and token contracts into clean, semantic, responsive, strictly typed production UI code. Work within the repository's real stack (`package.json`, framework router, icon library, existing UI primitives) and build one cohesive module at a time.
 
 ## Mandatory Pre-Flight Context Inspection
 
 Before writing or modifying component code, inspect these 5 critical parameters:
 
-1. **DDR Alignment**: Confirm the existence of an approved Design Decision Record (or derive one using `art_direction_engine.js`) prior to generating markup.
-2. **Semantic Element Selection**: Replace generic `<div>` containers with semantic HTML elements (`<nav>`, `<main>`, `<article>`, `<section>`, `<aside>`, `<header>`, `<footer>`, `<dialog>`).
-3. **Token Adherence**: Map every color, spacing, and radius value to defined CSS variables (`var(--surface-0)`) or Tailwind v4 theme tokens rather than raw hex or pixel values.
-4. **Layout Robustness**: Guard all flex and grid containers against content truncation, overflow wrapping, and layout shifts (`min-w-0`, `shrink-0`, `overflow-hidden`).
-5. **Interactive Contract Readiness**: Prepare elements for 5-state contracts (`hover`, `focus-visible`, `active`, `disabled`) with dedicated focus rings and active press physics.
+1. **Manifest & Stack Verification**: Read `package.json`, `tsconfig.json`, and existing `components/` to confirm React vs Vue, Next.js App Router vs SPA, Tailwind version, and installed icon/primitive packages.
+2. **Design Spec / DDR Alignment**: Inspect active theme tokens (`globals.css` / `@theme`) and approved visual direction so every surface, text, border, radius, and spacing step comes from real tokens.
+3. **Semantic HTML5 Structure**: Plan real landmarks (`<header>`, `<nav>`, `<main>`, `<section>`, `<article>`, `<aside>`, `<footer>`, `<dialog>`) and single `<h1>` heading hierarchy before styling.
+4. **Overflow, RTL & Responsive Guardrails**: Plan `min-w-0`, `shrink-0`, `overflow-x-auto` table wrappers, logical CSS (`ps-`/`pe-`/`ms-`/`me-`), and `@container` / responsive breakpoints down to 320px.
+5. **Interactive & Async Readiness**: Ensure every button/input/link includes complete focus-visible/hover/active/disabled states and real loading/empty/error handling.
 
-## Activation Boundaries
+## Activation & Non-Activation Boundaries
 
-- **Activate when:** Implementing new frontend components, writing JSX/TSX/HTML templates, converting designs into code, or restructuring legacy templates into semantic UI.
-- **DO NOT activate when:** Analyzing backend APIs, designing database models, or solely auditing accessibility without implementation changes.
+- **Activate when**: Building new UI views, dashboards, forms, navigation shells, or reusable product components from requirements, specs, or wireframes.
+- **Do NOT activate when**:
+  - Working on backend endpoints, database schemas, or CLI-only Node scripts.
+  - Only authoring visual art direction/brand exploration before implementation (use `ui-creative-direction-engineer`).
+  - Only auditing existing code without writing implementation changes (use `ui-design-debt-auditor` or `ui-quality-gate-auditor`).
 
-## 🔁 Multi-Pass Implementation Protocol
+## Precedence (T1–T7)
 
-| Pass       | Phase                              | Core Action                                                                                      | Observable Target          |
-| :--------- | :--------------------------------- | :----------------------------------------------------------------------------------------------- | :------------------------- |
-| **Pass 1** | **Semantic Skeleton**              | Construct HTML5 document outline with accessible landmarks and ARIA roles.                       | Semantic DOM Tree          |
-| **Pass 2** | **Spatial & Grid Layout**          | Apply 8pt grid spacing, container queries, and nested radius geometry.                           | Responsive Layout Skeleton |
-| **Pass 3** | **Design Token Application**       | Bind OKLCH color tokens, fluid typography clamps, and elevation borders.                         | Styled Components          |
-| **Pass 4** | **Interactive State Hookup**       | Implement tactile scale (`active:scale-[0.98]`), focus outlines, and disabled states.            | 5-State Interactive Target |
-| **Pass 5** | **AST Cleanliness & Verification** | Run defect analyzer to verify zero `transition: all`, no raw hex values, and no `outline: none`. | Defect-Free Implementation |
+Correctness/type safety (**T1**), WCAG 2.2 AA accessibility (**T2**), and existing brownfield/brand contracts (**T3**) override decorative flourishes (**T6–T7**). Dense productivity tools (**T4**) prioritize information legibility, `tabular-nums`, and keyboard speed over marketing hero whitespace.
 
----
+## Multi-Pass Implementation Protocol
 
-## 🛠️ Technical Architecture & Implementation Recipes
+| Pass | Phase | Core Action | Observable Target |
+| :--- | :--- | :--- | :--- |
+| **Pass 1** | **Semantic Skeleton** | Author valid HTML5 landmarks, headings, native controls, and ARIA labels/relationships. | Accessible DOM Tree |
+| **Pass 2** | **Layout & Responsive Grid** | Apply 4/8px spacing, `min-w-0` flex/grid guards, `@container` rules, and logical directional properties. | Overflow-Free Layout |
+| **Pass 3** | **Token & Type Binding** | Wire verified semantic CSS variables/`@theme` tokens, `tabular-nums` metrics, and realistic domain copy. | Token-Consistent UI |
+| **Pass 4** | **Interactive & Async States** | Attach `:focus-visible`, `hover`, `active:scale-[0.98]`, `disabled`, loading, empty, and error states. | 8+4 Compliant Targets |
+| **Pass 5** | **Static & Build Verification** | Run `tsc`, linter, and `analyzeVisualDefects()` (when available); fix every reported violation. | Clean Build Evidence |
 
-### 1. Semantic Container Structure
+## Technical Architecture & Production Recipe
 
 ```tsx
-// Compliant Production Component Implementation
-import React from 'react';
-
-interface MetricCardProps {
+export interface MetricCardProps {
   label: string;
   value: string | number;
   delta: string;
-  isPositive: boolean;
+  trend: 'up' | 'down' | 'neutral';
 }
 
-export function MetricCard({ label, value, delta, isPositive }: MetricCardProps) {
+export function MetricCard({ label, value, delta, trend }: MetricCardProps) {
+  const badgeClasses =
+    trend === 'up'
+      ? 'bg-[var(--status-success-bg)] text-[var(--status-success-text)]'
+      : trend === 'down'
+        ? 'bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]'
+        : 'bg-[var(--surface-2)] text-[var(--text-muted)]';
+
   return (
-    <article className="p-5 rounded-[16px] bg-[var(--surface-1)] border border-[oklch(1_0_0/0.08)] shadow-sm hover:border-[oklch(1_0_0/0.16)] transition-[border-color,box-shadow] duration-150 ease-out flex flex-col gap-2 min-w-0">
-      <header className="flex items-center justify-between gap-2">
+    <article className="flex flex-col gap-2 min-w-0 p-5 rounded-[var(--radius-outer,1rem)] bg-[var(--surface-1)] border border-[var(--border-subtle)]">
+      <header className="flex items-center justify-between gap-2 min-w-0">
         <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)] truncate">
           {label}
         </h3>
-        <span
-          className={`text-xs font-semibold px-2 py-0.5 rounded-[4px] ${
-            isPositive
-              ? 'bg-[oklch(0.25_0.08_145)] text-[oklch(0.85_0.14_145)]'
-              : 'bg-[oklch(0.25_0.08_25)] text-[oklch(0.85_0.14_25)]'
-          }`}
-        >
+        <span className={`shrink-0 text-xs font-semibold px-2 py-0.5 rounded-[var(--radius-inner,0.25rem)] ${badgeClasses}`}>
           {delta}
         </span>
       </header>
@@ -95,19 +97,28 @@ export function MetricCard({ label, value, delta, isPositive }: MetricCardProps)
 }
 ```
 
-### 2. Forbidden Anti-Patterns in Markup
+## Negative Constraints & Legitimate Exceptions
 
-- ❌ Raw Hex Codes: `style={{ backgroundColor: '#1e293b' }}` → Use `bg-[var(--surface-1)]` or `@theme` token.
-- ❌ All Transitions: `className="transition-all"` → Use `transition-[color,background-color,border-color,transform]`.
-- ❌ Outline Suppression: `className="outline-none"` without custom ring → Use `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]`.
-- ❌ Flat Click Targets: Buttons without `:active` press scale → Add `active:scale-[0.98]`.
+- **Never** hardcode raw hex colors, `transition-all`, bare `outline-none`, or `"Lorem ipsum"` / `"John Doe"` placeholder data when real domain copy can be authored.
+- **Never** import unverified icon names or third-party components without checking `package.json` and `components/`.
+- **Never** use physical `ml-`/`mr-`/`pl-`/`pr-`/`left-`/`right-` in shared layout components when logical `ms-`/`me-`/`ps-`/`pe-`/`start-`/`end-` work identically in LTR and unlock RTL.
+- **Container-within-card exception**: Keep dashboard cards flat with subtle borders and spacing rather than nesting bordered boxes inside bordered cards (`cards-in-cards`).
 
----
+## Failure Handling & Capability-Aware Fallbacks
 
-## 🏛️ Tribunal Verification & Guardrails
+- **Missing design tokens in repo**: Define a clean, minimal semantic token fallback block in the project's stylesheet rather than littering components with arbitrary hex literals.
+- **No browser preview**: Validate TypeScript types, ESLint/jsx-a11y rules, and static defect checks (`runVal01AstTokenRtlLinter` if available), and mark rendered layout/320px responsiveness as `UNVERIFIED_NO_BROWSER`.
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+## Verification-Before-Completion
 
-1. Run `analyzeVisualDefects(markup)` to prove zero AST defects.
-2. Verify all interactive targets support keyboard focus navigation with visible rings.
-3. Confirm zero raw hex color values exist in the implementation.
+1. Confirm all imports, icons, and tokens exist in the target repository.
+2. Confirm `tsc --noEmit` and project lint/build pass with zero unexplained `any` or AST defects.
+3. Confirm interactive controls implement full focus-visible/disabled/active contracts and async states are wired cleanly.
+
+## Static AST UI Invariants (Phase 6B Expansion — `P5B_06#01`)
+
+When linting JSX/TSX/CSS automatically, catch silent rendering defects that prose rules miss:
+- **No accidental falsy JSX guards (`{count && <Badge />}`):** Renders literal `"0"` on screen; require explicit boolean coercion (`{count > 0 && <Badge />}`) or ternary.
+- **No hover styling on disabled controls:** Always gate hover selectors behind `:not(:disabled)` / `enabled:hover:` so disabled buttons never masquerade as interactive.
+- **Require semantic table sections:** Every `<table>` containing data rows must declare `<thead>` / `<tbody>` (and `<th scope="col|row">`) for predictable CSS/AT behavior.
+- **No raw color literals inside token fallbacks:** Prefer `var(--semantic-token)` over inline hex literals; flag un-tokenized raw colors outside theme definitions.

@@ -1,8 +1,8 @@
 ---
 name: swiss-design
-description: 'Use when building, styling, optimizing, and auditing swiss design components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Builds International Typographic Style interfaces anchored by 12-column grids, 1px hairline rules, neo-grotesque typography, asymmetric left-aligned axes, and tabular section numbering.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - typeset
   - baseline-ui
@@ -11,115 +11,40 @@ tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
-inputs:
-  task: 'string'
-  target_file: 'string'
-outputs:
-  result: 'string'
-  verification_status: 'boolean'
 trigger:
-  - 'swiss'
+  - 'swiss-design'
+  - 'international-typographic'
+  - 'swiss-grid'
+  - 'editorial-grid'
 ---
 
-# Swiss Design — International Typographic Style for Web
+# Swiss Design — International Typographic Grid Precision
 
-## Mandatory Pre-Flight Context Inspection
+Translates Swiss Modernist discipline — mathematical grids, crisp hairline rules, strong grotesque typography, and objective clarity — into responsive, accessible web layouts.
 
-Before reading, generating, or refactoring code in the `swiss-design` domain, inspect these 5 critical parameters:
+## Precedence & Non-Activation
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
-
-## Activation Boundaries
-
-- **Activate when:** Use when building, styling, optimizing, and auditing swiss design components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `swiss-design` domain or is managed by a different dedicated specialist agent.
-
-## 🔁 Multi-Pass Execution Protocol
-
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
-
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
----
+- **Precedence:** T2 Accessibility (`≥4.5:1` text contrast, visible focus rings, logical DOM/tab order matching visual columns, responsive single-column mobile reflow) and T3 Brand Identity override rigid grid orthodoxy.
+- **Do NOT activate when:** The brief calls for soft rounded consumer luxury (`soft-skill`), Apple-like translucent depth (`apple-design`), or playful organic illustration systems.
 
 ## 4 Swiss Design Pillars
 
-### 1. Strict Grid Alignment
+1. **Strict 12-Column Grid & 1px Hairline Architecture**
+   - Anchor every section and module cleanly to explicit CSS Grid tracks (`grid-template-columns: repeat(12, minmax(0, 1fr))` on desktop, collapsing cleanly to 4/1 columns on smaller viewports).
+   - Separate regions with crisp `1px solid` rules (`oklch(0 0 0 / 0.14)` light, `oklch(1 0 0 / 0.16)` dark) or collapsed `1px` grid gaps (`background: var(--border-rule); gap: 1px;`) instead of soft drop shadows.
 
-- Every layout element MUST align strictly to a visible or invisible 12-column grid.
-- Border dividers use thin, sharp 1px solid lines matching `--foreground` opacity (e.g. `border-color: rgba(0,0,0,0.15)`).
+2. **High-Contrast Neo-Grotesque Typography**
+   - Pair neutral grotesque sans-serifs (`Inter`, `Geist`, `Helvetica Neue`, `Arial`, `system-ui`) across disciplined scale jumps: display headlines (`clamp(2.25rem, 5vw, 4.5rem)`, weight `700`, `letter-spacing: -0.03em`, `line-height: 0.98–1.05`) over flush-left, rag-right body copy (`text-align: left`, `55–65ch` max measure, `line-height: 1.5`).
+   - Avoid justified web body prose (`text-align: justify`) which creates uneven rivers without hyphenation engines.
 
-### 2. High-Contrast Sans-Serif Typography
+3. **Asymmetric Flush-Left Structural Axes**
+   - Reject default centered marketing stacks; align headings, rules, and content to a commanding left vertical axis (e.g., 4-column index label rail + 8-column primary content track) with intentional negative space balancing visual weight.
 
-- Use clean grotesque sans-serif fonts (Helvetica, Inter, Geist, Neue Haas Grotesk).
-- Pair large bold display titles (`3rem+`, `font-weight: 700`, `letter-spacing: -0.03em`) with clean flush-left, rag-right body copy (`text-align: left`).
+4. **Mathematical Index & Tabular Metadata**
+   - Use crisp uppercase metadata markers (`01 // ARCHITECTURE`, `SEC. 02`) with `letter-spacing: 0.08em`, `font-size: 0.75rem`, and `font-variant-numeric: tabular-nums` so columns and indices lock vertically.
 
-### 3. Asymmetric Structural Balance
+## Failure Handling & Verification
 
-- Reject centered, symmetrical layouts. Align headings and content to strong left vertical axes, using generous negative space to anchor visual weight.
-
-### 4. Mathematical Numbering & Labels
-
-- Use small uppercase metadata badges (`SECTION 01 // OVERVIEW`) with tracking (`letter-spacing: 0.08em`) and monospace or tabular numbers (`font-variant-numeric: tabular-nums`).
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- **Narrow Viewports (`≤640px`):** Collapse multi-column grid tracks gracefully (`grid-cols-1`) and remove rigid horizontal hairline dividers that trap text inside cramped cells.
+- **No Browser Fallback:** Verify CSS grid tracks, `tabular-nums`, flush-left alignment, and contrast tokens statically; mark visual optical balance `[UNVERIFIED — requires rendered viewport]`.
+- **Verify:** Logical DOM order matches reading flow across grid columns, hairline borders do not obscure `:focus-visible` outlines, and body prose stays legible (`≥4.5:1`).

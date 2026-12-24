@@ -1,9 +1,8 @@
 ---
 name: tribunal-full
-description: Runs ALL 28 parallel reviewers simultaneously. Maximum hallucination coverage. Use before merging any AI-generated code, before production deployments, or when maximum confidence is required.
-tools: Read, Grep, Glob, Bash, Edit, Write
-version: 3.0.0
-last-updated: 2026-07-30
+description: Full multi-wave Tribunal audit across core integrity, security/types/SQL, and domain/UI/performance lenses—enforcing 7-tier precedence, bounded retries, and UNVERIFIED_NO_BROWSER honesty when no browser runs.
+version: 1.0.0
+last-updated: 2026-12-21
 required-skills:
   - clean-code
   - backend-security-expert
@@ -11,6 +10,7 @@ required-skills:
   - database-design
   - mobile-design
   - performance-profiling
+tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/security_scan.js
   - .agent/scripts/dependency_analyzer.js
@@ -19,139 +19,65 @@ scripts-binding:
   - .agent/scripts/test_runner.js
   - .agent/scripts/bundle_analyzer.js
   - .agent/scripts/verify_all.js
+trigger:
+  - '/tribunal-full'
+  - 'full tribunal audit'
+  - 'pre-merge full review'
 ---
 
-# /tribunal-full — Complete 28-Reviewer Audit
+# /tribunal-full — Full Multi-Wave Audit Gate
 
 $ARGUMENTS
 
----
+Executes comprehensive multi-domain review in partitioned waves before merges, auth/payment releases, or production deployments. Operates identically in any standard CLI or editor harness with zero host-specific runtime dependency.
+
+## Activation Boundaries
+
+- **Activate when:** Merging major AI-generated or multi-domain diffs, preparing production deploys, or auditing security-critical auth, payment, PII, schema, and UI code together.
+- **Do not activate when:** Reviewing a tiny single-file typo or a narrow single-domain change better handled by `/tribunal-backend`, `/tribunal-frontend`, `/tribunal-database`, or `/tribunal-ui`.
+
+## 7-Tier Precedence Hierarchy
+
+Resolve conflicting reviewer outputs strictly in order:
+1. Security, Accessibility & Legal/Safety
+2. Explicit User Prompt & Repository Case Law
+3. Active Design System & Brownfield Preservation
+4. Measured Runtime, Test & Browser Evidence
+5. Platform & Framework Semantics
+6. Domain Skill Guidance
+7. Stylistic Preference
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before launching the full 28-reviewer audit, you MUST inspect:
+1. **Diff & changed-file inventory**: Inspect `git diff` / modified file list and classify which domains are actually touched (API, DB, React/UI, mobile, AI/LLM, CI/CD, tests).
+2. **Project contracts & manifests**: Read relevant parts of `package.json`, `tsconfig.json`, DB schema, and test configuration.
+3. **Deterministic baseline scripts**: Run available `.agent/scripts/` (`security_scan.js`, `lint_runner.js`, `schema_validator.js`, `test_runner.js`, `dependency_analyzer.js`, `bundle_analyzer.js`) and project checks first so reviewers evaluate real diagnostics.
 
-1. Pending Code Modifications (`git diff` / modified files) → Inspect diffs across all domains (frontend, backend, database, mobile)
-2. Workspace Configuration Context (`package.json`, `tsconfig.json`, `tailwind.config`) → Verify project build contracts
-3. 28-Reviewer Synthesis Gate → Execute all 28 specialized reviewers in parallel; halt on any security violation or critical bug before Human Gate approval
+## 3-Wave Partitioned Execution
 
-4. Required Skills → Before executing, load and follow procedural rules from:
-   - `clean-code` (.agent/skills/clean-code/SKILL.md): Self-documenting naming, no over-engineering, error handling patterns
-   - `backend-security-expert` (.agent/skills/backend-security-expert/SKILL.md): Server-side security, auth, JWT, ORM injection, RBAC
-   - `frontend-design` (.agent/skills/frontend-design/SKILL.md): Design engineering with OKLCH color syntax, spatial grid math
-   - `database-design` (.agent/skills/database-design/SKILL.md): Schema normalization, indexing, migration strategy
-   - `mobile-design` (.agent/skills/mobile-design/SKILL.md): Mobile-first design for iOS, Android, touch, haptics, 120Hz
-   - `performance-profiling` (.agent/skills/performance-profiling/SKILL.md): Performance measurement methodology and profiling tools
+Split reviewers across 3 focused waves to avoid attention dilution; inactive domain reviewers record `N/A (not touched)` rather than inventing findings:
 
----
+1. **Wave 1 — Core Integrity & Case Law**: `precedence-reviewer`, `logic-reviewer`, `schema-reviewer`, `resilience-reviewer`.
+2. **Wave 2 — Security, Supply Chain & Data**: `security-auditor`, `dependency-reviewer`, `type-safety-reviewer`, `complexity-reviewer`, `sql-reviewer`.
+3. **Wave 3 — Domain, UI, Performance & Tests**: `frontend-reviewer`, `performance-reviewer`, `vitals-reviewer`, `db-latency-auditor`, `throughput-optimizer`, `mobile-reviewer`, `ai-code-reviewer`, `test-coverage-reviewer`, `accessibility-reviewer`, `ui-ux-auditor`, `review-animations`, `ui-visual-auditor`.
 
-## When to Use /tribunal-full
+## Truthful Verdict & No-Browser Invariant
 
-| Use `/tribunal-full` when...         | Use targeted tribunal when...        |
-| :----------------------------------- | :----------------------------------- |
-| Before merging any AI-generated code | Backend only → `/tribunal-backend`   |
-| Before production deployment         | Frontend only → `/tribunal-frontend` |
-| Security-critical feature review     | DB only → `/tribunal-database`       |
-| Code affects auth, payments, or PII  |                                      |
-| Maximum confidence required          |                                      |
+| Global State | Rule |
+| :--- | :--- |
+| `REJECTED` | Any active reviewer reports a blocking security, logic, data-loss, or WCAG AA blocker; halt Human Gate |
+| `WARNING` | Non-blocking issues reported with file:line and precedence tier |
+| `APPROVED` | All active reviewers pass **and** all required runtime/browser checks ran cleanly |
+| `STATUS: UNVERIFIED_NO_BROWSER` | Static checks and unit tests passed, **but** UI/visual/browser checks had no live Chromium/Playwright evidence — **never emit `PASS`** for rendered UI verification |
 
----
+## Bounded Retry & Failure Handling
 
-## 28 Reviewers — Stage-Partitioned Execution (3 Waves)
+- **Retry limit**: Maximum **3** fix-and-reaudit cycles per `REJECTED` finding. On a 4th failure, halt and present full failure history to the user.
+- **Security scan failure**: Immediately halt downstream deploy/approval steps until resolved.
+- **Missing wrapper scripts**: Run native equivalents (`npm test`, `npx tsc --noEmit`, `npm run lint`) and explicitly report which wrapper scripts were unavailable.
 
-To eliminate context window saturation and reviewer attention dilution, the 28 reviewers execute in 3 partitioned passes:
+## Verification-Before-Completion
 
-```
-Wave 1: Core Integrity & Precedences (Pass 1)
-├── precedence-reviewer    → Checks local repo Case Law for past rejections
-├── logic-reviewer         → Hallucinated methods, impossible logic, undefined refs
-├── schema-reviewer        → Missing input validation, loose schemas, raw req.body
-└── resilience-reviewer    → Swallowed errors, unhandled rejections, missing retries
-
-Wave 2: Security, Types & Code Quality (Pass 2)
-├── security-auditor       → OWASP 2025, injection, JWT, SSRF, IDOR
-├── dependency-reviewer    → Fabricated packages, supply chain, version compatibility
-├── type-safety-reviewer   → 'any' epidemic, Zod parse vs cast, unguarded access
-├── complexity-reviewer    → Enforces the Dependency Ladder to prevent over-engineering
-└── sql-reviewer           → Injection, N+1, missing indexes, unscoped mutations
-
-Wave 3: Domain, UI & Performance (Pass 3)
-├── frontend-reviewer      → React 19 APIs, RSC violations, hook rules, hydration
-├── performance-reviewer   → Core Web Vitals targets, re-render cascades, memory leaks
-├── mobile-reviewer        → Reanimated thread safety, FlashList, safe area insets
-├── ai-code-reviewer       → Model name hallucinations, prompt injection, cost explosion
-├── test-coverage-reviewer → Happy path only, brittle selectors, missing edge cases
-├── accessibility-reviewer → WCAG 2.2 AA, ARIA misuse, focus management, live regions
-├── ui-ux-auditor          → Generic AI aesthetics, missing hover states, contrast
-├── review-animations      → UI animations >300ms, origin-unaware popovers, ease-in
-├── vitals-reviewer        → Frontend CWV depth: Suspense waterfalls, paint jank
-├── db-latency-auditor     → DB layer: N+1, unbounded queries, unindexed WHERE
-└── throughput-optimizer   → Server runtime: event-loop blocks, serialized awaits
-```
-
----
-
-## Active Reviewers by Code Type
-
-Not all 28 reviewers produce meaningful findings on all code types. Active reviewers detect their first finding immediately — inactive reviewers auto-pass with "N/A for this code type."
-
-| Code Under Review   | Critical Reviewers                                                |
-| :------------------ | :---------------------------------------------------------------- |
-| REST API route      | logic, security, dependency, type-safety, sql, schema, resilience |
-| React component     | logic, frontend, accessibility, type-safety, resilience, ui-ux    |
-| Database query      | logic, security, sql, resilience                                  |
-| AI LLM integration  | logic, security, ai-code, dependency                              |
-| Test file           | test-coverage, logic                                              |
-| React Native / Expo | mobile, logic, security, performance, ui-ux                       |
-| Next.js page        | logic, frontend, performance, accessibility, ui-ux                |
-| Auth/JWT code       | security, logic, type-safety                                      |
-
----
-
-## Verdict Aggregation
-
-```
-All 28 verdicts are collected. Aggregated result:
-
-If ANY reviewer = ❌ REJECTED → Global verdict: ❌ REJECTED (must fix before Human Gate)
-If any reviewer = ⚠️ WARNING  → Global verdict: ⚠️ WARNINGS (proceed with attention)
-If all reviewers = ✅ APPROVED → Global verdict: ✅ APPROVED (proceed to Human Gate)
-```
-
----
-
-## Retry Protocol
-
-When code is rejected:
-
-```
-Attempt 1: Maker revises with reviewer feedback
-Attempt 2: Maker revises with stricter constraints + full reviewer context
-Attempt 3: Maker revises with maximum constraints + full context dump
-
-After 3 failed attempts:
-  → HALT
-  → Report to human with full failure history
-  → DO NOT retry silently
-```
-
----
-
-## Usage Examples
-
-```
-/tribunal-full audit all changes since last commit
-```
-
----
-
-## After /tribunal-full — Next Steps
-
-| Outcome                    | Next Command                                   |
-| :------------------------- | :--------------------------------------------- |
-| All 28 reviewers approve   | → `/deploy` — highest confidence state         |
-| Reject with multiple fixes | → `/fix` for simple issues, `/debug` for logic |
-| Performance rejection      | → `/tribunal-speed` for granular profiling     |
-| Security rejection         | → Immediate `/tribunal-backend` to resolve     |
-
----
+1. Every active finding cites observed file:line or executed command output tagged `[OBSERVED]`, `[INFERRED]`, or `[UNVERIFIED]`.
+2. Separate static audit passes from browser/runtime verification (`STATUS: UNVERIFIED_NO_BROWSER` whenever Chromium/Playwright did not run).
+3. Present the aggregated verdict cleanly at the Human Gate before disk commit or merge.

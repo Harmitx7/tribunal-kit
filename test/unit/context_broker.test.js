@@ -179,10 +179,11 @@ describe('context_broker.js', () => {
   describe('formatPrompt()', () => {
     const { formatPrompt } = require('../../.agent/scripts/context_broker');
 
-    it('should enforce maxTokenLimit and truncate gracefully', () => {
+    it('should preserve the first essential skill atomically and report SOFT_TARGET_OVERFLOW when exceeding soft limit', () => {
       const veryLongContent = 'A'.repeat(5000);
       const selection = {
-        maxTokenLimit: 1000, // 4000 chars
+        maxTokenLimit: 1000,
+        budgetMode: 'SOFT_TARGET',
         essential: [
           { name: 'skill1', keyRules: veryLongContent },
           { name: 'skill2', keyRules: veryLongContent },
@@ -193,31 +194,106 @@ describe('context_broker.js', () => {
 
       const result = formatPrompt('test task', 'small', selection);
 
-      expect(result).toMatch(/\[TRUNCATED BY TOKEN LIMIT\]/);
-      // It should truncate in the first skill or at least before the second skill
+      // Atomic contract: no mid-instruction slicing; skill1 preserved in full, skill2 omitted explicitly
+      expect(result).toContain('### Skill: skill1 (L1 essential)');
+      expect(result).toContain(veryLongContent);
       expect(result).not.toMatch(/### Skill: skill2/);
-      expect(result.length).toBeLessThanOrEqual(4200); // 4000 max + buffer + original lines
+      expect(result).toMatch(/Omitted \(atomic, non-truncated\): skill2/);
+      expect(result).toMatch(/STATUS: SOFT_TARGET_OVERFLOW/);
+      expect(result).toContain('Shared Governance Contract (1x Central Header)');
+      expect(selection._composition).toBeDefined();
+      expect(selection._composition.total_serialized_tokens).toBeGreaterThan(1000);
+      expect(selection._composition.token_provenance).toBe('HEURISTIC_ESTIMATE');
     });
 
-    it('should enforce maxTokenLimit in supplementary skills', () => {
-      const veryLongContent = 'A'.repeat(5000);
+    it('should suppress supplementary skills under compact profile (<=1500 tok)', () => {
       const selection = {
-        maxTokenLimit: 1000, // 4000 chars
+        maxTokenLimit: 1000,
+        budgetMode: 'SOFT_TARGET',
+        essential: [],
+        supplementary: [
+          { name: 'skill1', keyRules: 'short content' },
+          { name: 'skill2', keyRules: 'A'.repeat(5000) },
+        ],
+        available: [],
+      };
+      const result = formatPrompt('test task', 'large', selection);
+      expect(result).toContain('# Adaptive Profile: compact');
+      expect(result).not.toContain('### Skill: skill1');
+      expect(result).not.toContain('### Skill: skill2');
+    });
+
+    it('should omit oversized supplementary skills atomically under standard profile without truncating included skills', () => {
+      const veryLongContent = 'A'.repeat(10000);
+      const selection = {
+        maxTokenLimit: 2000,
+        profileName: 'standard',
+        budgetMode: 'SOFT_TARGET',
         essential: [],
         supplementary: [
           { name: 'skill1', keyRules: 'short content' },
           { name: 'skill2', keyRules: veryLongContent },
-          { name: 'skill3', keyRules: 'should be excluded' },
+          { name: 'skill3', keyRules: 'tiny trailing rule' },
         ],
         available: [],
       };
 
       const result = formatPrompt('test task', 'large', selection);
 
-      expect(result).toMatch(/### Skill: skill1/);
-      expect(result).toMatch(/\[TRUNCATED BY TOKEN LIMIT\]/);
-      expect(result).not.toMatch(/### Skill: skill3/);
-      expect(result.length).toBeLessThanOrEqual(4200);
+      expect(result).toContain('### Skill: skill1 (condensed)');
+      expect(result).toContain('short content');
+      expect(result).not.toContain('### Skill: skill2');
+      expect(result).toMatch(/Omitted \(atomic, non-truncated\): .*skill2/);
+      expect(result).not.toContain('[TRUNCATED BY TOKEN LIMIT]');
+    });
+
+    it('should refuse oversized essential skill under HARD_CEILING with BUDGET_EXCEEDED_MANDATORY', () => {
+      const veryLongContent = 'B'.repeat(5000);
+      const selection = {
+        maxTokenLimit: 500,
+        budgetMode: 'HARD_CEILING',
+        essential: [{ name: 'huge-skill', keyRules: veryLongContent }],
+        supplementary: [],
+        available: [],
+      };
+
+      const result = formatPrompt('test task', 'small', selection);
+
+      expect(result).toContain('STATUS: BUDGET_EXCEEDED_MANDATORY');
+      expect(result).not.toContain(veryLongContent);
+      expect(result).toContain('Silent mid-instruction truncation refused.');
+      expect(selection._composition).toBeDefined();
+    });
+
+    it('should refuse explicit zero maxTokenLimit instead of treating 0 as unlimited', () => {
+      const selection = {
+        maxTokenLimit: 0,
+        budgetMode: 'HARD_CEILING',
+        essential: [{ name: 's1', keyRules: 'rule' }],
+        supplementary: [],
+        available: [],
+      };
+
+      const result = formatPrompt('test task', 'small', selection);
+      expect(result).toContain('STATUS: BUDGET_EXCEEDED_MANDATORY');
+      expect(result).toContain('EXPLICIT_ZERO_BUDGET_REFUSED');
+    });
+
+    it('should produce deterministic output (modulo timestamp) for identical constrained budgets', () => {
+      const makeSel = () => ({
+        maxTokenLimit: 800,
+        budgetMode: 'SOFT_TARGET',
+        essential: [
+          { name: 'alpha', keyRules: 'X'.repeat(3000) },
+          { name: 'beta', keyRules: 'Y'.repeat(3000) },
+        ],
+        supplementary: [],
+        available: [{ name: 'gamma' }],
+      });
+      const norm = s => s.replace(/^# Generated: .+$/m, '# Generated: <TS>');
+      expect(norm(formatPrompt('t', 'small', makeSel()))).toBe(
+        norm(formatPrompt('t', 'small', makeSel())),
+      );
     });
   });
 });

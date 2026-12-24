@@ -176,11 +176,19 @@ function crawlWorkflows(agentDir) {
 function extractCrossReferences(filePath, content, agentDir) {
   const refs = [];
   const relSource = path.relative(agentDir, filePath).replace(/\\/g, '/');
+  const resolvedAgentDir = path.resolve(agentDir);
+  const isWithinAgentDir = cand => {
+    const rel = path.relative(resolvedAgentDir, path.resolve(cand));
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
 
-  // Agent references: agents/name.md or `agent-name`
-  const agentRefRegex = /(?:(?<![\.\w])agents\/)([\w-]+)(?:\.md)?/g;
+  // Strip fenced and inline code blocks (matching validate-references.js) to avoid illustrative snippets
+  const scanContent = content.replace(/```[\s\S]*?```/g, '').replace(/`[^`]*`/g, '');
+
+  // Agent references: agents/name.md (word/dash-anchored so parallel-agents/SKILL.md never matches)
+  const agentRefRegex = /(?:(?<![\.\w-])agents\/)([\w-]+)(?:\.md)?/g;
   let m;
-  while ((m = agentRefRegex.exec(content)) !== null) {
+  while ((m = agentRefRegex.exec(scanContent)) !== null) {
     if (m[1] === 'skills') continue;
     const refFile = `agents/${m[1]}.md`;
     const fullPath = path.join(agentDir, refFile);
@@ -194,8 +202,8 @@ function extractCrossReferences(filePath, content, agentDir) {
 
   // Script references: scripts/name.js or scripts/name.py
   const scriptRefRegex = /(?:(?<![\.\w/])scripts\/)([\w_-]+)\.(js|py)/g;
-  while ((m = scriptRefRegex.exec(content)) !== null) {
-    const precedingText = content.substring(Math.max(0, m.index - 150), m.index);
+  while ((m = scriptRefRegex.exec(scanContent)) !== null) {
+    const precedingText = scanContent.substring(Math.max(0, m.index - 150), m.index);
     if (
       precedingText.includes('http://') ||
       precedingText.includes('https://') ||
@@ -209,15 +217,15 @@ function extractCrossReferences(filePath, content, agentDir) {
     const refFile = `scripts/${scriptFileName}`;
     let exists = fs.existsSync(path.join(agentDir, refFile));
     if (!exists) {
-      // Check skill-local scripts directory (or relative parent directories)
+      // Check skill-local scripts directory (confined strictly within .agent/)
       const fileDir = path.dirname(filePath);
       const localPath = path.join(fileDir, 'scripts', scriptFileName);
       const parentLocalPath = path.join(fileDir, '..', 'scripts', scriptFileName);
       const grandParentLocalPath = path.join(fileDir, '..', '..', 'scripts', scriptFileName);
       if (
-        fs.existsSync(localPath) ||
-        fs.existsSync(parentLocalPath) ||
-        fs.existsSync(grandParentLocalPath)
+        (isWithinAgentDir(localPath) && fs.existsSync(localPath)) ||
+        (isWithinAgentDir(parentLocalPath) && fs.existsSync(parentLocalPath)) ||
+        (isWithinAgentDir(grandParentLocalPath) && fs.existsSync(grandParentLocalPath))
       ) {
         exists = true;
       }
@@ -232,8 +240,8 @@ function extractCrossReferences(filePath, content, agentDir) {
 
   // Workflow references: workflows/name.md
   const workflowRefRegex = /(?:workflows\/)([\w-]+)(?:\.md)?/g;
-  while ((m = workflowRefRegex.exec(content)) !== null) {
-    const precedingText = content.substring(Math.max(0, m.index - 100), m.index);
+  while ((m = workflowRefRegex.exec(scanContent)) !== null) {
+    const precedingText = scanContent.substring(Math.max(0, m.index - 100), m.index);
     if (precedingText.includes('.github/') || precedingText.includes('github.com/')) {
       continue;
     }
@@ -328,6 +336,8 @@ function walkMdFiles(dir, fileList = []) {
         walkMdFiles(fullPath, fileList);
       } else if (entry.endsWith('.md') || entry.endsWith('.json')) {
         if (
+          entry === '.manifest.json' ||
+          entry === 'integrity_manifest.json' ||
           entry.startsWith('http') ||
           entry.startsWith('#') ||
           entry.startsWith('https://github.com/')

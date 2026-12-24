@@ -17,14 +17,26 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 let sessionLogger = null;
 try {
   sessionLogger = require('./session_logger');
 } catch (_e) {
   // Graceful fallback if session_logger is not present
 }
+let ownershipLockLib = null;
+try {
+  ownershipLockLib = require('../../src/utils/ownership_lock');
+} catch (_e) {
+  ownershipLockLib = null;
+}
 
 const STATE_FILE = '.agent_session.json';
+
+function getStateFile(options = {}) {
+  if (options && options.stateFile) return path.resolve(options.stateFile);
+  return path.resolve(process.cwd(), STATE_FILE);
+}
 
 const { GREEN, YELLOW, BLUE, CYAN, RED, BOLD, RESET } = require('./_colors');
 
@@ -40,45 +52,74 @@ const VALID_COMMANDS = new Set([
 ]);
 const LIST_PAGE_SIZE = 10;
 
-function loadState() {
-  if (!fs.existsSync(STATE_FILE)) return {};
+function loadState(options = {}) {
+  const stateFile = getStateFile(options);
+  if (!fs.existsSync(stateFile)) return {};
   try {
-    const content = fs.readFileSync(STATE_FILE, 'utf8');
+    const content = fs.readFileSync(stateFile, 'utf8');
     return JSON.parse(content);
   } catch {
     return {};
   }
 }
 
-function saveState(state) {
-  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+function saveState(state, options = {}) {
+  const stateFile = getStateFile(options);
+  const dir = path.dirname(stateFile);
+  const payload = JSON.stringify(state, null, 2);
+  fs.mkdirSync(dir, { recursive: true });
+  if (ownershipLockLib && typeof ownershipLockLib.writeFileAtomic === 'function') {
+    const lockHandle = ownershipLockLib.acquireOwnershipLock(`${stateFile}.lock`, {
+      ttlMs: 10000,
+      waitTimeoutMs: 5000,
+      runtime: 'node',
+      operation: 'session-manager-state',
+      containmentRoot: dir,
+    });
+    try {
+      ownershipLockLib.writeFileAtomic(stateFile, payload, {
+        encoding: 'utf8',
+        lockHandle,
+        containmentRoot: dir,
+      });
+    } finally {
+      ownershipLockLib.releaseOwnershipLock(lockHandle);
+    }
+    return;
+  }
+  fs.writeFileSync(stateFile, payload, 'utf8');
 }
 
-function cmdSave(note) {
-  const state = loadState();
+function cmdSave(note, options = {}) {
+  const state = loadState(options);
+  const sessionNum = (state.history || []).length + 1;
+  const sessionId = `sess-${sessionNum}-${crypto.randomBytes(3).toString('hex')}`;
   const entry = {
     timestamp: new Date().toISOString(),
     note: note,
-    session: (state.history || []).length + 1,
+    session: sessionNum,
+    sessionId,
     tags: [],
   };
   if (!state.history) state.history = [];
   state.history.push(entry);
   state.current = entry;
-  saveState(state);
+  saveState(state, options);
 
   if (sessionLogger) {
     sessionLogger.appendEvent(
       'SessionStarted',
-      { note, tags: [] },
+      { note, tags: [], sessionNumber: entry.session },
       'session_manager',
-      entry.session,
+      sessionId,
+      options,
     );
   }
 
   console.log(`${GREEN}✅ Session saved:${RESET} ${note}`);
   console.log(`   Time:    ${entry.timestamp}`);
-  console.log(`   Session: #${entry.session}`);
+  console.log(`   Session: #${entry.session} (${sessionId})`);
+  return entry;
 }
 
 function cmdLoad() {
@@ -115,12 +156,27 @@ function cmdShow() {
   }
 }
 
-function cmdClear() {
-  if (fs.existsSync(STATE_FILE)) {
-    fs.unlinkSync(STATE_FILE);
+function cmdClear(options = {}) {
+  const stateFile = getStateFile(options);
+  if (fs.existsSync(stateFile)) {
+    const state = loadState(options);
+    const active = state && state.current ? state.current : null;
+    if (sessionLogger && active) {
+      const sessionId = active.sessionId || `sess-${active.session || 'unknown'}`;
+      sessionLogger.appendEvent(
+        'SessionEnded',
+        { sessionNumber: active.session, note: active.note, clearedAt: new Date().toISOString() },
+        'session_manager',
+        sessionId,
+        options,
+      );
+    }
+    fs.unlinkSync(stateFile);
     console.log(`${GREEN}✅ Session state cleared.${RESET}`);
+    return { cleared: true, sessionId: active ? active.sessionId || String(active.session) : null };
   } else {
     console.log(`${YELLOW}No session file found — nothing to clear.${RESET}`);
+    return { cleared: false, sessionId: null };
   }
 }
 
@@ -298,6 +354,14 @@ function main() {
     cmdExport(toStdout);
   }
 }
+
+module.exports = {
+  getStateFile,
+  loadState,
+  saveState,
+  cmdSave,
+  cmdClear,
+};
 
 if (require.main === module) {
   main();

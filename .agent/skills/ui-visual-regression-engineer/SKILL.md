@@ -1,8 +1,8 @@
 ---
 name: ui-visual-regression-engineer
-description: 'Conducts automated pixel-level visual regression testing, perceptual image diffing (SSIM / delta E), and DOM structural variance analysis between baseline and candidate UI screenshots. Identifies unintended layout shifts, font reflows, color shifts, clipping defects, and component rendering regressions across releases.'
+description: Perform screenshot and DOM structural diffing via src/browser/compare.js and Playwright/Chromium to detect unintended pixel, font, color, or layout shifts—reporting UNVERIFIED_NO_BROWSER when no browser or baseline exists.
 version: 1.0.0
-last-updated: 2026-10-30
+last-updated: 2026-12-21
 skills:
   - browser-audit
   - playwright-best-practices
@@ -10,14 +10,15 @@ skills:
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
+  - .agent/scripts/test_runner.js
   - .agent/scripts/verify_all.js
 inputs:
-  baselineScreenshotPath: 'string'
-  candidateScreenshotPath: 'string'
+  baselinePathOrUrl: 'string'
+  candidatePathOrUrl: 'string'
   diffThreshold: 'number'
 outputs:
   visualDiffReport: 'object'
-  regressionScore: 'number'
+  status: 'string'
   diffArtifactPath: 'string'
 trigger:
   - 'visual-regression-engineer'
@@ -26,74 +27,82 @@ trigger:
   - 'visual-regression-test'
 ---
 
-# UI Visual Regression Engineer — Automated Pixel & DOM Diffing
+# UI Visual Regression Engineer — Pixel & Structural Diffing
 
-## Mandatory Pre-Flight Context Inspection
-
-Before running or interpreting visual regression diffs, inspect these 5 critical parameters:
-
-1. **Deterministic Render State**: Ensure animations are disabled (`prefers-reduced-motion: reduce`), fonts are fully rendered (`document.fonts.ready`), and network idle is achieved prior to capturing screenshots.
-2. **Tolerance Threshold Configuration**: Configure perceptual difference threshold (typically $\le 0.01$ or 1% pixel mismatch) to accommodate antialiasing variance without missing true regressions.
-3. **Viewport & DPI Parity**: Guarantee baseline and candidate screenshots share identical viewport dimensions, device scale factor (DPI), and color profile.
-4. **Mask Dynamic Content**: Mask non-deterministic content (timestamps, avatars, dynamic user IDs) with neutral placeholders before diff calculation.
-5. **Diff Artifact Output**: Output high-contrast difference heatmaps (highlighting changed pixels in magenta) for clear human inspection.
+Detects visual regressions between baseline and candidate UI renders using real browser screenshots and `src/browser/compare.js` (`compareURLs`, `computeBufferDiff`) or Playwright snapshot assertions. Never fabricates visual `PASS` verdicts or regression percentages when a browser or baseline screenshot is missing.
 
 ## Activation Boundaries
 
-- **Activate when:** Verifying UI changes against existing baselines, running pre-merge visual CI checks, detecting unintended styling regressions, or validating multi-theme visual parity.
-- **DO NOT activate when:** Auditing headless backend APIs or validating database query performance.
+- **Activate when:** Comparing UI changes against golden screenshot baselines, investigating layout shifts or font reflows across releases, or running pre-merge visual diff gates.
+- **Do not activate when:** Auditing backend-only APIs, database queries, or unit-level non-UI logic.
 
-## 🔁 Multi-Pass Visual Regression Protocol
+## Mandatory Pre-Flight Context Inspection
 
-| Pass       | Phase                      | Core Action                                                                  | Observable Target        |
-| :--------- | :------------------------- | :--------------------------------------------------------------------------- | :----------------------- |
-| **Pass 1** | **Pre-Flight Masking**     | Identify dynamic timestamps/data and apply screenshot masks.                 | Deterministic Render     |
-| **Pass 2** | **Capture Candidate**      | Render candidate page in headless browser and capture viewport PNG.          | Candidate Screenshot     |
-| **Pass 3** | **Perceptual Pixel Diff**  | Compute pixel delta and SSIM (Structural Similarity Index) against baseline. | Pixel Diff Heatmap       |
-| **Pass 4** | **DOM Structural Compare** | Compare computed bounding boxes to isolate specific shifting elements.       | Element Delta Map        |
-| **Pass 5** | **Verdict & Reporting**    | Issue PASS/FAIL verdict based on configured regression threshold.            | Visual Regression Report |
+1. **Deterministic render state**: Disable CSS animations/transitions (`prefers-reduced-motion: reduce` or Playwright `animations: 'disabled'`), await `document.fonts.ready`, freeze clocks when dates/timestamps appear, and wait for network/asset stability before capture.
+2. **Viewport & DPI parity**: Ensure baseline and candidate captures use identical viewport width/height, `deviceScaleFactor`, and theme (`light`/`dark`) mode.
+3. **Dynamic region masking**: Mask volatile elements (live avatars, timestamps, tickers, session IDs) so diffs reflect structural regressions rather than clock drift.
+4. **Baseline & browser availability**: Confirm both a real Chromium/Playwright binary and baseline screenshot/URL exist before attempting comparison.
+5. **Tolerance thresholds**: Apply tight component-appropriate tolerances instead of masking real regressions with loose thresholds.
 
----
+## Multi-Pass Visual Regression Protocol
 
-## 🛠️ Technical Architecture & Regression Recipes
+| Pass | Phase | Core Action | Output |
+| :--- | :--- | :--- | :--- |
+| **Pass 1** | Pre-Flight & Masking | Verify browser availability, viewport parity, font readiness, and dynamic masks | Deterministic capture config |
+| **Pass 2** | Capture Candidate | Render candidate URL/component in headless Chromium | Candidate PNG buffer/artifact |
+| **Pass 3** | Diff Computation | Compare via `compareURLs` / `computeBufferDiff` or Playwright `toHaveScreenshot` | Observed mismatch ratio |
+| **Pass 4** | Structural Localization | Compare bounding boxes / DOM geometry to pinpoint shifted nodes | Shifted selector list |
+| **Pass 5** | Truthful Verdict | Emit `PASS`, `FAIL`, or `STATUS: UNVERIFIED_NO_BROWSER` based solely on real artifacts | Auditable diff report |
 
-### 1. Programmatic Visual Diffing Recipe
+## Real Comparison API (`src/browser/compare.js`)
+
+Use the actual exported functions (`compareURLs`, `computeBufferDiff`) from `src/browser/compare.js` — do **not** reference nonexistent `compareScreenshots`:
 
 ```javascript
-const path = require('path');
 const fs = require('fs');
+const { compareURLs, computeBufferDiff } = require('./src/browser/compare');
 
-async function evaluateVisualDiff(baselinePng, candidatePng, threshold = 0.01) {
-  // Uses Tribunal-Kit's native browser comparison utility
-  const { compareScreenshots } = require('../../src/browser/compare');
-
-  const diffResult = await compareScreenshots(baselinePng, candidatePng, {
-    diffColor: [255, 0, 128], // Luminous magenta for diff overlay
-    threshold,
+// Option A: Compare two live URLs (requires Chromium/browser available)
+async function diffLiveUrls(baselineUrl, candidateUrl) {
+  const result = await compareURLs(baselineUrl, candidateUrl, {
+    allowLoopback: true, // When comparing local preview servers
   });
+  return result;
+}
 
-  console.log(`Mismatch Percentage: ${(diffResult.mismatchRatio * 100).toFixed(2)}%`);
-  console.log(`Regression Detected: ${diffResult.mismatchRatio > threshold}`);
-
-  return diffResult;
+// Option B: Byte-level buffer diff between two existing PNG artifacts
+function diffCapturedBuffers(baselinePath, candidatePath) {
+  const b1 = fs.readFileSync(baselinePath);
+  const b2 = fs.readFileSync(candidatePath);
+  return computeBufferDiff(b1, b2); // { diffPercentage, mismatches, totalBytes }
 }
 ```
 
-### 2. Regression Tolerance Matrix
+Note that `computeBufferDiff` computes raw buffer byte differences (PNGs with differing metadata or zlib chunks can differ even if visually identical); for perceptual pixel-level diffs in Playwright suites, use `expect(page).toHaveScreenshot(...)` with `animations: 'disabled'` and `maxDiffPixelRatio`.
 
-| Component Type               | Permissible Pixel Mismatch | Required Action on Breach                              |
-| :--------------------------- | :------------------------: | :----------------------------------------------------- |
-| Global Shell & Navigation    |          $0.00\%$          | Immediate release block; revert change.                |
-| Typography & Headlines       |        $\le 0.02\%$        | Inspect for unintended font family or weight fallback. |
-| Data Visualizations & Charts |        $\le 0.10\%$        | Verify scale coordinates and tick labels.              |
-| Dynamic Content Cards        |        $\le 0.05\%$        | Verify container bounding box didn't shift.            |
+## Regression Tolerance Reference
 
----
+| Surface Type | Suggested Tolerance | Action on Breach |
+| :--- | :--- | :--- |
+| Global Shell & Navigation | `0.00%` (`maxDiffPixelRatio: 0`) | Block merge; inspect alignment/header shift |
+| Typography & Headings | `<= 0.02%` | Check webfont load timing and weight fallback |
+| Dynamic Content Cards | `<= 0.05%` | Check bounding box overflow and line wrapping |
+| Data Visualizations / Charts | `<= 0.10%` | Verify axes, tick labels, and SVG scaling |
 
-## 🏛️ Tribunal Verification & Guardrails
+## Truthful Verdict & No-Browser Invariant
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+- **Strictly forbidden:** Reporting `PASS`, `0.00% diff`, or synthetic regression scores when Chromium/Playwright is unavailable, capture fails, or no baseline exists.
+- If no browser engine can run, return **`STATUS: UNVERIFIED_NO_BROWSER`** with `regressionScore: null` and list the unverified viewports/routes.
+- If no baseline exists yet, report **`STATUS: BASELINE_MISSING`** and capture candidate baselines for explicit human approval rather than auto-passing.
 
-1. Verify screenshot capture occurred after network idle and font load completion.
-2. Confirm diff mismatch ratio is below the defined tolerance threshold.
-3. Verify diff heatmap artifact is persisted to `benchmarks/artifacts/` on regression failure.
+## Capability-Aware Fallbacks & Failure Handling
+
+- **No Chromium in environment**: Run static CSS/layout checks (`visual_audit.js`), emit `STATUS: UNVERIFIED_NO_BROWSER`, and output the exact Playwright or Docker command to execute in CI.
+- **OS font rendering drift** (e.g., macOS vs. Linux CI): Recommend containerized Playwright (`mcr.microsoft.com/playwright:...`) baselines rather than loosening thresholds globally.
+- **SSRF / URL block**: Do not bypass URL validation; verify approved local/staging URLs explicitly.
+
+## Verification-Before-Completion
+
+1. Confirm screenshots were captured after `document.fonts.ready` and animation disabling.
+2. Report exact measured `diffPercentage` / `maxDiffPixelRatio` and diff artifact paths when a browser ran.
+3. If browser execution did not occur, emit **`STATUS: UNVERIFIED_NO_BROWSER`** and never report `PASS`.

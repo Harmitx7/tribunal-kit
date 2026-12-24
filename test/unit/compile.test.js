@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { cmdCompile } = require('../../src/commands/compile');
 
@@ -16,16 +17,20 @@ describe('cmdCompile command', () => {
     '.tribunal-compiled.yml',
   ];
 
+  let prevCwd;
+  let compileWorkdir;
+
   function cleanupFiles() {
+    if (!compileWorkdir) return;
     for (const relPath of generatedFiles) {
-      const fullPath = path.join(process.cwd(), relPath);
+      const fullPath = path.join(compileWorkdir, relPath);
       if (fs.existsSync(fullPath)) {
         try {
           fs.unlinkSync(fullPath);
         } catch (_) {}
       }
     }
-    const claudeDir = path.join(process.cwd(), '.claude');
+    const claudeDir = path.join(compileWorkdir, '.claude');
     if (fs.existsSync(claudeDir)) {
       try {
         fs.rmdirSync(claudeDir);
@@ -34,11 +39,21 @@ describe('cmdCompile command', () => {
   }
 
   beforeEach(() => {
-    cleanupFiles();
+    prevCwd = process.cwd();
+    compileWorkdir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tk-compile-')));
+    fs.mkdirSync(path.join(compileWorkdir, '.agent', 'rules'), { recursive: true });
+    fs.writeFileSync(path.join(compileWorkdir, '.agent', 'rules', 'GEMINI.md'), '# Rules\n', 'utf8');
+    process.chdir(compileWorkdir);
   });
 
   afterEach(() => {
+    process.chdir(prevCwd);
     cleanupFiles();
+    if (compileWorkdir) {
+      try {
+        fs.rmSync(compileWorkdir, { recursive: true, force: true });
+      } catch (_) {}
+    }
   });
 
   test('exports cmdCompile function', () => {

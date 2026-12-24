@@ -48,6 +48,18 @@ describe('graph_builder.js', () => {
       expect(result.exports).toContain('Baz');
     });
 
+    it('should extract export async function and export default async function without keyword leakage', () => {
+      const content = [
+        'export async function fetchAsyncData() { return 1; }',
+        'export default async function defaultAsyncHandler() { return 2; }',
+      ].join('\n');
+      const result = parseFile(content);
+      expect(result.exports).toContain('fetchAsyncData');
+      expect(result.exports).toContain('defaultAsyncHandler');
+      expect(result.exports).not.toContain('async');
+      expect(result.exports).not.toContain('function');
+    });
+
     it('should extract module.exports', () => {
       const content = `module.exports = { parseFile, generateYAML, walkDir };`;
       const result = parseFile(content);

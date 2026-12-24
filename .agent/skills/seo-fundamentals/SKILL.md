@@ -1,8 +1,8 @@
 ---
 name: seo-fundamentals
-description: 'Use when executing, coordinating, planning, or reviewing seo fundamentals agent workflows, cognitive loops, and architecture standards.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: Implement technical SEO foundations—semantic HTML outlines, canonical/Open Graph metadata, safe JSON-LD structured data, robots.txt, and XML sitemaps—for public indexable web pages.
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - fixing-metadata
   - web-quality-audit
@@ -11,201 +11,114 @@ tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
-inputs:
-  task: 'string'
-  target_file: 'string'
-outputs:
-  result: 'string'
-  verification_status: 'boolean'
 trigger:
-  - 'seo'
-  - 'fundamentals'
+  - 'technical seo'
+  - 'structured data'
+  - 'json-ld'
+  - 'sitemap.xml'
+  - 'robots.txt'
+  - 'canonical url'
+  - 'open graph metadata'
 ---
 
-# SEO Fundamentals — Visibility & Discoverability Mastery
+# SEO Fundamentals — Technical Discoverability
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `seo-fundamentals` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Covers crawlability, document semantics, metadata APIs, and structured data for public-facing web pages intended for search indexing.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when executing, coordinating, planning, or reviewing seo fundamentals agent workflows, cognitive loops, and architecture standards.
-- **DO NOT activate when:** The task falls outside the `seo-fundamentals` domain or is managed by a different dedicated specialist agent.
+- **Activate when:** Building or auditing public marketing pages, blogs, docs, product catalogs, sitemaps, `robots.txt`, canonical tags, Open Graph/Twitter cards, or `Schema.org` JSON-LD.
+- **Do not activate when:** Working on authenticated internal dashboards, admin panels, private SaaS views (which should typically emit `noindex`), backend APIs, or CLI tools. For AI-answer/citation optimization specifically, pair with `geo-fundamentals`.
 
-## 🔁 Multi-Pass Execution Protocol
+## Mandatory Pre-Flight Context Inspection
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+1. **Framework & routing model**: Detect whether the repo uses Next.js App Router (`generateMetadata` / `metadata` export), Pages Router, Astro, SvelteKit, Nuxt, or static HTML. Never emit legacy `next/head` in App Router.
+2. **Public vs. private route inventory**: Separate indexable pages from auth-gated, search-result, or duplicate filter URLs before generating sitemaps or `robots.txt`.
+3. **Production base URL**: Verify the configured canonical origin (`metadataBase`, env var, or site config) instead of hardcoding placeholder domains.
+4. **Rendering strategy**: Confirm indexable content renders via SSR, SSG, or prerendered HTML rather than empty CSR shells.
 
----
+## Core Technical Rules
 
-## 🛠️ Technical Architecture & Reference Recipes
+### 1. Metadata API & Canonical Hygiene
 
-## Hallucination Traps (Read First)
-
-- ❌ Using `<div>` for everything instead of semantic HTML -> ✅ Use `<main>`, `<article>`, `<nav>`, `<section>` for crawler comprehension
-- ❌ Multiple `<h1>` tags on a single page -> ✅ One `<h1>` per page; use `<h2>`-`<h6>` for hierarchy
-- ❌ Generating meta descriptions with AI boilerplate -> ✅ Each page needs a unique, specific meta description under 160 characters
-- ❌ Using client-side rendering for content pages -> ✅ SSR/SSG for pages that need to be indexed; CSR is invisible to crawlers without JS rendering
-
----
-
-## 1. Core Meta Architecture (The Next.js 15 Standard)
-
-Do not use legacy `next/head` tags scattered across components. Use the built-in Metadata API explicitly.
+Emit a unique `<title>` (concise, descriptive) and `<meta name="description">` (~120–160 characters, specific to page content) per route. In Next.js 15+ App Router, remember `params` and `searchParams` are async Promises and must be awaited:
 
 ```typescript
-// app/blog/[slug]/page.tsx
-import { Metadata } from 'next';
+import type { Metadata } from 'next';
 
-export async function generateMetadata({ params }): Promise<Metadata> {
-  const post = await fetchPost(params.slug);
+interface PostPageProps {
+  params: Promise<{ slug: string }>;
+}
+
+export async function generateMetadata({ params }: PostPageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const post = await fetchPost(slug); // VERIFY: match project data loader signature
 
   return {
-    title: `${post.title} | MyBrand`,
-    description: post.excerpt,
-    keywords: post.tags,
+    title: post.title,
+    description: post.excerpt.slice(0, 160),
     alternates: {
-      canonical: `https://www.example.com/blog/${params.slug}`,
+      canonical: `/blog/${slug}`,
     },
     openGraph: {
       title: post.title,
-      description: post.excerpt,
+      description: post.excerpt.slice(0, 160),
       type: 'article',
-      url: `https://example.com/blog/${params.slug}`,
-      images: [{ url: post.coverImageUrl, width: 1200, height: 630 }],
+      url: `/blog/${slug}`,
+      images: post.coverImageUrl
+        ? [{ url: post.coverImageUrl, width: 1200, height: 630, alt: post.title }]
+        : undefined,
     },
     twitter: {
-      card: 'summary_large_image', // Critical for big Twitter link previews
+      card: 'summary_large_image',
     },
   };
 }
 ```
 
----
+Ensure `metadataBase` is configured in the root layout so relative canonical and OG URLs resolve to the exact production origin.
 
-## 2. Semantic HTML & Heading Hierarchy
+### 2. Semantic Outline & Heading Order
 
-Google establishes context by parsing the DOM outline. A massive application constructed purely of `<div className="text-xl font-bold">` tags will be heavily penalized.
+- One primary `<h1>` describing the page's core subject.
+- Strict descending levels (`<h2>` -> `<h3>` -> `<h4>`); control font size with CSS classes, never skipped heading tags.
+- Use `<header>`, `<nav>`, `<main>`, `<article>`, `<section>`, `<aside>`, and `<footer>` landmarks so crawlers and assistive tech parse identical structure.
+- Provide descriptive `alt` text for meaningful images and `alt=""` for decorative ones; prefer crawlable `<a href="...">` links over `onClick` router pushes.
 
-1. **The H1 Law:** Exactly ONE `<h1>` per page. This is the primary subject.
-2. **Hierarchy Integrity:** Never skip heading levels. An `<h2>` MUST precede an `<h3>`. Do not use heading tags for visual sizing; use them purely for document structure.
-3. **Semantic Tags:** Wrap headers in `<header>`, menus in `<nav>`, main content in `<main>`, and sidebars in `<aside>`.
+### 3. XSS-Safe JSON-LD Structured Data
 
-```html
-<!-- ✅ GOOD: Perfect SEO Document Outline -->
-<main>
-  <article>
-    <h1>The Future of AI Agents</h1>
-    <p>Introduction...</p>
-
-    <h2>Architectural Patterns</h2>
-    <section>
-      <h3>The Supervisor Pattern</h3>
-      <p>Content regarding supervisors...</p>
-    </section>
-  </article>
-</main>
-```
-
----
-
-## 3. Structured Data (JSON-LD)
-
-Help search engines understand exact data graphs (Products, Reviews, Articles, Jobs) bypassingly standard text crawling. Inject standard `Schema.org` JSON-LD.
+Serialize `Schema.org` graphs carefully and escape `<` as `\u003c` so user-supplied strings cannot close the `<script>` tag and trigger XSS:
 
 ```typescript
-// Injecting JSON-LD structurally into a React/Next component
-export default function ProductPage({ product }) {
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: product.name,
-    image: product.image,
-    description: product.description,
-    offers: {
-      '@type': 'Offer',
-      price: product.price,
-      priceCurrency: 'USD',
-      availability: product.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-    },
-  };
-
-  return (
-    <section>
-      {/* Script injected cleanly into DOM */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
-
-      <h1>{product.name}</h1>
-      {/* ... rest of UI ... */}
-    </section>
-  );
-}
+const safeJsonLd = JSON.stringify(schemaObject).replace(/</g, '\\u003c');
 ```
 
----
+Validate required schema fields against the real entity (`Product`, `Article`, `BreadcrumbList`, `FAQPage`) and never invent fake ratings, review counts, or prices.
 
-## 4. Robots & Sitemaps
+### 4. Robots, Sitemaps & Crawl Budget
 
-If a page shouldn't be indexed (e.g., dynamic search result matrices, user profiles), you must explicitly block it, otherwise Googlebot wastes "Crawl Budget" on infinite URLs.
+- Use `robots.txt` to guide crawlers and reference the absolute `Sitemap:` URL. Do **not** rely on `robots.txt` `Disallow` to hide sensitive/private URLs or remove already-indexed pages — use auth and `noindex` headers/meta tags.
+- Keep `sitemap.xml` limited to canonical `200 OK`, indexable URLs with accurate `lastmod` timestamps (never fake `new Date()` on every build if content didn't change).
+- Canonicalize faceted/paginated filter permutations so crawlers do not index thin duplicate URLs.
 
-- **`robots.txt`**: Denies crawling of specific directories.
-- **`<meta name="robots" content="noindex, nofollow">`**: Denies indexing of a specific page instance.
-- **`sitemap.xml`**: A programmatic manifest mapped to root guiding crawlers mathematically through all valid indexable paths.
+## Edge Cases & Failure Handling
 
-## 🚨 Edge-Case & Failure Mode Matrix
+| Issue | Risk | Fix |
+| :--- | :--- | :--- |
+| Unescaped `<` in JSON-LD | Stored/reflected XSS inside `<script>` tag | Replace `<` with `\u003c` after `JSON.stringify` |
+| Staging environment indexed | Duplicate production content in search | Emit `X-Robots-Tag: noindex, nofollow` when env is not production |
+| Broken canonical or 404 in sitemap | Wasted crawl budget, de-indexing | Derive sitemap entries from active published records only |
+| Missing `await params` in Next.js 15+ | Runtime/type failure in `generateMetadata` | Type `params` as `Promise<...>` and `await` before reading |
+| CSR-only empty shell | Crawlers miss body content and metadata | Use SSR/SSG/ISR for public indexable routes |
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+## Capability-Aware Fallbacks
 
-## 🏛️ Tribunal Verification & Guardrails
+- **No browser/Lighthouse available**: Inspect built HTML / framework output directly (`view-source`/SSR output check, XML parse check, JSON-LD parse check, or `python .agent/skills/seo-fundamentals/scripts/seo_checker.py <target_path>`) and mark live CWV/rich-result rendering as `[UNVERIFIED]`.
+- **No external Schema validator**: Verify JSON-LD syntax and required properties locally via `JSON.parse` / unit test; do not claim Google Rich Results eligibility without running an official validator.
 
-**Active Reviewers:** `orchestrator` · `agent-organizer` · `logic-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
+## Verification-Before-Completion
 
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Did I deconstruct the root objective before proposing architecture?
-✅ Did I identify dependencies, bottlenecks, and parallelizable sub-tasks?
-✅ Did I avoid over-engineering and select the simplest effective pattern?
-✅ Did I verify assumptions with concrete file reads instead of speculation?
-✅ Did I establish measurable verification criteria before completion?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Build or SSR test confirms unique `<title>`, meta description, canonical link, and valid `<h1>` hierarchy on every modified public route.
+2. JSON-LD parses cleanly with `JSON.parse` and escapes `<` characters.
+3. `robots.txt` and `sitemap.xml` exclude auth-only, error, and non-canonical URLs.
+4. Distinguish static code inspection (`[OBSERVED]` in source) from live crawl/rich-result verification (`[UNVERIFIED]` if not executed).

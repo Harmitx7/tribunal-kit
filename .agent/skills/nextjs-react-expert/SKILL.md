@@ -1,293 +1,153 @@
 ---
 name: nextjs-react-expert
-description: 'Use when building, styling, optimizing, and auditing nextjs react expert components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Architects and audits Next.js 15+ App Router applications using React Server Components, async request APIs (params, searchParams, cookies, headers), Server Actions with server-side validation/auth, streaming Suspense boundaries, caching semantics, and Partial Prerendering.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - react-specialist
   - react-doctor
-  - baseline-ui
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
 inputs:
-  task: 'string'
-  target_file: 'string'
+  target_files: 'array'
+  next_version: 'string'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  architecture_notes: 'string'
+  code_changes: 'string'
+  verification_status: 'string'
 trigger:
-  - 'nextjs'
-  - 'react'
-  - 'expert'
+  - 'nextjs-react-expert'
+  - 'next.js app router'
+  - 'server components'
+  - 'server actions'
+  - 'next 15'
+  - 'ppr'
 ---
 
-# Next.js 15+ App Router — Dense Reference
+# Next.js 15+ App Router & RSC Architecture
+
+Build and audit Next.js App Router applications respecting the Server/Client module boundary, Next.js 15+ async request APIs, explicit caching semantics, and secure Server Action mutations. Read `references/domains/frontend/react19-rsc.md` when designing RSC composition or `useActionState` flows.
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before reading, generating, or refactoring code in the `nextjs-react-expert` domain, inspect these 5 critical parameters:
+1. **Exact Next.js & React Versions**: Read `package.json` (`next`, `react`, `react-dom`) — do NOT apply Next.js 15 async `params`/`cookies()` syntax blindly to Next.js 13/14, or Next.js 14 default `force-cache` assumptions to Next.js 15+.
+2. **Router Architecture**: Verify `app/` (App Router) vs `pages/` (Pages Router) vs hybrid before proposing `route.ts`, `layout.tsx`, or `next/navigation` APIs.
+3. **Auth & Data Access Layer**: Identify where session verification and DB access live so every Server Action and Route Handler checks auth + authorization *inside* the handler (not solely in middleware!).
+4. **Config Flags**: Read `next.config.*` for `images`, `experimental.ppr`, `dynamicIO` / caching flags, `output: 'standalone' | 'export'`, and `reactCompiler`.
+5. **Security Boundary**: Inspect Server Actions and Client Components to confirm no secrets, internal URLs, or privileged DTO fields leak across serialized props.
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+## Activation & Non-Activation Boundaries
 
-## Activation Boundaries
+- **Activate when**: Writing or reviewing Next.js App Router layouts, pages, loading/error boundaries, Server Components, Server Actions, Route Handlers, middleware, caching/revalidation, or streaming Suspense/PPR.
+- **Do NOT activate when**:
+  - Working in a **client-only React SPA** (Vite/CRA), **static HTML site**, or non-Next.js SSR framework — do NOT introduce `'use server'`, `next/headers`, or App Router conventions there.
+  - Working in **Vue / Nuxt** (use `vue-expert`).
+  - General React component hook/state patterns with no Next.js boundary concerns (use `react-specialist` or `react-doctor`).
 
-- **Activate when:** Use when building, styling, optimizing, and auditing nextjs react expert components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `nextjs-react-expert` domain or is managed by a different dedicated specialist agent.
+## Precedence (T1–T7)
 
-## 🔁 Multi-Pass Execution Protocol
+Security, auth checks, input validation, and serialization safety (**T1**) strictly outrank performance tricks (**T4–T5**) and developer convenience. Never rely on `middleware.ts` alone as an authorization boundary.
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+## Core Next.js 15+ Invariants
 
----
+### 1. Async Request APIs (Next.js 15+)
 
-## 🛠️ Technical Architecture & Reference Recipes
-
-## 2026 Next.js 15 Architecture & Performance Invariants
-
-1. **Async Route Params**: In Next.js 15, `params` and `searchParams` are Promises:
-   ```tsx
-   export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-     const { id } = await params;
-   }
-   ```
-2. **Async Headers & Cookies**: Always `await cookies()` and `await headers()`:
-   ```ts
-   import { cookies } from 'next/headers';
-   const cookieStore = await cookies();
-   ```
-3. **Partial Prerendering (PPR)**: Isolate dynamic data fetches within `<Suspense>` boundaries so the static shell renders instantly.
-4. **Server Action CSRF & Origin Verification**: Next.js 15 checks host header by default; ensure actions validate permissions before mutations.
-
-## Hallucination Traps (Read First)
-
-- ❌ Synchronous `const { id } = params` → ✅ Next.js 15: `const { id } = await params`
-- ❌ Synchronous `const c = cookies()` → ✅ Next.js 15: `const c = await cookies()`
-- ❌ Assuming `fetch()` is cached by default → ✅ Next.js 15 defaults to `{ cache: 'no-store' }`
-- ❌ `pages/api/` or `_app.tsx` → ✅ App Router only: `app/api/route.ts`, `app/layout.tsx`
-- ❌ `getServerSideProps` → ✅ Direct `async` Server Components
-- ❌ `next/router` → ✅ `next/navigation` (`useRouter`, `usePathname`)
-- ❌ Server Action without `"use server"` → ✅ Required at top of file or function
-- ❌ Passing functions as props Server → Client → ✅ Use Server Actions
-
----
-
-## App Router Conventions
-
-```text
-app/
-├── layout.tsx         ← Root shell (HTML/BODY)
-├── page.tsx           ← Route UI
-├── loading.tsx        ← Auto-suspense fallback
-├── error.tsx          ← Error boundary (Must be "use client")
-├── not-found.tsx      ← 404 UI
-├── global-error.tsx   ← Root error boundary
-├── api/users/route.ts ← API Handler (GET, POST)
-├── @modal/login/page.tsx ← Parallel Route (renders in same layout)
-└── (auth)/login/page.tsx ← Route Group (doesn't affect URL)
-```
-
----
-
-## Server vs Client Components
-
-- **Server Components (Default)**: Zero JS. Direct DB access. Secure env vars.
-- **Client Components (`"use client"`)**: Lifecycle (`useEffect`), State (`useState`), Browser APIs (`window`), Event listeners (`onClick`).
+`params`, `searchParams`, `cookies()`, and `headers()` are **Promises** in Next.js 15+:
 
 ```tsx
-// ✅ INTERLEAVING PATTERN: Pass Server Component as children to Client Component
-export default function Page() {
-  return (
-    <ClientSidebar>
-      {' '}
-      {/* "use client" */}
-      <ServerStats /> {/* Server: zero JS bundle, fetches DB */}
-    </ClientSidebar>
-  );
+import { cookies } from 'next/headers';
+
+export default async function ProjectPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { id } = await params;
+  const { tab = 'overview' } = await searchParams;
+  const cookieStore = await cookies();
+  // Pass only serialized, permission-scoped fields to Client Components
+  return <ProjectView projectId={id} initialTab={tab} hasPrefs={Boolean(cookieStore.get('prefs'))} />;
 }
 ```
 
----
+### 2. Server vs Client Composition Boundary
 
-## Server Actions (Mutations)
+- Keep routes and data-loading shells as **Server Components** (default, zero client JS).
+- Add `'use client'` at the **lowest leaf** needing state, effects, refs, browser APIs, or DOM events.
+- Interleave Server Components inside Client shells via `children` or named ReactNode props — **never import a Server Component file directly into a `'use client'` module**.
+- Avoid passing entire DB records (password hashes, internal emails, billing tokens) from Server to Client; map to minimal DTOs.
 
-```tsx
+### 3. Secure Server Actions
+
+Treat every `'use server'` export as a **public HTTP endpoint**:
+
+```ts
 'use server';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-const Schema = z.object({ name: z.string().min(2) });
+const UpdateTitleSchema = z.object({
+  projectId: z.string().min(1),
+  title: z.string().trim().min(2).max(120),
+});
 
-export async function createUser(prevState: any, formData: FormData) {
-  // ❌ TRAP: ALWAYS validate formData. Never trust client input.
-  const parsed = Schema.safeParse({ name: formData.get('name') });
-  if (!parsed.success) return { errors: parsed.error.flatten().fieldErrors };
+export type ActionState = { error?: string; fieldErrors?: Record<string, string[]>; ok?: boolean };
 
-  await db.user.create({ data: parsed.data });
-  revalidatePath('/users'); // Clears cache so next render shows new user
-  return { success: true };
-}
-```
+export async function updateProjectTitle(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  // 1. Auth & object-level authorization FIRST (never rely only on middleware)
+  const session = await getVerifiedSession();
+  if (!session) return { error: 'Authentication required' };
 
-Client usage (React 19):
-
-```tsx
-'use client';
-import { useActionState } from 'react';
-import { createUser } from './actions';
-
-export function UserForm() {
-  const [state, formAction, isPending] = useActionState(createUser, null);
-  return (
-    <form action={formAction}>
-      <input name="name" />
-      <button disabled={isPending}>Submit</button>
-      {state?.errors?.name && <p>{state.errors.name}</p>}
-    </form>
-  );
-}
-```
-
----
-
-## Data Fetching & Caching (Next.js 15)
-
-```tsx
-// Next.js 15 caching defaults
-const dynamic = await fetch(url); // 15 default: NO CACHE
-const static = await fetch(url, { cache: 'force-cache' }); // Static
-const isr = await fetch(url, { next: { revalidate: 3600 } }); // Revalidate every hour
-const tagged = await fetch(url, { next: { tags: ['user-1'] } }); // On-demand via revalidateTag()
-
-// DB calls without fetch
-import { unstable_cache } from 'next/cache';
-const getCachedUser = unstable_cache(
-  async id => db.user.findUnique({ where: { id } }),
-  ['user-cache-key'],
-  { revalidate: 60, tags: ['users'] },
-);
-```
-
-### Waterfall Elimination
-
-```tsx
-// ✅ Parallel Fetching:
-const [user, posts] = await Promise.all([getUser(), getPosts()]);
-
-// ✅ Streaming (PPR-compatible):
-export default function Page() {
-  return (
-    <main>
-      <FastNav />
-      {/* Page shell loads instantly, SlowChart streams in when ready */}
-      <Suspense fallback={<Skeleton />}>
-        <SlowChart />
-      </Suspense>
-    </main>
-  );
-}
-```
-
----
-
-## Partial Prerendering (PPR)
-
-PPR static-generates the route shell and streams dynamic parts.
-
-```tsx
-// next.config.ts
-export default { experimental: { ppr: true } };
-
-// Any component reading cookies/headers inside a Suspense boundary becomes a dynamic hole
-import { cookies } from 'next/headers';
-
-async function Cart() {
-  const c = await cookies(); // Next.js 15 cookies are async!
-  const cartId = c.get('cartId');
-}
-
-export default function Page() {
-  return (
-    <div>
-      <StaticHeader /> {/* Cached at build time on CDN */}
-      <Suspense fallback={<CartSkeleton />}>
-        <Cart /> {/* Dynamic, streamed at request time */}
-      </Suspense>
-    </div>
-  );
-}
-```
-
----
-
-## Middleware
-
-```typescript
-// middleware.ts (Root of project)
-import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
-
-export function middleware(req: NextRequest) {
-  const token = req.cookies.get('auth-token');
-  if (!token && req.nextUrl.pathname.startsWith('/dashboard')) {
-    return NextResponse.redirect(new URL('/login', req.url));
+  // 2. Validate untrusted FormData
+  const parsed = UpdateTitleSchema.safeParse({
+    projectId: formData.get('projectId'),
+    title: formData.get('title'),
+  });
+  if (!parsed.success) {
+    return { fieldErrors: parsed.error.flatten().fieldErrors };
   }
+
+  // 3. Authorize ownership/tenant scope on the specific resource
+  const updated = await renameProjectForUser(session.userId, parsed.data.projectId, parsed.data.title);
+  if (!updated) return { error: 'Not found or access denied' };
+
+  revalidatePath(`/projects/${parsed.data.projectId}`);
+  return { ok: true };
 }
-
-export const config = {
-  matcher: ['/dashboard/:path*'], // Strict matcher is critical for performance
-};
 ```
 
-## 🚨 Edge-Case & Failure Mode Matrix
+### 4. Caching & Parallelism Defaults (Next.js 15+)
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+- `fetch()` defaults to **uncached** (`no-store`) in Next.js 15+, unlike Next.js 14. Opt in explicitly with `{ cache: 'force-cache' }`, `{ next: { revalidate: 300 } }`, or `{ next: { tags: ['projects'] } }` + `revalidateTag()`.
+- Eliminate sequential waterfalls with `Promise.all([getProject(id), getMembers(id)])` when calls are independent.
+- Stream slow dynamic panels inside `<Suspense fallback={<PanelSkeleton />}>` so static/fast shells flush immediately (required for PPR when enabled in `next.config.*`).
 
-## 🏛️ Tribunal Verification & Guardrails
+### 5. App Router File Conventions
 
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
+`layout.tsx` (persistent shell) · `page.tsx` (route UI) · `loading.tsx` (segment Suspense) · `error.tsx` (MUST be `'use client'`) · `not-found.tsx` (404) · `global-error.tsx` (root boundary) · `api/**/route.ts` (HTTP handlers; return typed status codes + validated JSON).
 
-### 🔬 Evidence Standard (Tri-State Verification)
+## Negative Constraints & Legitimate Exceptions
 
-Every finding, audit statement, or completion claim must classify its factual certainty:
+- **Never** import `next/router` inside `app/` — use `next/navigation` (`useRouter`, `usePathname`, `useSearchParams`). *Exception*: legacy `pages/` routes still use `next/router`.
+- **Never** pass non-serializable functions or class instances from Server to Client Components. *Exception*: `'use server'` Server Actions are serializable references.
+- **Never** assume `unstable_cache` or `experimental.ppr` is stable across minor versions; verify against the installed Next.js docs/types.
+- **Never** use `'use client'` at `layout.tsx` or root `page.tsx` just to wrap a toast or theme script — isolate the provider into a tiny Client leaf accepting `children`.
+- **Never** skip `export const config = { matcher: [...] }` in `middleware.ts`, and never run heavy DB queries in Edge middleware.
 
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
+## Failure Handling & Capability-Aware Fallbacks
 
-### ✅ Pre-Flight Self-Audit Checklist
+- **Missing Next.js build tooling / offline docs**: Inspect `node_modules/next/dist/docs` or installed `.d.ts` files directly before guessing experimental API signatures.
+- **Static export (`output: 'export'`)**: Flag Server Actions, dynamic Route Handlers, `cookies()`, and `headers()` as incompatible with pure static export.
+- **No runtime server available**: Verify with `tsc --noEmit` and static boundary inspection; mark live hydration, streaming TTFB, and cache revalidation behavior as `UNVERIFIED_RUNTIME`.
 
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
+## Verification-Before-Completion
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Confirm zero client-boundary violations (no DB/secret imports reachable from `'use client'`, no Server Component imported into Client modules).
+2. Confirm every Server Action and Route Handler checks auth + object scope + input schema.
+3. Run `tsc --noEmit` and `next build` (when available in environment) and report exact errors or pass status.

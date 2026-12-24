@@ -892,7 +892,11 @@ async function cmdReview(flags, argv, quiet) {
 
     // 3. Mode: EXECUTE
     if (modeExecute) {
-      const provider = new ProviderAdapter({ provider: isMock ? 'mock' : undefined });
+      // @ts-ignore — allowMock is declared in provider_adapter.js JSDoc (file has @ts-nocheck)
+      const provider = new ProviderAdapter({
+        provider: isMock ? 'mock' : undefined,
+        allowMock: isMock,
+      });
       const executor = new ReviewExecutor({
         provider,
         maxConcurrency: 3,
@@ -915,8 +919,71 @@ async function cmdReview(flags, argv, quiet) {
         decision,
         tier: decision.tier,
         reviewRunId: execRes.reviewRunId,
+        reviewRun: execRes,
         confidence_decision: execRes.confidence_decision,
       });
+
+      const isNonAuthoritative = isMock || aggregated.authoritative === false || execRes.authoritative === false;
+
+      // Persist verdict observation to TribunalLedger when initialized (never upgrade mock runs!)
+      try {
+        const reviewWorkspaceRoot = process.cwd();
+        if (fs.existsSync(path.join(reviewWorkspaceRoot, '.tribunal'))) {
+          const { TribunalLedger } = require('../evidence');
+          const reviewLedger = new TribunalLedger({ workspaceRoot: reviewWorkspaceRoot });
+          reviewLedger.appendEvent(
+            {
+              evidenceClass: isNonAuthoritative ? 'TELEMETRY' : 'GOVERNED',
+              domain: 'VERDICT',
+              evidenceType: 'REVIEW_VERDICT',
+              idempotencyKey: `review:verdict:${execRes.reviewRunId}`,
+              workspace: { workspaceId: reviewLedger.workspaceId },
+              context: { reviewRunId: execRes.reviewRunId },
+              execution: {
+                executionMode: aggregated.executionMode || (isMock ? 'MOCK_SIMULATED' : 'UNCONFIGURED'),
+                executionEnvironment: 'LOCAL_DEV',
+                executionMethod: isMock ? 'MOCK' : 'REAL_PROVIDER',
+                authoritative: Boolean(!isNonAuthoritative && aggregated.authoritative),
+              },
+              producer: {
+                producerId: 'review-command',
+                producerKind: 'REVIEWER',
+              },
+              transport: {
+                provider: aggregated.trustSummary?.configuredProviderIdentity || (isMock ? 'mock' : null),
+                endpointTrust: aggregated.trustSummary?.endpointTrust || 'NONE',
+                transportVerified: Boolean(aggregated.trustSummary?.transportVerified),
+              },
+              verification: {
+                verificationStatus: isNonAuthoritative ? 'UNVERIFIED_ADVISORY' : 'VERIFIED',
+                verificationMethod: isNonAuthoritative ? 'NONE' : 'LIVE_PROVIDER_CONSENSUS',
+                checkOutcome: aggregated.verdict === 'APPROVED' ? 'PASSED' : 'FAILED',
+              },
+              payload: {
+                reviewRunId: execRes.reviewRunId,
+                verdict: aggregated.verdict,
+                severity: aggregated.severity,
+                findingsCount: aggregated.findingsCount,
+                authoritative: Boolean(!isNonAuthoritative && aggregated.authoritative),
+              },
+            },
+            { allowDowngradeAdvisory: true, trustedHandles: { reviewRun: execRes } },
+          );
+        }
+      } catch (ledgerErr) {
+        const code = ledgerErr && ledgerErr.code;
+        if (
+          !isNonAuthoritative ||
+          code === 'ERR_MANIFEST_CORRUPT' ||
+          code === 'ERR_CORRUPT_LEDGER' ||
+          code === 'ERR_SEGMENT_CORRUPT' ||
+          code === 'ERR_EQUIVOCATION' ||
+          code === 'ERR_CROSS_WORKSPACE_POLLUTION' ||
+          code === 'ERR_LEDGER_QUOTA_EXCEEDED'
+        ) {
+          throw ledgerErr;
+        }
+      }
 
       if (outputJson) {
         console.log(
@@ -980,7 +1047,11 @@ async function cmdReview(flags, argv, quiet) {
         log('');
       }
 
-      if (aggregated.verdict === 'REJECTED') {
+      if (isNonAuthoritative && !outputJson) {
+        log(`  ${c('red', bold('[NON-AUTHORITATIVE MOCK]'))} Mock/unconfigured review output cannot authorize approval or commits.`);
+      }
+
+      if (aggregated.verdict === 'REJECTED' || isNonAuthoritative) {
         process.exitCode = 1;
       }
       return;

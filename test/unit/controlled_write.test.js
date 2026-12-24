@@ -1,54 +1,53 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   ControlledWriteService,
   computeSha256: _computeSha256,
 } = require('../../src/execution/controlled_write_service');
+const { ReviewExecutor } = require('../../src/execution/review_executor');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 
 describe('ControlledWriteService', () => {
   let service;
   let testWorkspace;
+  let reviewServer;
 
-  beforeAll(() => {
-    testWorkspace = path.join(__dirname, '..', 'fixtures', 'cws-workspace');
-    if (!fs.existsSync(testWorkspace)) {
-      fs.mkdirSync(testWorkspace, { recursive: true });
+  beforeAll(async () => {
+    testWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-cws-ws-'));
+    reviewServer = await startLocalReviewServer(body => {
+      if (JSON.stringify(body).includes('SECRET')) {
+        return {
+          verdict: 'REJECTED',
+          confidence: 0.99,
+          findings: [{ severity: 'CRITICAL', title: 'Secret detected' }],
+        };
+      }
+      return { verdict: 'APPROVED', confidence: 0.96, findings: [] };
+    });
+  });
+
+  afterAll(async () => {
+    if (reviewServer) await reviewServer.close();
+    if (testWorkspace) {
+      try {
+        fs.rmSync(testWorkspace, { recursive: true, force: true });
+      } catch (_) {}
     }
   });
 
   beforeEach(() => {
-    service = new ControlledWriteService({ workspaceRoot: testWorkspace });
-
-    // Mock reviewExecutor to speed up testing and decouple from LLMs
-    service.reviewExecutor = {
-      executeReview: async req => {
-        // Dummy review results based on content
-        if (req.code.includes('SECRET')) {
-          return {
-            reviewRunId: 'test-run',
-            results: [
-              {
-                reviewerId: 'security-auditor',
-                verdict: 'REJECTED',
-                findings: [{ severity: 'CRITICAL', title: 'Secret detected' }],
-              },
-            ],
-          };
-        }
-        return {
-          reviewRunId: 'test-run',
-          results: [
-            {
-              reviewerId: 'logic-reviewer',
-              verdict: 'APPROVED',
-              findings: [],
-            },
-          ],
-        };
-      },
-    };
+    service = new ControlledWriteService({
+      workspaceRoot: testWorkspace,
+      approvalSecret: 'cw_test_secret',
+      authorizedApprovers: ['human_reviewer'],
+      reviewExecutor: new ReviewExecutor({
+        provider: reviewServer.createProvider(),
+        repoRoot: path.resolve(__dirname, '..', '..'),
+      }),
+    });
   });
 
   it('rejects missing workspaceId', async () => {
@@ -87,7 +86,24 @@ describe('ControlledWriteService', () => {
     expect(res.status).toBe('HUMAN_APPROVAL_REQUIRED');
   });
 
-  it('commits successfully for approved transaction', async () => {
+  it('requires explicit human gate for local HTTP review and commits only after cryptographic approval', async () => {
+    // Unconfigured service without human crypto authority must fail closed for localhost HTTP review
+    const unconfigured = new ControlledWriteService({
+      workspaceRoot: testWorkspace,
+      reviewExecutor: new ReviewExecutor({
+        provider: reviewServer.createProvider(),
+        repoRoot: path.resolve(__dirname, '..', '..'),
+      }),
+    });
+    const rejectedLocal = await unconfigured.requestWrite({
+      requestId: 'req-3-unauth',
+      workspaceId: 'test-ws',
+      agentId: 'agent-1',
+      files: [{ path: 'safe.js', operation: 'CREATE', content: 'console.log("hello");' }],
+      reason: 'Add logic',
+    });
+    expect(rejectedLocal.status).toBe('REJECTED');
+
     const req = {
       requestId: 'req-3',
       workspaceId: 'test-ws',
@@ -96,12 +112,14 @@ describe('ControlledWriteService', () => {
       reason: 'Add logic',
     };
 
-    // safe.js could trigger REVIEW_REQUIRED depending on decision engine.
-    // We mock the review so it will approve.
+    // Localhost HTTP transport cannot self-authorize autonomous PENDING_COMMIT; requires Human Gate
     const res = await service.requestWrite(req);
-    // Since it's a JS file, tier > 0, policy -> REVIEW_REQUIRED. Mock review approves.
     expect(res.verdict).toBe('APPROVED');
-    expect(res.status).toBe('PENDING_COMMIT');
+    expect(res.status).toBe('HUMAN_APPROVAL_REQUIRED');
+
+    const sig = service.generateApprovalSignature(res.token, 'human_reviewer');
+    const approved = service.approveWrite(res.token, 'human_reviewer', sig);
+    expect(approved.status).toBe('PENDING_COMMIT');
 
     const commitRes = await service.commitWrite(res.token);
     expect(commitRes.status).toBe('COMMITTED');
@@ -121,6 +139,8 @@ describe('ControlledWriteService', () => {
     };
 
     const res = await service.requestWrite(req);
+    const sig = service.generateApprovalSignature(res.token, 'human_reviewer');
+    service.approveWrite(res.token, 'human_reviewer', sig);
 
     // Manually mutate the proposal hash to simulate a change
     const state = service.activeRequests.get(res.token);

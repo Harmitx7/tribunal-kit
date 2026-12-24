@@ -809,8 +809,34 @@ describe('System-1 Phase 6: 15-Fixture End-to-End Integration Matrix', () => {
       expect(proposal.status).toBe('PROPOSED');
       expect(proposal.approval).toBeNull();
 
-      // Only explicit human approval clears the Human Gate
-      const approved = approveEvolutionProposal(proposal.proposal_id, 'Lead Engineer', tmpAgent);
+      // Unconfigured / unsigned approval fails closed
+      expect(() =>
+        approveEvolutionProposal(proposal.proposal_id, 'Lead Engineer', tmpAgent),
+      ).toThrow(/ERR_HUMAN_AUTHORIZATION_UNAVAILABLE/);
+
+      // Only explicit cryptographically signed human approval clears the Human Gate
+      const crypto = require('crypto');
+      const { buildEvolutionApprovalPayload } = require('../../src/evolution/engine');
+      const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+      const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+      const issuedAt = Date.now();
+      const expiresAt = issuedAt + 60000;
+      const approvalId = 'apr-sys1-inv4';
+      const payload = buildEvolutionApprovalPayload(proposal, 'Lead Engineer', tmpAgent, {
+        approvalId,
+        issuedAt,
+        expiresAt,
+      });
+      const signature = crypto.sign(null, payload, privateKey).toString('base64');
+
+      const approved = approveEvolutionProposal(proposal.proposal_id, 'Lead Engineer', tmpAgent, {
+        approvalId,
+        issuedAt,
+        expiresAt,
+        signature,
+        approvalPublicKey: pubPem,
+        authorizedApprovers: ['Lead Engineer'],
+      });
       expect(approved.status).toBe('APPROVED');
       expect(approved.approval.human_gate_cleared).toBe(true);
       expect(approved.approval.approved_by).toBe('Lead Engineer');

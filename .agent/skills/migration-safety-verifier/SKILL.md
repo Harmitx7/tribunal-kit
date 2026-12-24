@@ -74,7 +74,7 @@ Before reading, generating, or refactoring code in the `migration-safety-verifie
 
 ---
 
-### 1. Automated Migration Linter Script (`scripts/lint_migrations.js`)
+### 1. Automated Migration Linter Script Example (`./tools/lint_migrations.js`)
 
 ```javascript
 const fs = require('fs');
@@ -123,7 +123,7 @@ function lintMigrationFile(filePath) {
 ### CI Verification Command
 
 ```bash
-node scripts/lint_migrations.js ./migrations/*.sql
+node ./tools/lint_migrations.js ./migrations/*.sql
 ```
 
 ---

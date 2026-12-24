@@ -42,7 +42,7 @@ Tribunal Kit follows these security principles:
 - **No network requests at runtime** — The CLI operates entirely offline. The only network call is an optional npm registry version check during `init`/`update`, which can be skipped with `--skip-update-check`.
 - **No code execution from user input** — CLI arguments are parsed without `eval()` or shell interpolation. All subprocess spawning uses array-based arguments (never string concatenation).
 - **No secrets stored** — Tribunal Kit does not store, read, or transmit API keys, tokens, or credentials.
-- **Minimal production dependencies** — Exactly 1 production runtime dependency (`zod: "^4.6.7"` for deterministic schema validation). Zero extraneous or unvetted packages. Prebuilt native binaries are distributed as optional platform packages (`@tribunal-kit/core-*`) with full pure JavaScript fallback.
+- **Minimal production dependencies** — Exactly 2 production runtime dependencies (`zod: "^4.6.7"` for deterministic schema validation and `ws: "^8.21.3"` for the local WebSocket proxy). Zero extraneous or unvetted packages. Prebuilt native binaries are distributed as optional platform packages (`@tribunal-kit/core-*`) once published by the gated release pipeline (`release.yml`), with full pure JavaScript fallback whenever optional binaries are omitted or unavailable.
 - **Platform binaries are optional** — The Rust core binary is distributed as optional dependencies. The CLI falls back to pure JavaScript if binaries are unavailable.
 
 ## Supply Chain

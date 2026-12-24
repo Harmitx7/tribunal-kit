@@ -1,8 +1,8 @@
 ---
 name: ui-skill-packs
-description: 'Use when building, styling, optimizing, and auditing ui skill packs components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Selects and sequences the appropriate Tribunal frontend skill bundle (core primitives, interactive apps, or public showcase pages) based on product context.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - taste-skill
   - better-colors
@@ -14,126 +14,63 @@ scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
 inputs:
-  task: 'string'
+  surface_type: 'string'
   target_file: 'string'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  selected_pack: 'string'
+  loaded_skills: 'array'
 trigger:
-  - 'skill'
-  - 'packs'
+  - 'ui skill packs'
+  - 'frontend skill bundle'
+  - 'choose ui skills'
+  - 'design pack routing'
 ---
 
-# UI Skill Packs — Master Design Engineering Bundles
+# UI Skill Packs — Context-Aware Bundle Routing
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `ui-skill-packs` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Match frontend tasks to the leanest coherent set of UI skills so dense product apps do not get marketing-hero bloat and simple forms do not load unnecessary animation frameworks.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when building, styling, optimizing, and auditing ui skill packs components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `ui-skill-packs` domain or is managed by a different dedicated specialist agent.
+- **Activate for:** Starting multi-component frontend work or orchestrating UI polish when several complementary design, color, typography, or interaction skills need to be coordinated without conflicts.
+- **DO NOT activate for:** Single-line bug fixes, backend/API routes, pure test authoring (`component-test-strategy`, `playwright-best-practices`), or tasks where a specific single skill is already named.
 
-## 🔁 Multi-Pass Execution Protocol
+## Pack Selection Matrix
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+Inspect the repository's `package.json`, existing tokens, and target route before choosing one primary pack:
 
----
+### Pack 1: Core Product Primitives & Forms
+- **Use for:** Enterprise dashboards, settings pages, CRUD tables, forms, modals, and data-dense internal tools.
+- **Core Skills:** `taste-skill`, `better-ui`, `better-colors`, `typeset`, `build-primitive`, `ui-content-and-microcopy-designer`.
+- **Priorities:** Semantic HTML, keyboard accessibility (`references/domains/frontend/accessibility-apg.md`), crisp data density, tabular numerals, explicit loading/empty/error states, restrained motion.
+- **Excludes:** Marketing hero layouts (`landing-page`), decorative marquee loops, ambient grain backdrops.
 
-## 🛠️ Technical Architecture & Reference Recipes
+### Pack 2: Interactive Web Apps & Flows
+- **Use for:** Multi-step wizards, collaborative canvases, rich client editors, command palettes, and state-heavy SaaS workflows.
+- **Core Skills:** `impeccable`, `micro-interaction`, `framer-motion-expert` (only if `framer-motion` / `motion` is in `package.json`), `transitions-dev`, `delight`.
+- **Priorities:** Smooth state transitions under `300ms`, tactile focus/active states, optimistic UI error recovery, `prefers-reduced-motion` fallbacks.
+- **Excludes:** Unverified third-party animation dependencies not declared in `package.json`.
 
-## 1. Pack Definitions
+### Pack 3: Public Marketing & Launch Surfaces
+- **Use for:** Product homepages, compact waitlists, pricing pages, documentation portals, and showcase pages.
+- **Core Skills:** `landing-page` or `compact-landing`, `pricing-page`, `company-logos`, `gpt-taste`, `swiss-design`, `geo-fundamentals` (only when AI/search discoverability is requested).
+- **Priorities:** Above-the-fold clarity, LCP/CLS budget (`web-quality-audit`), transparent pricing without dark patterns, social proof truthfulness.
+- **Excludes:** Dense enterprise CRUD scaffolding.
 
-When generating UI code, the agent MUST load the appropriate UI Skill Pack based on the complexity level of the requested interface:
+## Precedence & Conflict Resolution
 
-### Pack 1: Core UI Craft (Standard Components & Forms)
+1. **Repo reality wins:** Existing design tokens, Tailwind version, component library, and `package.json` dependencies override generic pack preferences.
+2. **Verify installed skills:** Only load skills that actually exist under `.agent/skills/<name>/SKILL.md`; skip missing entries cleanly rather than inventing rules.
+3. **One pack per surface:** Do not stack Pack 3 marketing visuals onto Pack 1 authenticated admin screens.
 
-- **Skills Included:** `taste-skill`, `better-ui`, `better-colors`, `typeset`, `build-primitive`
-- **Use For:** Buttons, cards, form controls, modals, tables, simple dashboards.
-- **Enforces:** OKLCH colors, 8pt spacing grid, fluid typography, explicit interactive states.
+## Failure Handling & Honest Fallbacks
 
-### Pack 2: System & Micro-Interactions (Dynamic Web Apps)
+- **Mixed surface request (e.g., landing page + authenticated dashboard):** Split execution cleanly by route—apply Pack 3 to public marketing routes and Pack 1 to authenticated app routes.
+- **Missing library dependency (e.g., `framer-motion` absent):** Fall back to CSS transitions and `@keyframes` with `prefers-reduced-motion` instead of installing unrequested packages.
+- **No browser verification:** Verify pack outputs via lint, typecheck, and build; mark visual composition and motion smoothness as `STATUS: UNVERIFIED_NO_BROWSER`.
 
-- **Skills Included:** `impeccable`, `micro-interaction`, `framer-motion-expert`, `transitions-dev`, `delight`
-- **Use For:** Interactive web apps, complex dashboards, multi-step flows, animated components.
-- **Enforces:** Micro-animations, spring easings, tactile click/hover feedback, clean state transitions.
+## Verification Checklist
 
-### Pack 3: High-End Immersive & Landing (Full Page / Showcase)
-
-- **Skills Included:** `gpt-taste`, `swiss-design`, `compact-landing`, `masked-reveal`, `marquee-loop`, `progressive-blur`
-- **Use For:** Landing pages, hero sections, marketing sites, showcase portfolios.
-- **Enforces:** Typographic hierarchy, asymmetric visual rhythm, noise grain overlays, luminous borders.
-
----
-
-## 2. Mandatory Pre-Execution Binding
-
-Before generating any frontend component, identify the required pack and declare loaded skills:
-
-```
-Loaded UI Skill Pack: [Pack 1 | Pack 2 | Pack 3]
-Binding skills: taste-skill, better-colors, micro-interaction, impeccable...
-```
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- Declared pack matches the target route's actual user workflow (public marketing vs dense authenticated app).
+- Every referenced skill and package exists in `.agent/skills/` and `package.json`.
+- Output compiles cleanly via `.agent/scripts/lint_runner.js` or repo build scripts with concrete terminal proof.

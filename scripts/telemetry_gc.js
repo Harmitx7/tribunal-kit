@@ -13,6 +13,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const {
+  acquireOwnershipLock,
+  releaseOwnershipLock,
+  writeFileAtomic,
+} = require('../src/utils/ownership_lock');
 
 // Parse CLI args
 const args = process.argv.slice(2);
@@ -67,7 +72,25 @@ function run() {
 
   if (archived.length === 0) {
     if (lines.length !== retained.length) {
-      if (!dryRun) fs.writeFileSync(logFile, retained.join('\n') + '\n');
+      if (!dryRun) {
+        const telemetryDir = path.dirname(path.resolve(logFile));
+        const lockHandle = acquireOwnershipLock(path.join(telemetryDir, 'dispatch.jsonl.lock'), {
+          ttlMs: 10000,
+          waitTimeoutMs: 5000,
+          runtime: 'node',
+          operation: 'telemetry-gc-clean',
+          containmentRoot: telemetryDir,
+        });
+        try {
+          writeFileAtomic(path.resolve(logFile), retained.join('\n') + '\n', {
+            lockHandle,
+            containmentRoot: telemetryDir,
+            fsync: true,
+          });
+        } finally {
+          releaseOwnershipLock(lockHandle);
+        }
+      }
       console.log(`  ✓ Cleaned malformed lines. ${retained.length} events retained.\n`);
     } else {
       console.log('  ✓ Nothing to compact. All events within retention window.\n');
@@ -109,38 +132,57 @@ function run() {
     return;
   }
 
-  // Write monthly archive files
+  // Write monthly archive files and update dispatch.jsonl atomically under OwnershipLock
   if (!fs.existsSync(archiveDir)) {
     fs.mkdirSync(archiveDir, { recursive: true });
   }
-
-  for (const [month, bucket] of Object.entries(monthlyBuckets)) {
-    const archiveFile = path.join(archiveDir, `${month}.json`);
-    // Merge with existing archive if present
-    let existing = {};
-    if (fs.existsSync(archiveFile)) {
-      try {
-        existing = JSON.parse(fs.readFileSync(archiveFile, 'utf-8'));
-      } catch {
-        /* overwrite */
+  const telemetryDir = path.dirname(path.resolve(logFile));
+  const resolvedArchiveDir = path.resolve(archiveDir);
+  const lockHandle = acquireOwnershipLock(path.join(telemetryDir, 'dispatch.jsonl.lock'), {
+    ttlMs: 15000,
+    waitTimeoutMs: 5000,
+    runtime: 'node',
+    operation: 'telemetry-gc-compact',
+    containmentRoot: telemetryDir,
+  });
+  try {
+    for (const [month, bucket] of Object.entries(monthlyBuckets)) {
+      const archiveFile = path.join(resolvedArchiveDir, `${month}.json`);
+      let existing = {};
+      if (fs.existsSync(archiveFile)) {
+        try {
+          existing = JSON.parse(fs.readFileSync(archiveFile, 'utf-8'));
+        } catch {
+          /* overwrite */
+        }
       }
+
+      const merged = {
+        month: bucket.month,
+        total_dispatches: (existing.total_dispatches || 0) + bucket.total_dispatches,
+        agents: mergeCountMaps(existing.agents || {}, bucket.agents),
+        outcomes: mergeCountMaps(existing.outcomes || {}, bucket.outcomes),
+        total_tokens: (existing.total_tokens || 0) + bucket.total_tokens,
+        total_duration_ms: (existing.total_duration_ms || 0) + bucket.total_duration_ms,
+      };
+
+      writeFileAtomic(archiveFile, JSON.stringify(merged, null, 2), {
+        lockHandle,
+        containmentRoot: telemetryDir,
+        fsync: true,
+      });
+      console.log(`  ✓ Archived: ${archiveFile} (${bucket.total_dispatches} events)`);
     }
 
-    const merged = {
-      month: bucket.month,
-      total_dispatches: (existing.total_dispatches || 0) + bucket.total_dispatches,
-      agents: mergeCountMaps(existing.agents || {}, bucket.agents),
-      outcomes: mergeCountMaps(existing.outcomes || {}, bucket.outcomes),
-      total_tokens: (existing.total_tokens || 0) + bucket.total_tokens,
-      total_duration_ms: (existing.total_duration_ms || 0) + bucket.total_duration_ms,
-    };
-
-    fs.writeFileSync(archiveFile, JSON.stringify(merged, null, 2));
-    console.log(`  ✓ Archived: ${archiveFile} (${bucket.total_dispatches} events)`);
+    // Rewrite the dispatch log with only retained events
+    writeFileAtomic(path.resolve(logFile), retained.join('\n') + '\n', {
+      lockHandle,
+      containmentRoot: telemetryDir,
+      fsync: true,
+    });
+  } finally {
+    releaseOwnershipLock(lockHandle);
   }
-
-  // Rewrite the dispatch log with only retained events
-  fs.writeFileSync(logFile, retained.join('\n') + '\n');
   console.log(`  ✓ Compacted dispatch.jsonl: ${retained.length} events retained.`);
   console.log(`  ✓ ${archived.length} events moved to monthly archives.\n`);
 }

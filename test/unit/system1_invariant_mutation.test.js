@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 
 const {
   collectAndRankEvidence,
@@ -26,6 +27,8 @@ const {
   redactSecrets,
   evaluateDecision,
   createCandidateFromOutcome,
+  buildCandidateApprovalPayload,
+  approveCandidate,
   saveCandidate,
   loadCandidate,
   promoteCandidate,
@@ -34,6 +37,27 @@ const {
   releaseEvolutionLock,
   writeFileSyncAtomic,
 } = require('../../src/system1');
+
+function signHardeningApproval(candidate, approver, agentDir) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const approvalId = `apr_${crypto.randomBytes(6).toString('hex')}`;
+  const payload = buildCandidateApprovalPayload(candidate, approver, agentDir, {
+    approvalId,
+    issuedAt,
+    expiresAt,
+  });
+  const signature = crypto.sign(null, payload, privateKey).toString('base64');
+  return {
+    approvalId,
+    issuedAt,
+    expiresAt,
+    signature,
+    approvalPublicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    authorizedApprovers: [approver],
+  };
+}
 const { terminateProcessTree } = require('../../src/browser/launcher');
 const { spawn } = require('child_process');
 
@@ -103,11 +127,17 @@ describe('Tribunal System-1 Invariant, Mutation & Regression Proof Suite', () =>
           `EVO-isol-${i}`,
         );
 
-        cand.status = 'APPROVED';
-        cand.approval = { approved_by: `Gate ${i}`, approved_at: new Date().toISOString() };
+        cand.status = 'VALIDATED';
+        cand.validation_results = { valid: true, pass_rate: 1 };
         saveCandidate(cand, tempDir);
-        promoteCandidate(cand, tempDir);
-        candidates.push(cand);
+        const approved = approveCandidate(
+          cand,
+          `Gate ${i}`,
+          tempDir,
+          signHardeningApproval(cand, `Gate ${i}`, tempDir),
+        );
+        promoteCandidate(approved, tempDir);
+        candidates.push(approved);
       }
 
       const activePath = path.join(tempDir, 'evolution', 'active_evolutions.json');

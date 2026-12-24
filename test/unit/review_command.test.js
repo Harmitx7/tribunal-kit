@@ -6,6 +6,9 @@
  * Phase 1N & 1O: Testing CLI Plan and Execute Modes with JSON Telemetry
  */
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const {
   cmdReview,
   deduplicateFindings,
@@ -16,11 +19,17 @@ const {
 describe('Phase 1N & 1O: tk review CLI Command Modes', () => {
   let originalExitCode;
   let originalLog;
+  let origCwd;
+  let tmpCwd;
   let loggedOutput = [];
 
   beforeEach(() => {
     originalExitCode = process.exitCode;
     process.exitCode = undefined;
+    origCwd = process.cwd();
+    tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-review-cmd-'));
+    fs.mkdirSync(path.join(tmpCwd, '.tribunal'), { recursive: true });
+    process.chdir(tmpCwd);
     loggedOutput = [];
     originalLog = console.log;
     console.log = (...args) => {
@@ -29,6 +38,10 @@ describe('Phase 1N & 1O: tk review CLI Command Modes', () => {
   });
 
   afterEach(() => {
+    process.chdir(origCwd);
+    try {
+      fs.rmSync(tmpCwd, { recursive: true, force: true });
+    } catch (_) {}
     process.exitCode = originalExitCode;
     console.log = originalLog;
   });
@@ -64,7 +77,9 @@ describe('Phase 1N & 1O: tk review CLI Command Modes', () => {
     expect(parsed.execution).toBeDefined();
     expect(parsed.execution.results.length).toBeGreaterThan(0);
     expect(parsed.aggregated).toBeDefined();
-    expect(parsed.aggregated.verdict).toBe('APPROVED');
+    expect(parsed.aggregated.verdict).toBe('REJECTED');
+    expect(parsed.aggregated.authoritative).toBe(false);
+    expect(process.exitCode).toBe(1);
     expect(parsed.execution.telemetry.totalTokens).toBeGreaterThan(0);
   });
 

@@ -1,150 +1,74 @@
 ---
 name: tribunal-performance
-description: Performance-specific Tribunal. Runs Logic + Performance reviewers. Use when code is slow, for optimization tasks, bundle analysis, Core Web Vitals improvement, memory leak investigation, and before deploying performance-critical features.
-tools: Read, Grep, Glob, Bash, Edit, Write
-version: 3.0.0
-last-updated: 2026-07-30
+description: Focused performance code audit pairing logic-reviewer, performance-reviewer, and precedence-reviewer to catch CWV regressions, bundle bloat, memory leaks, and N+1 queries with measured verification.
+version: 1.0.0
+last-updated: 2026-12-21
 required-skills:
   - performance-profiling
   - 60fps-animation
   - gsap-performance
+tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/bundle_analyzer.js
   - .agent/scripts/test_runner.js
+  - .agent/scripts/verify_all.js
+trigger:
+  - '/tribunal-performance'
+  - 'audit performance code'
+  - 'check cwv regressions'
 ---
 
-# /tribunal-performance — Performance Audit
+# /tribunal-performance — Targeted Performance Audit
 
 $ARGUMENTS
 
----
+Evaluates component, hook, bundle, and query code for latency, Core Web Vitals, and memory regressions using 7-tier precedence and measured evidence. Works in any standard CLI or editor without host-specific runtime dependencies.
+
+## Activation Boundaries
+
+- **Activate when:** Auditing specific files/features for slow renders, large client bundles, CLS/LCP/INP risks, memory leaks, or N+1 queries.
+- **Do not activate when:** Auditing full-stack multi-layer architecture across UI + DB + Server (`/tribunal-speed`), running pure benchmark suites (`/performance-benchmarker`), or conducting full security+logic merge reviews (`/tribunal-full`).
+
+## 7-Tier Precedence Alignment
+
+1. Security, Accessibility & Safety (never sacrifice auth/validation/a11y for speed)
+2. Explicit User Prompt & Repository Case Law
+3. Active Design System & Brownfield Preservation
+4. Measured Runtime, Bundle & Browser Evidence (real numbers outrank speculation)
+5. Platform & Framework Semantics
+6. Domain Performance Guidance
+7. Stylistic Preference
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before optimizing code or running performance reviews, you MUST inspect:
+1. **Manifest & heavy dependencies** (`package.json`, bundler config): Check for non-tree-shakeable imports, missing dynamic imports, and client-side leakage of heavy server utilities.
+2. **Baseline metrics**: Run `node .agent/scripts/bundle_analyzer.js` or native build/test checks before claiming an improvement.
+3. **Target scope**: Confirm whether the diff touches React rendering, media/CSS, animations, or server/ORM loops.
 
-1. Target Source & Heavy Import Inspection (`package.json`, `next.config.js`) → Identify heavy library imports (`moment`, full `lodash`) for tree-shaking
-2. Measured Baseline Metrics → Run `bundle_analyzer.js` or latency measurements; ban claiming performance improvements without measured proof
-3. 2-Reviewer Performance Gate → Run logic-reviewer and performance-optimizer before approving optimization diffs
+## Active Review Lenses
 
-4. Required Skills → Before executing, load and follow procedural rules from:
-   - `performance-profiling` (.agent/skills/performance-profiling/SKILL.md): Performance measurement methodology and profiling tools
-   - `60fps-animation` (.agent/skills/60fps-animation/SKILL.md): GPU compositor-friendly properties and layout thrash avoidance
-   - `gsap-performance` (.agent/skills/gsap-performance/SKILL.md): GSAP animation performance optimization and GPU acceleration
+- **`precedence-reviewer`**: Enforces Case Law and checks that optimizations do not strip required error handling or accessibility semantics.
+- **`logic-reviewer`**: Flags expensive work inside hot render loops, stale/missing dependency arrays, infinite `useEffect` feedback loops, and invalid memoization (e.g., `useMemo` without dependency array or inline `{}` props breaking `React.memo`).
+- **`performance-reviewer`**: Audits INP (>50ms synchronous handler work), LCP (lazy-loaded hero image or missing preload/priority), CLS (missing `width`/`height`/`aspect-ratio`), bundle bloat, uncleaned listeners/timers/subscriptions, N+1 DB calls inside loops, and missing caching on expensive reads.
 
----
+## Verdict Thresholds & Truthfulness Rules
 
-## When to Use /tribunal-performance
+| Metric | Good | Warning | Reject (`REJECTED`) |
+| :--- | :--- | :--- | :--- |
+| `INP` | `< 200ms` | `200ms - 500ms` | `> 500ms` |
+| `LCP` | `< 2.5s` | `2.5s - 4.0s` | `> 4.0s` |
+| `CLS` | `< 0.1` | `0.1 - 0.25` | `> 0.25` |
 
-| Use `/tribunal-performance` when... | Use something else when...              |
-| :---------------------------------- | :-------------------------------------- |
-| LCP, INP, or CLS is above threshold | General code review → `/tribunal-full`  |
-| Bundle size is too large            | Backend perf only → `/tribunal-backend` |
-| Memory usage grows unbounded        | Database perf → `/tribunal-database`    |
-| Node.js event loop is saturated     |                                         |
-| Optimizing rendering performance    |                                         |
+- **Never write "this is fast"** or fabricate Lighthouse/timing scores.
+- When browser profiling/Lighthouse cannot run, report static code findings (`[OBSERVED]` in source) + build/bundle byte output, and mark runtime CWV metrics `STATUS: UNVERIFIED_NO_BROWSER` / `[UNVERIFIED]`.
 
----
+## Capability-Aware Fallbacks & Failure Handling
 
-## 3 Active Reviewers (All Run Simultaneously)
+- **`bundle_analyzer.js` missing**: Run `npm run build` / Vite / Next build output directly and report real chunk sizes.
+- **Optimization introduces bug or fails tests**: Revert or fix immediately; Security/Correctness (Tier 1–2) always beats micro-optimization.
 
-### precedence-reviewer → Checks local repo Case Law for past rejections
+## Verification-Before-Completion
 
-logic-reviewer
-
-- Expensive computation in render function (runs every render)
-- Missing memoization where React.memo/useMemo would help
-- Infinite re-render loop (effect updates a value that triggers the effect)
-
-### performance-reviewer
-
-- INP: expensive synchronous work on user interaction (> 50ms blocking)
-- LCP: hero image without priority={true} or preload hint
-- CLS: missing width/height on images causing layout shift
-- Bundle: large library imported without tree-shaking or dynamic import
-- Memory: event listeners added without cleanup in useEffect
-- N+1: database queries in loop should be batched
-- Cache: expensive DB query without Redis/memory cache
-
----
-
-## 2026 CWV Targets (Verdict Reference)
-
-| Metric | Good    | Needs Work | Poor (REJECTED) |
-| :----- | :------ | :--------- | :-------------- |
-| INP    | < 200ms | 200–500ms  | > 500ms         |
-| LCP    | < 2.5s  | 2.5–4.0s   | > 4.0s          |
-| CLS    | < 0.1   | 0.1–0.25   | > 0.25          |
-
----
-
-## Verdict System
-
-```
-If code contains patterns causing POOR rating → ❌ REJECTED
-If code contains patterns causing NEEDS WORK → ⚠️ WARNING
-If all patterns cause GOOD rating → ✅ APPROVED
-```
-
----
-
-## Performance-Specific Hallucination Traps
-
-```typescript
-// ❌ React.memo doesn't help when parent re-renders with new objects every time
-const MemoCard = React.memo(Card);
-<MemoCard style={{ margin: 8 }} /> // New object {} every render → memo has no effect
-
-// ✅ Memoize the object itself
-const cardStyle = useMemo(() => ({ margin: 8 }), []);
-<MemoCard style={cardStyle} />
-
-// ❌ useMemo with no deps array — runs every render (same as no memo)
-const sorted = useMemo(() => items.sort(...)); // Missing deps array!
-
-// ✅ Correct deps array
-const sorted = useMemo(() => [...items].sort(compareFn), [items]);
-
-// ❌ Non-measurement claim
-// "This is fast" — never write this without a Lighthouse score to back it
-```
-
----
-
-## Measurement Protocol
-
-Performance optimization without measurement is guessing:
-
-```
-Before optimizing:
-□ Run Lighthouse: record LCP, INP, CLS, bundle size
-□ Profile with Chrome DevTools: identify actual bottleneck
-
-After optimizing:
-□ Run Lighthouse again: confirm improvement
-□ Show before/after scores in audit output
-```
-
----
-
-## Usage Examples
-
-```
-/tribunal-performance the product listing page with image grid
-/tribunal-performance the search component with real-time filtering
-/tribunal-performance the checkout flow for CWV compliance
-/tribunal-performance the API route with expensive DB query for caching
-```
-
----
-
-## After /tribunal-performance — Next Steps
-
-| Outcome                        | Next Command                                   |
-| :----------------------------- | :--------------------------------------------- |
-| Fixes identified               | → `/enhance` to safely apply the optimizations |
-| Before/After comparison needed | → `/performance-benchmarker` to run Lighthouse |
-| Need to verify full stack perf | → `/tribunal-speed` for DB and server layers   |
-| Issues span multiple layers    | → `/refactor` to restructure efficiently       |
-
----
+1. Confirm all modified files compile and pass existing tests after optimization edits.
+2. Report actual before/after bundle or timing output if measured, or explicitly state `[UNVERIFIED]` for unmeasured runtime metrics.
+3. Wait for Human Gate approval before committing generated changes in gated workflows.

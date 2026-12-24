@@ -346,11 +346,15 @@ npx jest test/integration/swarm_dispatcher.test.js
 
 ## Mode Behavior
 
-| Mode   | Active Agent      | Rules                                                                   |
-| ------ | ----------------- | ----------------------------------------------------------------------- |
-| `plan` | `project-planner` | 4-phase: Analyze → Plan → Solution → Implement. NO CODE before Phase 4. |
-| `ask`  | none              | Answer only — no implementation                                         |
-| `edit` | `orchestrator`    | Execute. Check `{task-slug}.md` first if multi-file.                    |
+IDE sessions operate in 3 top-level modes (`plan`, `ask`, `edit`), which map to the 8 cognitive behavioral modes in `.agent/skills/behavioral-modes/SKILL.md`:
+
+| IDE Mode | Cognitive Behavioral Modes (`behavioral-modes`) | Active Agent      | Rules                                                                   |
+| -------- | ----------------------------------------------- | ----------------- | ----------------------------------------------------------------------- |
+| `plan`   | `PLAN`                                          | `project-planner` | 4-phase: Analyze → Plan → Solution → Implement. NO CODE before Phase 4. |
+| `ask`    | `DISCOVER`, `TEACH`                             | none              | Answer/clarify only — no implementation                                 |
+| `edit`   | `BUILD`, `REVIEW`, `DEBUG`, `ORCHESTRATE`, `SHIP` | `orchestrator`  | Execute. Check `{task-slug}.md` first if multi-file.                    |
+
+> **Runtime vs Host Boundary:** Rules in this file govern AI assistant workflow conduct; cryptographic gates (`EVO_APPROVAL_V2`, `ControlledWriteService`, `HumanGate`) enforce authority only when operations execute through Tribunal-kit runtime/CLI/MCP boundaries. Direct IDE edits outside Tribunal tools are not runtime-intercepted.
 
 **Plan Mode phases:**
 

@@ -32,7 +32,12 @@ const {
   TIER_NAMES,
   ROUTING_NAMES,
 } = require('./decision_engine');
-const { buildDecisionPlan, validateDecisionPlan } = require('./decision_plan');
+const {
+  buildDecisionPlan,
+  buildDecisionPlanAsync,
+  classifyLayaTierAsync,
+  validateDecisionPlan,
+} = require('./decision_plan');
 const { dynamicReviewerSelection } = require('./reviewer_selection');
 const { progressiveContextExpansion } = require('./progressive_context');
 const { executeWithEvidenceRequests, resolveEvidenceRequests } = require('./evidence_resolver');
@@ -45,6 +50,7 @@ const {
 const {
   createCandidateFromOutcome,
   validateCandidateAgainstCorpus,
+  buildCandidateApprovalPayload,
   approveCandidate,
   promoteCandidate,
   rollbackCandidate,
@@ -92,6 +98,8 @@ module.exports = {
 
   // Capability 2.1: Decision Plan
   buildDecisionPlan,
+  buildDecisionPlanAsync,
+  classifyLayaTierAsync,
   validateDecisionPlan,
 
   // Capability 2.2: Dynamic Reviewer Selection
@@ -116,6 +124,7 @@ module.exports = {
   // Capability 4: Self-Evolution
   createCandidateFromOutcome,
   validateCandidateAgainstCorpus,
+  buildCandidateApprovalPayload,
   approveCandidate,
   promoteCandidate,
   rollbackCandidate,

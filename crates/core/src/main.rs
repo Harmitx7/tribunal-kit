@@ -56,12 +56,24 @@ enum Commands {
     /// Validate a JSON payload or .agent/ structure against strict tribunal schemas
     Validate {
         /// Path to the JSON file to validate (optional, validates .agent/ if omitted)
-        #[arg(short, long)]
+        #[arg(short, long, alias = "target")]
         file: Option<String>,
 
         /// Schema type to validate against (optional, auto-detected if omitted)
-        #[arg(short, long)]
+        #[arg(short, long, alias = "type")]
         schema: Option<SchemaType>,
+
+        /// Target workspace directory for .agent/ validation (defaults to current directory)
+        #[arg(long, default_value = ".")]
+        path: String,
+
+        /// Output machine-readable JSON
+        #[arg(long, default_value_t = false)]
+        json: bool,
+
+        /// Suppress non-essential output
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
     },
 
     /// Check installation status
@@ -155,6 +167,10 @@ enum Commands {
         /// Maximum edit budget L_t
         #[arg(long, default_value_t = 4)]
         budget: u32,
+
+        /// Optional target workspace/repository root directory
+        #[arg(long)]
+        cwd: Option<String>,
     },
 
     /// Rapid context minification for orchestrator token saving
@@ -166,6 +182,10 @@ enum Commands {
         /// Maximum lines to retain
         #[arg(long)]
         max_lines: Option<usize>,
+
+        /// Suppress non-essential stderr output
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
     },
 
     /// Compute concurrent execution waves for agent tasks using Kahn's topological sort
@@ -173,6 +193,10 @@ enum Commands {
         /// JSON array string of tasks with id and dependencies
         #[arg(short, long)]
         tasks: String,
+
+        /// Suppress non-essential stderr warnings
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
     },
 
     /// Strip redundant comments and whitespace to compress agent context payloads
@@ -184,6 +208,10 @@ enum Commands {
         /// Maximum lines to retain
         #[arg(long)]
         max_lines: Option<usize>,
+
+        /// Suppress non-essential stderr output
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
     },
 
     /// Fast native resolution of agent rules, skills, and context graphs
@@ -204,12 +232,20 @@ enum Commands {
         files: String,
 
         /// Number of diff lines
-        #[arg(long, default_value_t = 0)]
-        lines: usize,
+        #[arg(long)]
+        lines: Option<i64>,
 
         /// Task description
         #[arg(long, default_value = "")]
         task: String,
+
+        /// Optional raw git diff content for risk/secret scanning
+        #[arg(long, default_value = "")]
+        diff: String,
+
+        /// Suppress non-essential stderr output
+        #[arg(long, default_value_t = false)]
+        quiet: bool,
     },
 
     /// Generate AOT Semantic Context Graph
@@ -223,12 +259,16 @@ enum Commands {
     Sdd {
         #[command(subcommand)]
         action: SddAction,
+
+        /// Suppress output path printing
+        #[arg(long, global = true, default_value_t = false)]
+        quiet: bool,
     },
 
     /// Compute composite fitness scores for skills
     Fitness {
-        /// Path to the skills directory
-        #[arg(long)]
+        /// Path to the skills directory (defaults to .agent/skills)
+        #[arg(long, default_value = ".agent/skills")]
         skills_dir: String,
 
         /// Optional: score a single skill file path
@@ -238,6 +278,18 @@ enum Commands {
         /// Target directory (for output to .tribunal/fitness/)
         #[arg(long, default_value = ".")]
         repo_path: String,
+
+        /// Persist fitness reports to .tribunal/fitness/ in directory mode
+        #[arg(long, default_value_t = false)]
+        write: bool,
+
+        /// Evaluate in memory without writing .tribunal/fitness/
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+
+        /// Suppress non-essential stderr output
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
     },
 
     /// Record a dispatch telemetry event
@@ -256,6 +308,10 @@ enum Commands {
         /// Target repository path
         #[arg(long, default_value = ".")]
         repo_path: String,
+
+        /// Persist summary.json to .tribunal/telemetry/ under ownership lock
+        #[arg(long, alias = "publish", default_value_t = false)]
+        write: bool,
     },
 
     /// Resolve skill dependencies for a given set of requested skills
@@ -274,6 +330,10 @@ enum Commands {
         /// Target repository path
         #[arg(long, default_value = ".")]
         repo_path: String,
+
+        /// Output machine-readable JSON
+        #[arg(long, default_value_t = false)]
+        json: bool,
     },
 
     /// Cross-pollinate // VERIFY traps across skills in the same domain
@@ -281,6 +341,10 @@ enum Commands {
         /// Skills directory
         #[arg(long)]
         skills_dir: String,
+
+        /// Preview changes without modifying any files
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
     },
 
     /// Render competitive skill leaderboard
@@ -311,6 +375,14 @@ enum Commands {
         /// Publish benchmark results
         #[arg(long, default_value_t = false)]
         publish: bool,
+
+        /// Output machine-readable JSON
+        #[arg(long, default_value_t = false)]
+        json: bool,
+
+        /// Suppress non-JSON human output
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
     },
 
     /// Generate Skill Genome SVG visualization
@@ -322,6 +394,10 @@ enum Commands {
         /// Target repository path
         #[arg(long, default_value = ".")]
         repo_path: String,
+
+        /// Suppress non-JSON human output
+        #[arg(short, long, default_value_t = false)]
+        quiet: bool,
     },
 
     /// AST Skill Compiler: Compresses skills into a dense YAML Super-Prompt
@@ -370,6 +446,21 @@ enum SddAction {
         plan: String,
 
         /// Task number to extract
+        #[arg(long)]
+        task: u32,
+
+        /// Optional custom output file path
+        #[arg(long)]
+        out: Option<String>,
+    },
+
+    /// Initialize a per-task working scratchpad
+    Scratchpad {
+        /// Path to the implementation plan file
+        #[arg(long)]
+        plan: String,
+
+        /// Task number for the scratchpad
         #[arg(long)]
         task: u32,
 
@@ -432,7 +523,40 @@ enum MemoryAction {
         /// Maximum token budget for recall (default: 2000)
         #[arg(long, default_value_t = 2000)]
         budget: u32,
+
+        /// Session ID to scope working memories
+        #[arg(long)]
+        session_id: Option<String>,
+
+        /// Read-only recall without mutating access stats or writing `.memory.idx`
+        #[arg(long, default_value_t = false)]
+        no_access_stats: bool,
     },
+
+    /// Get a single memory entry by ID
+    Get {
+        /// Entry ID
+        #[arg(long)]
+        id: Option<u32>,
+
+        /// Entry ID (positional)
+        #[arg(value_name = "ID")]
+        positional_id: Option<u32>,
+    },
+
+    /// Delete a memory entry by ID and record a tombstone
+    Delete {
+        /// Entry ID
+        #[arg(long)]
+        id: Option<u32>,
+
+        /// Entry ID (positional)
+        #[arg(value_name = "ID")]
+        positional_id: Option<u32>,
+    },
+
+    /// Clear all WORKING memory entries and record tombstones
+    ClearWorking,
 
     /// Garbage collect: remove expired episodic + all working memories
     Gc,
@@ -465,12 +589,45 @@ enum SchemaType {
     /// Swarm worker payload schema
     Swarm,
     /// Micro-worker dispatch schema
+    #[value(alias = "microworker")]
     MicroWorker,
+    /// DAG execution payload schema
+    Dag,
 }
 
 // ── Strict Data Schemas (Anti-Hallucination Barrier) ────────────────────────
 // serde will REJECT any JSON that doesn't match these exact shapes.
 // This is the mathematical guarantee against internal hallucination.
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct DagTaskSchema {
+    id: String,
+    #[serde(default)]
+    agent: Option<String>,
+    #[serde(default)]
+    target_agent: Option<String>,
+    #[serde(default)]
+    goal: Option<String>,
+    #[serde(default)]
+    task_description: Option<String>,
+    #[serde(default)]
+    deps: Vec<String>,
+    #[serde(default)]
+    files: Option<Vec<String>>,
+    #[serde(default)]
+    files_attached: Option<Vec<String>>,
+    #[serde(default)]
+    syscall: Option<String>,
+    #[serde(default)]
+    args: Option<Vec<String>>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct DagPayloadSchema {
+    tasks: Vec<DagTaskSchema>,
+}
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
@@ -612,7 +769,13 @@ async fn main() -> Result<()> {
             source_dir,
         } => cmd_init(&path, force, dry_run, quiet, minimal, &source_dir).await,
 
-        Commands::Validate { file, schema } => cmd_validate(file.as_deref(), schema.as_ref()).await,
+        Commands::Validate {
+            file,
+            schema,
+            path,
+            json,
+            quiet,
+        } => cmd_validate(file.as_deref(), schema.as_ref(), &path, json, quiet).await,
 
         Commands::Status { path, json, quiet } => cmd_status(&path, json, quiet).await,
 
@@ -638,46 +801,64 @@ async fn main() -> Result<()> {
             skill_path,
             edits_json,
             budget,
-        } => cmd_optimize_step(&skill_path, &edits_json, budget).await,
+            cwd,
+        } => cmd_optimize_step(&skill_path, &edits_json, budget, cwd.as_deref()).await,
 
-        Commands::MinContext { file, max_lines } => cmd_min_context(&file, max_lines).await,
+        Commands::MinContext {
+            file,
+            max_lines,
+            quiet,
+        } => cmd_min_context(&file, max_lines, quiet).await,
 
-        Commands::DagSchedule { tasks } => cmd_dag_schedule(&tasks).await,
+        Commands::DagSchedule { tasks, quiet } => cmd_dag_schedule(&tasks, quiet).await,
 
-        Commands::ContextCompress { file, max_lines } => {
-            cmd_context_compress(&file, max_lines).await
-        }
+        Commands::ContextCompress {
+            file,
+            max_lines,
+            quiet,
+        } => cmd_context_compress(&file, max_lines, quiet).await,
 
         Commands::ContextBroker {
             repo_path,
             target_file,
         } => cmd_context_broker(&repo_path, target_file.as_deref()).await,
 
-        Commands::ImpactTier { files, lines, task } => cmd_impact_tier(&files, lines, &task).await,
+        Commands::ImpactTier {
+            files,
+            lines,
+            task,
+            diff,
+            quiet,
+        } => cmd_impact_tier(&files, lines, &task, &diff, quiet).await,
 
         Commands::Graph { path } => cmd_graph(&path).await,
 
-        Commands::Sdd { action } => cmd_sdd(action).await,
+        Commands::Sdd { action, quiet } => cmd_sdd(action, quiet).await,
 
         Commands::Fitness {
             skills_dir,
             skill,
             repo_path,
-        } => cmd_fitness(&skills_dir, skill.as_deref(), &repo_path).await,
+            write,
+            dry_run,
+            quiet,
+        } => cmd_fitness(&skills_dir, skill.as_deref(), &repo_path, write, dry_run, quiet).await,
 
         Commands::TelemetryRecord { event, repo_path } => {
             cmd_telemetry_record(&event, &repo_path).await
         }
 
-        Commands::TelemetrySummary { repo_path } => cmd_telemetry_summary(&repo_path).await,
+        Commands::TelemetrySummary { repo_path, write } => {
+            cmd_telemetry_summary(&repo_path, write).await
+        }
 
         Commands::ResolveSkills { skills_dir, skills } => {
             cmd_resolve_skills(&skills_dir, &skills).await
         }
 
-        Commands::Heatmap { repo_path } => cmd_heatmap(&repo_path).await,
+        Commands::Heatmap { repo_path, json } => cmd_heatmap(&repo_path, json).await,
 
-        Commands::Pollinate { skills_dir } => cmd_pollinate(&skills_dir).await,
+        Commands::Pollinate { skills_dir, dry_run } => cmd_pollinate(&skills_dir, dry_run).await,
 
         Commands::Leaderboard {
             skills_dir,
@@ -689,12 +870,15 @@ async fn main() -> Result<()> {
             skills_dir,
             repo_path,
             publish,
-        } => cmd_benchmark(&skills_dir, &repo_path, publish).await,
+            json,
+            quiet,
+        } => cmd_benchmark(&skills_dir, &repo_path, publish, json, quiet).await,
 
         Commands::Genome {
             skills_dir,
             repo_path,
-        } => cmd_genome(&skills_dir, &repo_path).await,
+            quiet,
+        } => cmd_genome(&skills_dir, &repo_path, quiet).await,
 
         Commands::Compile { skills_dir, skills } => cmd_compile(&skills_dir, &skills).await,
 
@@ -728,16 +912,27 @@ async fn cmd_ast_extract(file: &str) -> Result<()> {
     }
 }
 
-async fn cmd_sdd(action: SddAction) -> Result<()> {
+async fn cmd_sdd(action: SddAction, quiet: bool) -> Result<()> {
     match action {
         SddAction::Workspace { plan } => {
             let ws = commands::sdd::sdd_workspace(&plan)?;
-            println!("{}", ws.display());
+            if !quiet {
+                println!("{}", ws.display());
+            }
             Ok(())
         }
         SddAction::Brief { plan, task, out } => {
             let path = commands::sdd::sdd_brief(&plan, task, out.as_deref())?;
-            println!("{}", path.display());
+            if !quiet {
+                println!("{}", path.display());
+            }
+            Ok(())
+        }
+        SddAction::Scratchpad { plan, task, out } => {
+            let path = commands::sdd::sdd_scratchpad(&plan, task, out.as_deref())?;
+            if !quiet {
+                println!("{}", path.display());
+            }
             Ok(())
         }
         SddAction::Diff {
@@ -747,7 +942,9 @@ async fn cmd_sdd(action: SddAction) -> Result<()> {
             out,
         } => {
             let path = commands::sdd::sdd_diff(&plan, &base, &head, out.as_deref())?;
-            println!("{}", path.display());
+            if !quiet {
+                println!("{}", path.display());
+            }
             Ok(())
         }
     }
@@ -755,7 +952,14 @@ async fn cmd_sdd(action: SddAction) -> Result<()> {
 
 // ── Sovereign Intelligence Drop 1 Command Handlers ──────────────────────────
 
-async fn cmd_fitness(skills_dir: &str, skill: Option<&str>, repo_path: &str) -> Result<()> {
+async fn cmd_fitness(
+    skills_dir: &str,
+    skill: Option<&str>,
+    repo_path: &str,
+    write: bool,
+    dry_run: bool,
+    quiet: bool,
+) -> Result<()> {
     if let Some(skill_path) = skill {
         match commands::fitness_scorer::score_skill(skill_path) {
             Ok(json_output) => {
@@ -763,28 +967,38 @@ async fn cmd_fitness(skills_dir: &str, skill: Option<&str>, repo_path: &str) -> 
                 Ok(())
             }
             Err(e) => {
-                eprintln!("✖ Fitness scoring failed: {e:#}");
+                if !quiet {
+                    eprintln!("✖ Fitness scoring failed: {e:#}");
+                }
                 std::process::exit(1);
             }
         }
     } else {
-        match commands::fitness_scorer::score_all_skills(skills_dir, repo_path) {
+        let should_write = !dry_run || write;
+        match commands::fitness_scorer::score_all_skills_with_write(
+            skills_dir,
+            repo_path,
+            should_write && !dry_run,
+        ) {
             Ok(json_output) => {
-                // Print a concise summary instead of full JSON
-                if let Ok(summary) = serde_json::from_str::<serde_json::Value>(&json_output) {
-                    let total = summary["total_skills"].as_u64().unwrap_or(0);
-                    let avg = summary["average_fitness"].as_f64().unwrap_or(0.0);
-                    eprintln!("\n{}", "⚡ Skill Fitness Scoring Complete".bold());
-                    eprintln!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-                    eprintln!("  Total Skills Scored: {}", total.to_string().bold());
-                    eprintln!("  Average Fitness:     {avg:.3}");
-                    eprintln!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+                if !quiet {
+                    if let Ok(summary) = serde_json::from_str::<serde_json::Value>(&json_output) {
+                        let total = summary["total_skills"].as_u64().unwrap_or(0);
+                        let avg = summary["average_fitness"].as_f64().unwrap_or(0.0);
+                        eprintln!("\n{}", "⚡ Skill Fitness Scoring Complete".bold());
+                        eprintln!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+                        eprintln!("  Total Skills Scored: {}", total.to_string().bold());
+                        eprintln!("  Average Fitness:     {avg:.3}");
+                        eprintln!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+                    }
                 }
                 println!("{json_output}");
                 Ok(())
             }
             Err(e) => {
-                eprintln!("✖ Fitness scoring failed: {e:#}");
+                if !quiet {
+                    eprintln!("✖ Fitness scoring failed: {e:#}");
+                }
                 std::process::exit(1);
             }
         }
@@ -804,8 +1018,8 @@ async fn cmd_telemetry_record(event_json: &str, repo_path: &str) -> Result<()> {
     }
 }
 
-async fn cmd_telemetry_summary(repo_path: &str) -> Result<()> {
-    match commands::telemetry::summarize_telemetry(repo_path) {
+async fn cmd_telemetry_summary(repo_path: &str, write: bool) -> Result<()> {
+    match commands::telemetry::summarize_telemetry_with_write(repo_path, write) {
         Ok(json_output) => {
             println!("{json_output}");
             Ok(())
@@ -834,10 +1048,13 @@ async fn cmd_resolve_skills(skills_dir: &str, skills_str: &str) -> Result<()> {
     }
 }
 
-async fn cmd_heatmap(repo_path: &str) -> Result<()> {
+async fn cmd_heatmap(repo_path: &str, json: bool) -> Result<()> {
     match commands::heatmap::generate_heatmap(repo_path) {
         Ok(json_output) => {
-            // we can parse it and print the ANSI
+            if json {
+                println!("{json_output}");
+                return Ok(());
+            }
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json_output) {
                 if let Some(ansi) = v["ansi_output"].as_str() {
                     println!("{ansi}");
@@ -854,8 +1071,8 @@ async fn cmd_heatmap(repo_path: &str) -> Result<()> {
     }
 }
 
-async fn cmd_pollinate(skills_dir: &str) -> Result<()> {
-    match commands::pollinator::pollinate_skills(skills_dir) {
+async fn cmd_pollinate(skills_dir: &str, dry_run: bool) -> Result<()> {
+    match commands::pollinator::pollinate_skills_with_dry_run(skills_dir, dry_run) {
         Ok(json_output) => {
             println!("{json_output}");
             Ok(())
@@ -880,29 +1097,41 @@ async fn cmd_leaderboard(skills_dir: &str, repo_path: &str, limit: usize) -> Res
     }
 }
 
-async fn cmd_benchmark(skills_dir: &str, repo_path: &str, publish: bool) -> Result<()> {
-    match commands::benchmark::run_benchmark(skills_dir, repo_path, publish) {
+async fn cmd_benchmark(
+    skills_dir: &str,
+    repo_path: &str,
+    publish: bool,
+    json: bool,
+    quiet: bool,
+) -> Result<()> {
+    match commands::benchmark::run_benchmark_with_options(
+        skills_dir,
+        repo_path,
+        publish,
+        quiet || json,
+    ) {
         Ok(json_output) => {
-            if !publish {
+            if json || !publish {
                 println!("{json_output}");
             }
             Ok(())
         }
         Err(e) => {
-            eprintln!("✖ Benchmark generation failed: {e:#}");
+            if !quiet {
+                eprintln!("✖ Benchmark generation failed: {e:#}");
+            }
             std::process::exit(1);
         }
     }
 }
 
-async fn cmd_genome(skills_dir: &str, repo_path: &str) -> Result<()> {
-    match commands::genome::generate_genome_svg(skills_dir, repo_path) {
-        Ok(_) => {
-            // Success msg is printed inside the func
-            Ok(())
-        }
+async fn cmd_genome(skills_dir: &str, repo_path: &str, quiet: bool) -> Result<()> {
+    match commands::genome::generate_genome_svg_with_options(skills_dir, repo_path, quiet) {
+        Ok(_) => Ok(()),
         Err(e) => {
-            eprintln!("✖ Genome generation failed: {e:#}");
+            if !quiet {
+                eprintln!("✖ Genome generation failed: {e:#}");
+            }
             std::process::exit(1);
         }
     }
@@ -921,13 +1150,29 @@ async fn cmd_graph(path: &str) -> Result<()> {
     }
 }
 
-async fn cmd_impact_tier(files_str: &str, lines: usize, task: &str) -> Result<()> {
+async fn cmd_impact_tier(
+    files_str: &str,
+    lines: Option<i64>,
+    task: &str,
+    diff: &str,
+    quiet: bool,
+) -> Result<()> {
+    let parsed_lines = match lines {
+        Some(n) if n < 0 => {
+            if !quiet {
+                eprintln!("✖ Invalid --lines value ({n}): must be a non-negative integer");
+            }
+            std::process::exit(1);
+        }
+        Some(n) => Some(n as usize),
+        None => None,
+    };
     let files: Vec<String> = if files_str.is_empty() {
         Vec::new()
     } else {
         files_str.split(',').map(|s| s.trim().to_string()).collect()
     };
-    let res = commands::impact_tier::classify_impact(&files, lines, task);
+    let res = commands::impact_tier::classify_impact_with_diff(&files, parsed_lines, task, diff);
     let json = serde_json::to_string_pretty(&res)?;
     println!("{json}");
     Ok(())
@@ -946,9 +1191,16 @@ async fn cmd_context_broker(repo_path: &str, target_file: Option<&str>) -> Resul
     }
 }
 
-async fn cmd_dag_schedule(tasks_json: &str) -> Result<()> {
+async fn cmd_dag_schedule(tasks_json: &str, quiet: bool) -> Result<()> {
     match commands::dag_scheduler::schedule_dag(tasks_json) {
         Ok(json_output) => {
+            if !quiet {
+                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&json_output) {
+                    if parsed.get("is_cyclic").and_then(|v| v.as_bool()) == Some(true) {
+                        eprintln!("⚠ Dependency cycle detected.");
+                    }
+                }
+            }
             println!("{json_output}");
             Ok(())
         }
@@ -959,14 +1211,16 @@ async fn cmd_dag_schedule(tasks_json: &str) -> Result<()> {
     }
 }
 
-async fn cmd_context_compress(file: &str, max_lines: Option<usize>) -> Result<()> {
+async fn cmd_context_compress(file: &str, max_lines: Option<usize>, quiet: bool) -> Result<()> {
     match commands::context_compress::compress_context(file, max_lines) {
         Ok(json_output) => {
             println!("{json_output}");
             Ok(())
         }
         Err(e) => {
-            eprintln!("✖ Context compression failed: {e:#}");
+            if !quiet {
+                eprintln!("✖ Context compression failed: {e:#}");
+            }
             std::process::exit(1);
         }
     }
@@ -992,6 +1246,10 @@ async fn cmd_init(
 ) -> Result<()> {
     print_banner(quiet);
 
+    if path.contains('\0') || source_dir.contains('\0') {
+        anyhow::bail!("Security Violation: Null byte detected in init path argument.");
+    }
+
     let target = PathBuf::from(path);
     let agent_dest = target.join(".agent");
     let source_path = PathBuf::from(source_dir);
@@ -1006,6 +1264,18 @@ async fn cmd_init(
                     std::process::exit(1);
                 }
             }
+        }
+    }
+    if let (Ok(canon_target), Ok(canon_src_parent)) = (
+        target.canonicalize(),
+        source_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .canonicalize(),
+    ) {
+        if canon_target == canon_src_parent {
+            eprintln!("✖ Cannot run init/update inside the tribunal-kit package itself.");
+            std::process::exit(1);
         }
     }
 
@@ -1070,7 +1340,6 @@ async fn cmd_init(
             let sub_path = agent_dest.join(sub);
             if sub_path.exists() {
                 copy_dir_all(&sub_path, &backup_dir.join(sub), false, false).await?;
-                tokio::fs::remove_dir_all(&sub_path).await?;
             }
         }
         if !quiet {
@@ -1106,11 +1375,13 @@ async fn cmd_init(
     let _ = tokio::fs::File::create(case_dir.join(".gitkeep")).await;
     let _ = tokio::fs::File::create(evo_dir.join(".gitkeep")).await;
 
-    // Seed empty memory index
+    // Seed empty memory index atomically under ownership lock
     let empty_index = commands::memory::MemoryIndex::new();
     let idx_path = memory_dir.join(".memory.idx");
     if !idx_path.exists() {
-        tokio::fs::write(&idx_path, serde_json::to_string_pretty(&empty_index)?).await?;
+        let mut mem_lock = commands::memory::acquire_memory_lock(&agent_dest)?;
+        commands::memory::save_index_with_lock(&agent_dest, &empty_index, Some(&mem_lock))?;
+        let _ = mem_lock.release();
     }
 
     // ── IDE Bridges ──
@@ -1177,190 +1448,292 @@ async fn cmd_init(
     Ok(())
 }
 
-async fn cmd_validate(file: Option<&str>, schema: Option<&SchemaType>) -> Result<()> {
-    match file {
+fn validate_micro_worker_payload(parsed: &MicroWorkerPayload) -> Result<()> {
+    if parsed.dispatch_micro_workers.is_empty() {
+        anyhow::bail!("MicroWorker payload validation failed: dispatch_micro_workers must be a non-empty array");
+    }
+    for (idx, worker) in parsed.dispatch_micro_workers.iter().enumerate() {
+        if worker.target_agent.trim().is_empty() {
+            anyhow::bail!("MicroWorker payload validation failed: worker at index {idx} missing non-empty target_agent");
+        }
+    }
+    Ok(())
+}
+
+fn is_valid_agent_slug(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn validate_dag_payload(parsed: &DagPayloadSchema) -> Result<()> {
+    if parsed.tasks.is_empty() {
+        anyhow::bail!("DAG payload validation failed: tasks must contain at least 1 task");
+    }
+    if parsed.tasks.len() > 50 {
+        anyhow::bail!("DAG payload validation failed: tasks cannot exceed maximum of 50");
+    }
+    for (idx, task) in parsed.tasks.iter().enumerate() {
+        if task.id.trim().is_empty() {
+            anyhow::bail!("DAG payload validation failed: task at index {idx} must have a non-empty id");
+        }
+        if let Some(ref agent) = task.agent {
+            if !is_valid_agent_slug(agent) {
+                anyhow::bail!("DAG payload validation failed: invalid agent identifier '{agent}'");
+            }
+        }
+        if let Some(ref target_agent) = task.target_agent {
+            if !is_valid_agent_slug(target_agent) {
+                anyhow::bail!("DAG payload validation failed: invalid target_agent identifier '{target_agent}'");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_payload_or_agent_dir(
+    verified_path: &Path,
+    verified_file: Option<(&Path, &str)>,
+    schema: Option<&SchemaType>,
+) -> Result<(serde_json::Value, String)> {
+    match verified_file {
         None => {
-            // General .agent structural validation
-            let agent_dir = std::path::Path::new(".agent");
+            let agent_dir = verified_path.join(".agent");
+            commands::security::assert_no_symlink(&agent_dir)?;
             if !agent_dir.exists() {
-                eprintln!(
-                    "{} {}",
-                    "✖".red(),
-                    "No .agent/ directory found. Run tk init first.".bold()
-                );
-                std::process::exit(1);
+                anyhow::bail!("No .agent/ directory found. Run tk init first.");
             }
             let subdirs = ["agents", "workflows", "skills", "scripts", "rules"];
             let mut missing = Vec::new();
             for sub in &subdirs {
-                if !agent_dir.join(sub).exists() {
+                let sub_path = agent_dir.join(sub);
+                commands::security::assert_no_symlink(&sub_path)?;
+                if !sub_path.exists() {
                     missing.push(*sub);
                 }
             }
             if !missing.is_empty() {
-                eprintln!(
-                    "{} Validation failed: Missing required .agent/ subdirectories: {}",
-                    "✖".red(),
-                    missing.join(", ").bold()
+                anyhow::bail!(
+                    "Missing required .agent/ subdirectories: {}",
+                    missing.join(", ")
                 );
-                std::process::exit(1);
             }
             let rules_gemini = agent_dir.join("rules").join("GEMINI.md");
             let rules_kernel = agent_dir.join("rules").join("kernel.md");
             if !rules_gemini.exists() && !rules_kernel.exists() {
-                eprintln!("{} Validation failed: No master rules found in .agent/rules/ (GEMINI.md or kernel.md).", "✖".red());
-                std::process::exit(1);
+                anyhow::bail!(
+                    "No master rules found in .agent/rules/ (GEMINI.md or kernel.md)."
+                );
             }
-            eprintln!(
-                "{} {}",
-                "✔".green(),
-                ".agent/ payload structure verified successfully".bold()
-            );
             let output = serde_json::json!({
                 "valid": true,
-                "target": ".agent",
+                "target": agent_dir.display().to_string(),
                 "subdirectories": subdirs,
             });
-            println!("{}", serde_json::to_string(&output)?);
-            Ok(())
+            Ok((
+                output,
+                ".agent/ payload structure verified successfully".to_string(),
+            ))
         }
-        Some(file_path) => {
-            let content = tokio::fs::read_to_string(file_path)
-                .await
-                .with_context(|| format!("Failed to read file: {file_path}"))?;
+        Some((file_path, file_display)) => {
+            let content = std::fs::read_to_string(file_path)
+                .with_context(|| format!("Failed to read file: {file_display}"))?;
 
-            let resolved_schema_name: String;
-            match schema {
+            let (resolved_schema_name, message) = match schema {
                 Some(SchemaType::Agent) => {
                     let _parsed: AgentSchema = serde_json::from_str(&content)
                         .with_context(|| "Agent schema validation failed")?;
-                    eprintln!("{} {}", "✔".green(), "Valid agent schema".bold());
-                    resolved_schema_name = "Agent".to_string();
+                    ("Agent".to_string(), "Valid agent schema".to_string())
                 }
                 Some(SchemaType::CaseLaw) => {
                     let _parsed: CaseLawEntry = serde_json::from_str(&content)
                         .with_context(|| "Case law schema validation failed")?;
-                    eprintln!("{} {}", "✔".green(), "Valid case law entry".bold());
-                    resolved_schema_name = "CaseLaw".to_string();
+                    ("CaseLaw".to_string(), "Valid case law entry".to_string())
                 }
                 Some(SchemaType::Marathon) => {
                     let _parsed: MarathonFeature = serde_json::from_str(&content)
                         .with_context(|| "Marathon feature schema validation failed")?;
-                    eprintln!("{} {}", "✔".green(), "Valid marathon feature".bold());
-                    resolved_schema_name = "Marathon".to_string();
+                    ("Marathon".to_string(), "Valid marathon feature".to_string())
                 }
                 Some(SchemaType::Memory) => {
                     let _parsed: commands::memory::MemoryEntry = serde_json::from_str(&content)
                         .with_context(|| "Memory entry schema validation failed")?;
-                    eprintln!("{} {}", "✔".green(), "Valid memory entry".bold());
-                    resolved_schema_name = "Memory".to_string();
+                    ("Memory".to_string(), "Valid memory entry".to_string())
                 }
                 Some(SchemaType::Swarm) => {
-                    let _parsed: SwarmPayload = serde_json::from_str(&content)
+                    let parsed: SwarmPayload = serde_json::from_str(&content)
                         .with_context(|| "Swarm payload schema validation failed")?;
-                    eprintln!("{} {}", "✔".green(), "Valid swarm payload".bold());
-                    resolved_schema_name = "Swarm".to_string();
+                    if parsed.workers.is_empty() && parsed.dispatch_micro_workers.is_empty() {
+                        anyhow::bail!("Swarm payload validation failed: workers must not be empty");
+                    }
+                    for (idx, w) in parsed.dispatch_micro_workers.iter().enumerate() {
+                        if w.target_agent.trim().is_empty() {
+                            anyhow::bail!("Swarm payload validation failed: micro-worker at index {idx} missing target_agent");
+                        }
+                    }
+                    ("Swarm".to_string(), "Valid swarm payload".to_string())
                 }
                 Some(SchemaType::MicroWorker) => {
-                    let _parsed: MicroWorkerPayload = serde_json::from_str(&content)
+                    let parsed: MicroWorkerPayload = serde_json::from_str(&content)
                         .with_context(|| "MicroWorker payload schema validation failed")?;
-                    eprintln!("{} {}", "✔".green(), "Valid micro-worker payload".bold());
-                    resolved_schema_name = "MicroWorker".to_string();
+                    validate_micro_worker_payload(&parsed)?;
+                    (
+                        "MicroWorker".to_string(),
+                        "Valid micro-worker payload".to_string(),
+                    )
+                }
+                Some(SchemaType::Dag) => {
+                    let parsed: DagPayloadSchema = serde_json::from_str(&content)
+                        .with_context(|| "DAG payload schema validation failed")?;
+                    validate_dag_payload(&parsed)?;
+                    ("DAG".to_string(), "Valid DAG payload".to_string())
                 }
                 Some(SchemaType::Workflow) | Some(SchemaType::Skill) => {
-                    eprintln!("{} {}", "⚠".yellow(), "Workflow/Skill validation requires YAML frontmatter parsing (coming in Wave 3)".yellow().dimmed());
-                    resolved_schema_name = "Workflow/Skill".to_string();
+                    anyhow::bail!(
+                        "Fail-closed: Workflow/Skill schema validation is not supported by native validator; use governed JS validator."
+                    );
                 }
                 None => {
                     let value: serde_json::Value = serde_json::from_str(&content)
-                        .with_context(|| format!("File is not valid JSON: {file_path}"))?;
+                        .with_context(|| format!("File is not valid JSON: {file_display}"))?;
                     if value.get("dispatch_micro_workers").is_some() {
-                        let _parsed: MicroWorkerPayload = serde_json::from_value(value)
+                        let parsed: MicroWorkerPayload = serde_json::from_value(value)
                             .with_context(|| {
                                 "Auto-detected MicroWorker schema validation failed"
                             })?;
-                        eprintln!(
-                            "{} {}",
-                            "✔".green(),
-                            "Valid micro-worker payload (auto-detected)".bold()
-                        );
-                        resolved_schema_name = "MicroWorker (auto-detected)".to_string();
+                        validate_micro_worker_payload(&parsed)?;
+                        (
+                            "MicroWorker (auto-detected)".to_string(),
+                            "Valid micro-worker payload (auto-detected)".to_string(),
+                        )
                     } else if value.get("workers").is_some() {
-                        let _parsed: SwarmPayload = serde_json::from_value(value)
+                        let parsed: SwarmPayload = serde_json::from_value(value)
                             .with_context(|| "Auto-detected Swarm schema validation failed")?;
-                        eprintln!(
-                            "{} {}",
-                            "✔".green(),
-                            "Valid swarm payload (auto-detected)".bold()
-                        );
-                        resolved_schema_name = "Swarm (auto-detected)".to_string();
+                        if parsed.workers.is_empty() && parsed.dispatch_micro_workers.is_empty() {
+                            anyhow::bail!("Auto-detected Swarm schema validation failed: workers must not be empty");
+                        }
+                        (
+                            "Swarm (auto-detected)".to_string(),
+                            "Valid swarm payload (auto-detected)".to_string(),
+                        )
+                    } else if value.get("tasks").is_some() {
+                        let parsed: DagPayloadSchema = serde_json::from_value(value)
+                            .with_context(|| "Auto-detected DAG schema validation failed")?;
+                        validate_dag_payload(&parsed)?;
+                        (
+                            "DAG (auto-detected)".to_string(),
+                            "Valid DAG payload (auto-detected)".to_string(),
+                        )
                     } else if value.get("violation").is_some() {
                         let _parsed: CaseLawEntry = serde_json::from_value(value)
                             .with_context(|| "Auto-detected CaseLaw schema validation failed")?;
-                        eprintln!(
-                            "{} {}",
-                            "✔".green(),
-                            "Valid case law entry (auto-detected)".bold()
-                        );
-                        resolved_schema_name = "CaseLaw (auto-detected)".to_string();
+                        (
+                            "CaseLaw (auto-detected)".to_string(),
+                            "Valid case law entry (auto-detected)".to_string(),
+                        )
                     } else if value.get("category").is_some() && value.get("steps").is_some() {
                         let _parsed: MarathonFeature = serde_json::from_value(value)
                             .with_context(|| "Auto-detected Marathon schema validation failed")?;
-                        eprintln!(
-                            "{} {}",
-                            "✔".green(),
-                            "Valid marathon feature (auto-detected)".bold()
-                        );
-                        resolved_schema_name = "Marathon (auto-detected)".to_string();
+                        (
+                            "Marathon (auto-detected)".to_string(),
+                            "Valid marathon feature (auto-detected)".to_string(),
+                        )
                     } else if value.get("memory_type").is_some() && value.get("content").is_some() {
                         let _parsed: commands::memory::MemoryEntry = serde_json::from_value(value)
                             .with_context(|| "Auto-detected Memory schema validation failed")?;
-                        eprintln!(
-                            "{} {}",
-                            "✔".green(),
-                            "Valid memory entry (auto-detected)".bold()
-                        );
-                        resolved_schema_name = "Memory (auto-detected)".to_string();
+                        (
+                            "Memory (auto-detected)".to_string(),
+                            "Valid memory entry (auto-detected)".to_string(),
+                        )
                     } else if value.get("name").is_some()
                         && value.get("description").is_some()
                         && (value.get("skills").is_some() || value.get("triggers").is_some())
                     {
                         let _parsed: AgentSchema = serde_json::from_value(value)
                             .with_context(|| "Auto-detected Agent schema validation failed")?;
-                        eprintln!(
-                            "{} {}",
-                            "✔".green(),
-                            "Valid agent schema (auto-detected)".bold()
-                        );
-                        resolved_schema_name = "Agent (auto-detected)".to_string();
+                        (
+                            "Agent (auto-detected)".to_string(),
+                            "Valid agent schema (auto-detected)".to_string(),
+                        )
                     } else {
-                        eprintln!(
-                            "{} {}",
-                            "✔".green(),
-                            format!("Valid JSON payload: {file_path}").bold()
-                        );
-                        resolved_schema_name = "JSON (generic)".to_string();
+                        (
+                            "JSON (generic)".to_string(),
+                            format!("Valid JSON payload: {file_display}"),
+                        )
                     }
                 }
-            }
+            };
 
-            // Structured output for machine consumption
             let output = serde_json::json!({
                 "valid": true,
-                "file": file_path,
+                "file": file_display,
                 "schema": resolved_schema_name,
             });
-            println!("{}", serde_json::to_string(&output)?);
-
-            Ok(())
+            Ok((output, message))
         }
     }
 }
 
-async fn cmd_min_context(file: &str, max_lines: Option<usize>) -> Result<()> {
-    let content = tokio::fs::read_to_string(file)
-        .await
-        .with_context(|| format!("Failed to read file for minification: {file}"))?;
+async fn cmd_validate(
+    file: Option<&str>,
+    schema: Option<&SchemaType>,
+    path: &str,
+    json: bool,
+    quiet: bool,
+) -> Result<()> {
+    let outcome: Result<(serde_json::Value, String)> = (|| {
+        let verified_path = commands::security::contain_cli_path(path)?;
+        let verified_file = match file {
+            Some(f) => Some((commands::security::contain_cli_path(f)?, f)),
+            None => None,
+        };
+        let file_ref = verified_file.as_ref().map(|(p, d)| (p.as_path(), *d));
+        validate_payload_or_agent_dir(&verified_path, file_ref, schema)
+    })();
+
+    match outcome {
+        Ok((output, message)) => {
+            if json {
+                println!("{}", serde_json::to_string(&output)?);
+            } else if !quiet {
+                eprintln!("{} {}", "✔".green(), message.bold());
+                println!("{}", serde_json::to_string(&output)?);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            if json {
+                let err_out = serde_json::json!({
+                    "valid": false,
+                    "error": format!("{e:#}"),
+                });
+                println!("{}", serde_json::to_string(&err_out)?);
+            } else if !quiet {
+                eprintln!("{} {}", "✖".red(), format!("Validation failed: {e:#}").bold());
+            }
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+fn min_context_in_root(
+    root: &Path,
+    file: &str,
+    max_lines: Option<usize>,
+) -> Result<serde_json::Value> {
+    let verified_path = commands::security::contain_path_in_root(root, file)?;
+    min_context_verified(&verified_path, file, max_lines)
+}
+
+fn min_context_verified(
+    path: &Path,
+    display_file: &str,
+    max_lines: Option<usize>,
+) -> Result<serde_json::Value> {
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read file for minification: {display_file}"))?;
 
     let original_lines = content.lines().count();
     let mut minified_lines: Vec<&str> = content
@@ -1378,16 +1751,30 @@ async fn cmd_min_context(file: &str, max_lines: Option<usize>) -> Result<()> {
     let minified_text = minified_lines.join("\n");
     let result_lines = minified_lines.len();
 
-    let output = serde_json::json!({
-        "file": file,
+    Ok(serde_json::json!({
+        "file": display_file,
         "original_lines": original_lines,
         "minified_lines": result_lines,
         "lines_reduced": original_lines.saturating_sub(result_lines),
         "minified": minified_text
-    });
+    }))
+}
 
-    println!("{}", serde_json::to_string(&output)?);
-    Ok(())
+async fn cmd_min_context(file: &str, max_lines: Option<usize>, quiet: bool) -> Result<()> {
+    let outcome = commands::security::contain_cli_path(file)
+        .and_then(|verified| min_context_verified(&verified, file, max_lines));
+    match outcome {
+        Ok(output) => {
+            println!("{}", serde_json::to_string(&output)?);
+            Ok(())
+        }
+        Err(e) => {
+            if !quiet {
+                eprintln!("✖ Min-context failed: {e:#}");
+            }
+            std::process::exit(1);
+        }
+    }
 }
 
 async fn cmd_cockpit(path: &str, json: bool, quiet: bool) -> Result<()> {
@@ -1413,18 +1800,82 @@ async fn cmd_cockpit(path: &str, json: bool, quiet: bool) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_status(path: &str, json: bool, quiet: bool) -> Result<()> {
-    let target = PathBuf::from(path);
+fn count_markdown_agents(dir: &Path) -> u32 {
+    if !dir.exists() || !dir.is_dir() {
+        return 0;
+    }
+    let mut count: u32 = 0;
+    let walker = walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| !e.path_is_symlink());
+    for entry in walker.filter_map(|e| e.ok()) {
+        if entry.file_type().is_file() {
+            let lower = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if lower.ends_with(".md") && lower != "readme.md" && lower != "index.md" {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn count_non_symlink_files_with_ext(dir: &Path, ext: &str) -> u32 {
+    if !dir.exists() || !dir.is_dir() {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut count: u32 = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(meta) = std::fs::symlink_metadata(&path) {
+            if !meta.file_type().is_symlink()
+                && meta.file_type().is_file()
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+            {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn count_non_symlink_dirs(dir: &Path) -> u32 {
+    if !dir.exists() || !dir.is_dir() {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut count: u32 = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(meta) = std::fs::symlink_metadata(&path) {
+            if !meta.file_type().is_symlink() && meta.file_type().is_dir() {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn build_status_report(target: &Path) -> Result<(serde_json::Value, Vec<String>, bool, PathBuf, u32, u32, u32, u32, usize, usize, usize, usize, usize, u32, usize, u32, u32)> {
     let agent_dir = target.join(".agent");
+    commands::security::assert_no_symlink(&agent_dir)?;
 
     let installed = agent_dir.exists();
 
     let (agents, workflows, skills, scripts) = if installed {
         (
-            count_dir_entries(&agent_dir.join("agents")),
-            count_dir_entries(&agent_dir.join("workflows")),
-            count_dir_entries(&agent_dir.join("skills")),
-            count_dir_entries(&agent_dir.join("scripts")),
+            count_markdown_agents(&agent_dir.join("agents")),
+            count_non_symlink_files_with_ext(&agent_dir.join("workflows"), "md"),
+            count_non_symlink_dirs(&agent_dir.join("skills")),
+            count_non_symlink_files_with_ext(&agent_dir.join("scripts"), "js"),
         )
     } else {
         (0, 0, 0, 0)
@@ -1453,8 +1904,7 @@ async fn cmd_status(path: &str, json: bool, quiet: bool) -> Result<()> {
 
     let rules_mtime = if installed {
         let rules_path = agent_dir.join("rules").join("GEMINI.md");
-        tokio::fs::metadata(&rules_path)
-            .await
+        std::fs::metadata(&rules_path)
             .ok()
             .and_then(|m| m.modified().ok())
     } else {
@@ -1466,8 +1916,7 @@ async fn cmd_status(path: &str, json: bool, quiet: bool) -> Result<()> {
     for (ide_name, rel_path) in &bridge_defs {
         let bridge_path = target.join(rel_path);
         let (status_icon, status_label) = if bridge_path.exists() {
-            let bridge_mtime = tokio::fs::metadata(&bridge_path)
-                .await
+            let bridge_mtime = std::fs::metadata(&bridge_path)
                 .ok()
                 .and_then(|m| m.modified().ok());
             match (bridge_mtime, rules_mtime) {
@@ -1500,7 +1949,7 @@ async fn cmd_status(path: &str, json: bool, quiet: bool) -> Result<()> {
 
     // ── Context Token Stats ──
     let context_tokens: usize = if installed {
-        match commands::context_broker::resolve_context(path, None) {
+        match commands::context_broker::resolve_context_in_root(target, ".", None) {
             Ok(json_str) => serde_json::from_str::<serde_json::Value>(&json_str)
                 .ok()
                 .and_then(|v| v["total_tokens_estimate"].as_u64())
@@ -1568,7 +2017,71 @@ async fn cmd_status(path: &str, json: bool, quiet: bool) -> Result<()> {
         },
     });
 
-    if !quiet && !json {
+    Ok((
+        output,
+        bridge_lines,
+        installed,
+        agent_dir,
+        agents,
+        workflows,
+        skills,
+        scripts,
+        mem_total,
+        mem_sem,
+        mem_proc,
+        mem_ep,
+        mem_work,
+        mem_tokens,
+        context_tokens,
+        reviewers_ready,
+        total_reviewers,
+    ))
+}
+
+#[cfg(test)]
+fn status_in_root(root: &Path, path: &str) -> Result<serde_json::Value> {
+    let target = commands::security::contain_path_in_root(root, path)?;
+    let (output, ..) = build_status_report(&target)?;
+    Ok(output)
+}
+
+async fn cmd_status(path: &str, json: bool, quiet: bool) -> Result<()> {
+    let target = match commands::security::contain_cli_path(path) {
+        Ok(t) => t,
+        Err(e) => {
+            if !quiet {
+                eprintln!("✖ Status failed: {e:#}");
+            }
+            std::process::exit(1);
+        }
+    };
+
+    let (
+        output,
+        bridge_lines,
+        installed,
+        agent_dir,
+        agents,
+        workflows,
+        skills,
+        scripts,
+        mem_total,
+        mem_sem,
+        mem_proc,
+        mem_ep,
+        mem_work,
+        mem_tokens,
+        context_tokens,
+        reviewers_ready,
+        total_reviewers,
+    ) = build_status_report(&target)?;
+
+    if json {
+        println!("{}", serde_json::to_string(&output)?);
+        return Ok(());
+    }
+
+    if !quiet {
         if installed {
             eprintln!(
                 "\n╭─ {} ──────────────────",
@@ -1623,12 +2136,6 @@ async fn cmd_status(path: &str, json: bool, quiet: bool) -> Result<()> {
         }
     }
 
-    if json {
-        println!("{}", serde_json::to_string_pretty(&output)?);
-    } else {
-        println!("{}", serde_json::to_string(&output)?);
-    }
-
     Ok(())
 }
 
@@ -1654,18 +2161,19 @@ async fn cmd_sync(path: &str, quiet: bool) -> Result<()> {
         std::process::exit(1);
     }
 
-    let rules_file = agent_dir.join("rules").join("GEMINI.md");
-    if !rules_file.exists() {
+    let kernel_file = agent_dir.join("rules").join("kernel.md");
+    let gemini_file = agent_dir.join("rules").join("GEMINI.md");
+    if !kernel_file.exists() && !gemini_file.exists() {
         let error_json = serde_json::json!({
             "success": false,
-            "error": ".agent/rules/GEMINI.md not found. Cannot sync bridges without governance rules."
+            "error": ".agent/rules/kernel.md (or GEMINI.md) not found. Cannot sync bridges without governance rules."
         });
         println!("{}", serde_json::to_string(&error_json)?);
         if !quiet {
             eprintln!(
                 "{} {}",
                 "✖".red(),
-                ".agent/rules/GEMINI.md not found.".bold()
+                ".agent/rules/kernel.md (or GEMINI.md) not found.".bold()
             );
         }
         std::process::exit(1);
@@ -1736,38 +2244,45 @@ async fn cmd_sync(path: &str, quiet: bool) -> Result<()> {
     Ok(())
 }
 
-/// Sync IDE bridges by force-writing all 6 bridge files from .agent/rules/GEMINI.md.
+/// Sync IDE bridges by force-writing all 8 bridge files from .agent/rules/kernel.md (or GEMINI.md fallback).
 /// Unlike `generate_ide_bridges` (used during init, which skips existing files),
 /// this always overwrites to ensure bridge content stays fresh with the source rules.
 async fn sync_ide_bridges(target: &std::path::Path, agent_dir: &std::path::Path) -> Result<()> {
-    let rules_file = agent_dir.join("rules").join("GEMINI.md");
-    let rules_content = tokio::fs::read_to_string(&rules_file)
-        .await
-        .unwrap_or_default();
+    let kernel_file = agent_dir.join("rules").join("kernel.md");
+    let gemini_file = agent_dir.join("rules").join("GEMINI.md");
+    let (rules_file, bridge_source) = if kernel_file.exists() {
+        (kernel_file, ".agent/rules/kernel.md")
+    } else {
+        (gemini_file, ".agent/rules/GEMINI.md")
+    };
+    let rules_content = tokio::fs::read_to_string(&rules_file).await?;
 
-    async fn force_write_bridge(file_path: PathBuf, content: String) {
+    async fn force_write_bridge(file_path: PathBuf, content: String) -> Result<()> {
+        commands::security::assert_no_symlink(&file_path)?;
         if let Some(p) = file_path.parent() {
-            let _ = tokio::fs::create_dir_all(p).await;
+            commands::security::assert_no_symlink(p)?;
+            tokio::fs::create_dir_all(p).await?;
         }
-        let _ = tokio::fs::write(file_path, content).await;
+        tokio::fs::write(&file_path, content).await?;
+        Ok(())
     }
 
     // Pre-create parent directories concurrently
-    let _ = tokio::join!(
+    tokio::try_join!(
         tokio::fs::create_dir_all(target.join(".gemini")),
         tokio::fs::create_dir_all(target.join(".github")),
         tokio::fs::create_dir_all(target.join(".claude")),
-    );
+    )?;
 
     let cursor_rules = format!(
-        "# Tribunal Kit — Cursor Bridge\n# Auto-generated by tribunal-kit sync. Do not edit manually.\n# Source: .agent/rules/GEMINI.md\n\n{rules_content}"
+        "# Tribunal Kit — Cursor Bridge\n# Auto-generated by tribunal-kit sync. Do not edit manually.\n# Source: {bridge_source}\n\n{rules_content}"
     );
     let windsurf_rules = format!(
-        "# Tribunal Kit — Windsurf Bridge\n# Auto-generated by tribunal-kit sync. Do not edit manually.\n# Source: .agent/rules/GEMINI.md\n\n{rules_content}"
+        "# Tribunal Kit — Windsurf Bridge\n# Auto-generated by tribunal-kit sync. Do not edit manually.\n# Source: {bridge_source}\n\n{rules_content}"
     );
     let gemini_settings = serde_json::json!({
         "rules": [
-            { "path": "../.agent/rules/GEMINI.md", "trigger": "always_on" }
+            { "path": format!("../{bridge_source}"), "trigger": "always_on" }
         ],
         "agents": { "directory": "../.agent/agents" },
         "skills": { "directory": "../.agent/skills" },
@@ -1780,20 +2295,20 @@ async fn sync_ide_bridges(target: &std::path::Path, agent_dir: &std::path::Path)
         "# Tribunal Kit — Copilot Bridge\n# Auto-generated by tribunal-kit sync.\n\n{rules_content}"
     );
     let claude_rules = format!(
-        "# Tribunal Kit \u{2014} Claude Bridge\n# Auto-generated by tribunal-kit sync.\n# Source: .agent/rules/GEMINI.md\n\n{rules_content}"
+        "# Tribunal Kit \u{2014} Claude Bridge\n# Auto-generated by tribunal-kit sync.\n# Source: {bridge_source}\n\n{rules_content}"
     );
 
     let codex_rules = format!(
-        "# Tribunal Kit — Codex Bridge\n# Auto-generated by tribunal-kit sync.\n# Source: .agent/rules/GEMINI.md\n\n{rules_content}"
+        "# Tribunal Kit — Codex Bridge\n# Auto-generated by tribunal-kit sync.\n# Source: {bridge_source}\n\n{rules_content}"
     );
 
-    // Fire ALL bridge writes concurrently
-    tokio::join!(
+    // Fire ALL bridge writes concurrently and propagate any I/O or symlink errors
+    tokio::try_join!(
         force_write_bridge(target.join(".cursorrules"), cursor_rules),
         force_write_bridge(target.join(".windsurfrules"), windsurf_rules),
         force_write_bridge(
             target.join(".gemini").join("settings.json"),
-            serde_json::to_string_pretty(&gemini_settings).unwrap()
+            serde_json::to_string_pretty(&gemini_settings)?
         ),
         force_write_bridge(target.join(".gemini").join("GEMINI.md"), gemini_md),
         force_write_bridge(
@@ -1806,26 +2321,51 @@ async fn sync_ide_bridges(target: &std::path::Path, agent_dir: &std::path::Path)
         ),
         force_write_bridge(target.join("CLAUDE.md"), claude_rules),
         force_write_bridge(target.join("AGENTS.md"), codex_rules),
-    );
+    )?;
 
     Ok(())
 }
 
 async fn cmd_hook(_path: &str) -> Result<()> {
-    eprintln!("Hook command is currently being updated in this branch.");
-    Ok(())
+    Err(anyhow::anyhow!(
+        "Fail-closed: Native `hook` subcommand is quarantined in Rust core; invoke via JS tribunal-kit wrapper."
+    ))
 }
 
 async fn cmd_uninstall(_path: &str, _dry_run: bool, _quiet: bool) -> Result<()> {
-    eprintln!("Uninstall command is currently being updated in this branch.");
-    Ok(())
+    Err(anyhow::anyhow!(
+        "Fail-closed: Native `uninstall` subcommand is quarantined in Rust core; invoke via JS tribunal-kit wrapper."
+    ))
 }
 
 // ── Memory Engine Command ───────────────────────────────────────────────────
 
+fn enforce_native_memory_read_only(action: &MemoryAction) -> Result<()> {
+    let is_read_only = matches!(
+        action,
+        MemoryAction::Stats
+            | MemoryAction::Get { .. }
+            | MemoryAction::Recall {
+                no_access_stats: true,
+                ..
+            }
+    );
+    if !is_read_only {
+        return Err(anyhow::anyhow!(
+            "Security/Data-Integrity Quarantine: Native memory mutation (store/recall/gc/delete/clear-working/export) is permanently blocked in Rust CLI runtime because it lacks JS ledger coordination. Use JS memory engine via CLI/wrapper (or pass `--no-access-stats` for read-only recall)."
+        ));
+    }
+    Ok(())
+}
+
 async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()> {
+    if path.contains('\0') {
+        anyhow::bail!("Security Violation: Null byte detected in memory path.");
+    }
     let target = PathBuf::from(path);
     let agent_dir = target.join(".agent");
+    commands::security::assert_no_symlink(&target)?;
+    commands::security::assert_no_symlink(&agent_dir)?;
 
     if !agent_dir.exists() {
         eprintln!(
@@ -1836,6 +2376,8 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
         std::process::exit(1);
     }
 
+    enforce_native_memory_read_only(&action)?;
+
     match action {
         MemoryAction::Store {
             r#type,
@@ -1843,6 +2385,7 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
             tags,
             session_id,
         } => {
+            let mut mem_lock = commands::memory::acquire_memory_lock(&agent_dir)?;
             let mut index = commands::memory::load_index(&agent_dir)?;
             let tag_list: Vec<String> = tags
                 .split(',')
@@ -1855,22 +2398,32 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
                 _ => commands::memory::MemorySource::Manual,
             };
 
-            let id = commands::memory::store_entry(
+            let outcome = commands::memory::store_entry_with_options(
                 &mut index,
                 r#type.clone(),
                 content.clone(),
                 tag_list.clone(),
                 source,
                 session_id,
+                commands::memory::StoreOptions::default(),
             )?;
 
-            commands::memory::save_index(&agent_dir, &index)?;
+            commands::memory::save_index_with_lock(&agent_dir, &index, Some(&mem_lock))?;
+            if !outcome.evicted_ids.is_empty() {
+                commands::memory::record_tombstones_with_lock(
+                    &agent_dir,
+                    &outcome.evicted_ids,
+                    "auto_capacity_gc",
+                    Some(&mem_lock),
+                )?;
+            }
 
-            // Auto-regenerate projection
+            // Auto-regenerate projection atomically under ownership lock
             let projection = commands::memory::generate_projection(&index);
-            let proj_path = agent_dir.join("history").join("memory").join("MEMORY.md");
-            tokio::fs::write(&proj_path, &projection).await?;
+            commands::memory::save_projection_with_lock(&agent_dir, &projection, Some(&mem_lock))?;
+            mem_lock.release()?;
 
+            let id = outcome.id;
             if !quiet {
                 eprintln!(
                     "{} {} #{} ({})",
@@ -1899,13 +2452,35 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
             query,
             positional_query,
             budget,
+            session_id,
+            no_access_stats,
         } => {
             let query = query.or(positional_query).unwrap_or_default();
-            let mut index = commands::memory::load_index(&agent_dir)?;
-            let results = commands::memory::recall_entries(&mut index, &query, budget);
-
-            // Save updated access counts
-            commands::memory::save_index(&agent_dir, &index)?;
+            let results = if no_access_stats {
+                let mut index = commands::memory::load_index(&agent_dir)?;
+                commands::memory::recall_entries_with_options(
+                    &mut index,
+                    &query,
+                    budget,
+                    session_id.as_deref(),
+                    false,
+                )
+            } else {
+                let mut mem_lock = commands::memory::acquire_memory_lock(&agent_dir)?;
+                let mut index = commands::memory::load_index(&agent_dir)?;
+                let recalled = commands::memory::recall_entries_with_options(
+                    &mut index,
+                    &query,
+                    budget,
+                    session_id.as_deref(),
+                    true,
+                );
+                if !recalled.is_empty() {
+                    commands::memory::save_index_with_lock(&agent_dir, &index, Some(&mem_lock))?;
+                }
+                mem_lock.release()?;
+                recalled
+            };
 
             if !quiet {
                 if results.is_empty() {
@@ -1947,6 +2522,11 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
                         "memory_type": format!("{}", e.memory_type),
                         "content": e.content,
                         "tags": e.tags,
+                        "source": e.source.as_str(),
+                        "session_id": e.session_id,
+                        "confidence": e.confidence,
+                        "access_count": e.access_count,
+                        "created_at": e.created_at,
                         "score": score,
                         "token_estimate": e.token_estimate,
                     })
@@ -1965,16 +2545,106 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
             println!("{}", serde_json::to_string(&output)?);
         }
 
+        MemoryAction::Get { id, positional_id } => {
+            let target_id = id
+                .or(positional_id)
+                .ok_or_else(|| anyhow::anyhow!("Missing required entry ID (`--id <ID>` or `<ID>`)"))?;
+            let index = commands::memory::load_index(&agent_dir)?;
+            let entry = commands::memory::get_entry(&index, target_id);
+            let output = serde_json::json!({
+                "action": "get",
+                "found": entry.is_some(),
+                "entry": entry,
+            });
+            println!("{}", serde_json::to_string(&output)?);
+        }
+
+        MemoryAction::Delete { id, positional_id } => {
+            let target_id = id
+                .or(positional_id)
+                .ok_or_else(|| anyhow::anyhow!("Missing required entry ID (`--id <ID>` or `<ID>`)"))?;
+            let mut mem_lock = commands::memory::acquire_memory_lock(&agent_dir)?;
+            let mut index = commands::memory::load_index(&agent_dir)?;
+            let deleted = commands::memory::delete_entry(&mut index, target_id);
+            if deleted {
+                commands::memory::save_index_with_lock(&agent_dir, &index, Some(&mem_lock))?;
+                commands::memory::record_tombstones_with_lock(
+                    &agent_dir,
+                    &[target_id],
+                    "delete",
+                    Some(&mem_lock),
+                )?;
+                let projection = commands::memory::generate_projection(&index);
+                commands::memory::save_projection_with_lock(&agent_dir, &projection, Some(&mem_lock))?;
+            }
+            mem_lock.release()?;
+
+            if !quiet {
+                if deleted {
+                    eprintln!("{} Deleted memory #{}", "✔".green(), target_id);
+                } else {
+                    eprintln!("{} Memory #{} not found", "⚠".yellow(), target_id);
+                }
+            }
+            let output = serde_json::json!({
+                "action": "delete",
+                "id": target_id,
+                "deleted": deleted,
+            });
+            println!("{}", serde_json::to_string(&output)?);
+        }
+
+        MemoryAction::ClearWorking => {
+            let mut mem_lock = commands::memory::acquire_memory_lock(&agent_dir)?;
+            let mut index = commands::memory::load_index(&agent_dir)?;
+            let removed_ids = commands::memory::clear_working(&mut index);
+            if !removed_ids.is_empty() {
+                commands::memory::save_index_with_lock(&agent_dir, &index, Some(&mem_lock))?;
+                commands::memory::record_tombstones_with_lock(
+                    &agent_dir,
+                    &removed_ids,
+                    "clear_working",
+                    Some(&mem_lock),
+                )?;
+                let projection = commands::memory::generate_projection(&index);
+                commands::memory::save_projection_with_lock(&agent_dir, &projection, Some(&mem_lock))?;
+            }
+            mem_lock.release()?;
+
+            if !quiet {
+                eprintln!(
+                    "{} Cleared {} working memory entries",
+                    "✔".green(),
+                    removed_ids.len()
+                );
+            }
+            let output = serde_json::json!({
+                "action": "clear_working",
+                "removed": removed_ids.len(),
+            });
+            println!("{}", serde_json::to_string(&output)?);
+        }
+
         MemoryAction::Gc => {
+            let mut mem_lock = commands::memory::acquire_memory_lock(&agent_dir)?;
             let mut index = commands::memory::load_index(&agent_dir)?;
             let before = index.entries.len();
-            let (working_removed, episodic_removed) = commands::memory::garbage_collect(&mut index);
-            commands::memory::save_index(&agent_dir, &index)?;
+            let (working_removed, episodic_removed, removed_ids) =
+                commands::memory::garbage_collect_with_ids(&mut index);
+            commands::memory::save_index_with_lock(&agent_dir, &index, Some(&mem_lock))?;
+            if !removed_ids.is_empty() {
+                commands::memory::record_tombstones_with_lock(
+                    &agent_dir,
+                    &removed_ids,
+                    "gc",
+                    Some(&mem_lock),
+                )?;
+            }
 
-            // Regenerate projection
+            // Regenerate projection atomically under ownership lock
             let projection = commands::memory::generate_projection(&index);
-            let proj_path = agent_dir.join("history").join("memory").join("MEMORY.md");
-            tokio::fs::write(&proj_path, &projection).await?;
+            commands::memory::save_projection_with_lock(&agent_dir, &projection, Some(&mem_lock))?;
+            mem_lock.release()?;
 
             if !quiet {
                 eprintln!("{} {}", "✔".green(), "Garbage collection complete".bold());
@@ -2035,10 +2705,12 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
         }
 
         MemoryAction::Export => {
+            let mut mem_lock = commands::memory::acquire_memory_lock(&agent_dir)?;
             let index = commands::memory::load_index(&agent_dir)?;
             let projection = commands::memory::generate_projection(&index);
+            commands::memory::save_projection_with_lock(&agent_dir, &projection, Some(&mem_lock))?;
+            mem_lock.release()?;
             let proj_path = agent_dir.join("history").join("memory").join("MEMORY.md");
-            tokio::fs::write(&proj_path, &projection).await?;
 
             if !quiet {
                 eprintln!(
@@ -2171,10 +2843,50 @@ fn copy_dir_all_inner(
 
         while let Ok(Some(entry)) = entries.next_entry().await {
             let file_type = entry.file_type().await?;
+            if file_type.is_symlink() {
+                continue;
+            }
             let src_path = entry.path();
             let file_name = entry.file_name();
             let file_name_str = file_name.to_string_lossy();
             if skip_history && file_name_str == "history" {
+                continue;
+            }
+            if file_type.is_dir() {
+                if matches!(
+                    file_name_str.as_ref(),
+                    ".tribunal"
+                        | ".backups"
+                        | "history"
+                        | "cache"
+                        | "plans"
+                        | "evolution"
+                        | "controlled-writes"
+                        | "transactions"
+                        | "correction-runs"
+                        | "evidence"
+                        | "memory"
+                        | "sessions"
+                        | "logs"
+                        | "intelligence"
+                        | "__pycache__"
+                        | "wal"
+                ) {
+                    continue;
+                }
+            } else if file_name_str.ends_with(".bak")
+                || file_name_str.ends_with(".key")
+                || file_name_str.ends_with(".pem")
+                || file_name_str.ends_with(".pyc")
+                || file_name_str.ends_with(".pyo")
+                || file_name_str.ends_with(".pyd")
+                || file_name_str.ends_with(".wal.json")
+                || file_name_str.ends_with(".lock")
+                || file_name_str.starts_with(".custody_key")
+                || (file_name_str.starts_with("consumed_") && file_name_str.ends_with(".json"))
+                || file_name_str.starts_with(".memory.")
+                || file_name_str == "skill_certification_ledger.jsonl"
+            {
                 continue;
             }
             let dst_path = dst.join(&file_name);
@@ -2225,15 +2937,27 @@ async fn generate_ide_bridges(
     target: &std::path::Path,
     agent_dest: &std::path::Path,
 ) -> Result<()> {
-    let rules_file = agent_dest.join("rules").join("GEMINI.md");
+    let kernel_file = agent_dest.join("rules").join("kernel.md");
+    let gemini_file = agent_dest.join("rules").join("GEMINI.md");
+    let (rules_file, bridge_source) = if kernel_file.exists() {
+        (kernel_file, ".agent/rules/kernel.md")
+    } else {
+        (gemini_file, ".agent/rules/GEMINI.md")
+    };
     let rules_content = tokio::fs::read_to_string(&rules_file)
         .await
         .unwrap_or_default();
 
-    /// Write a bridge file if it doesn't already exist.
+    /// Write a bridge file if it doesn't already exist and is not a symlink.
     async fn write_bridge(file_path: PathBuf, content: String) {
+        if commands::security::assert_no_symlink(&file_path).is_err() {
+            return;
+        }
         if !file_path.exists() {
             if let Some(p) = file_path.parent() {
+                if commands::security::assert_no_symlink(p).is_err() {
+                    return;
+                }
                 let _ = tokio::fs::create_dir_all(p).await;
             }
             let _ = tokio::fs::write(file_path, content).await;
@@ -2249,14 +2973,14 @@ async fn generate_ide_bridges(
 
     // Build all content strings (zero-cost, just formatting)
     let cursor_rules = format!(
-        "# Tribunal Kit — Cursor Bridge\n# Auto-generated by tribunal-kit init. Do not edit manually.\n# Source: .agent/rules/GEMINI.md\n\n{rules_content}"
+        "# Tribunal Kit — Cursor Bridge\n# Auto-generated by tribunal-kit init. Do not edit manually.\n# Source: {bridge_source}\n\n{rules_content}"
     );
     let windsurf_rules = format!(
-        "# Tribunal Kit — Windsurf Bridge\n# Auto-generated by tribunal-kit init. Do not edit manually.\n# Source: .agent/rules/GEMINI.md\n\n{rules_content}"
+        "# Tribunal Kit — Windsurf Bridge\n# Auto-generated by tribunal-kit init. Do not edit manually.\n# Source: {bridge_source}\n\n{rules_content}"
     );
     let gemini_settings = serde_json::json!({
         "rules": [
-            { "path": "../.agent/rules/GEMINI.md", "trigger": "always_on" }
+            { "path": format!("../{bridge_source}"), "trigger": "always_on" }
         ],
         "agents": { "directory": "../.agent/agents" },
         "skills": { "directory": "../.agent/skills" },
@@ -2269,10 +2993,10 @@ async fn generate_ide_bridges(
         "# Tribunal Kit — Copilot Bridge\n# Auto-generated by tribunal-kit init.\n\n{rules_content}"
     );
     let claude_rules = format!(
-        "# Tribunal Kit \u{2014} Claude Bridge\n# Auto-generated by tribunal-kit init.\n# Source: .agent/rules/GEMINI.md\n\n{rules_content}"
+        "# Tribunal Kit \u{2014} Claude Bridge\n# Auto-generated by tribunal-kit init.\n# Source: {bridge_source}\n\n{rules_content}"
     );
     let codex_rules = format!(
-        "# Tribunal Kit \u{2014} Codex Bridge\n# Auto-generated by tribunal-kit init.\n# Source: .agent/rules/GEMINI.md\n\n{rules_content}"
+        "# Tribunal Kit \u{2014} Codex Bridge\n# Auto-generated by tribunal-kit init.\n# Source: {bridge_source}\n\n{rules_content}"
     );
 
     // Fire ALL bridge writes concurrently via tokio::join!
@@ -2299,8 +3023,13 @@ async fn generate_ide_bridges(
     Ok(())
 }
 
-async fn cmd_optimize_step(skill_path: &str, edits_json: &str, budget: u32) -> Result<()> {
-    match commands::optimize::optimize_skill_step(skill_path, edits_json, budget) {
+async fn cmd_optimize_step(
+    skill_path: &str,
+    edits_json: &str,
+    budget: u32,
+    cwd: Option<&str>,
+) -> Result<()> {
+    match commands::optimize::optimize_skill_step_with_cwd(skill_path, edits_json, budget, cwd) {
         Ok(report) => {
             println!("{report}");
             Ok(())
@@ -2401,5 +3130,388 @@ mod tests {
         }"#;
         let result: Result<CaseLawEntry, _> = serde_json::from_str(valid);
         assert!(result.is_ok(), "Valid case law entry should pass");
+    }
+
+    #[test]
+    fn test_dag_schedule_quiet_cli_flag() {
+        let cli =
+            Cli::try_parse_from(["tribunal-core", "dag-schedule", "--tasks", "[]", "--quiet"])
+                .expect("dag-schedule must accept --quiet");
+        let Commands::DagSchedule { tasks, quiet } = cli.command else {
+            panic!("Expected DagSchedule command");
+        };
+        assert_eq!(tasks, "[]");
+        assert!(quiet);
+    }
+
+    #[test]
+    fn test_stage6_cli_flags_parsed() {
+        let it = Cli::try_parse_from([
+            "tribunal-core",
+            "impact-tier",
+            "--files",
+            "a.ts",
+            "--diff",
+            "+const x = 1;",
+            "--quiet",
+        ])
+        .expect("impact-tier must accept --diff and --quiet");
+        assert!(matches!(it.command, Commands::ImpactTier { quiet: true, .. }));
+
+        let opt = Cli::try_parse_from([
+            "tribunal-core",
+            "optimize-step",
+            "--skill-path",
+            "demo/SKILL.md",
+            "--edits-json",
+            "[]",
+            "--cwd",
+            "/tmp/ws",
+        ])
+        .expect("optimize-step must accept --cwd");
+        assert!(matches!(
+            opt.command,
+            Commands::OptimizeStep { cwd: Some(_), .. }
+        ));
+
+        let sdd = Cli::try_parse_from([
+            "tribunal-core",
+            "sdd",
+            "--quiet",
+            "scratchpad",
+            "--plan",
+            "plan.md",
+            "--task",
+            "1",
+        ])
+        .expect("sdd must accept --quiet and scratchpad subcommand");
+        assert!(matches!(
+            sdd.command,
+            Commands::Sdd {
+                action: SddAction::Scratchpad { .. },
+                quiet: true
+            }
+        ));
+
+        let poll = Cli::try_parse_from([
+            "tribunal-core",
+            "pollinate",
+            "--skills-dir",
+            ".agent/skills",
+            "--dry-run",
+        ])
+        .expect("pollinate must accept --dry-run");
+        assert!(matches!(
+            poll.command,
+            Commands::Pollinate { dry_run: true, .. }
+        ));
+
+        let mem_recall = Cli::try_parse_from([
+            "tribunal-core",
+            "memory",
+            "recall",
+            "--query",
+            "db",
+            "--session-id",
+            "s1",
+            "--no-access-stats",
+        ])
+        .expect("memory recall must accept --session-id and --no-access-stats");
+        assert!(matches!(
+            mem_recall.command,
+            Commands::Memory {
+                action: MemoryAction::Recall {
+                    session_id: Some(_),
+                    no_access_stats: true,
+                    ..
+                },
+                ..
+            }
+        ));
+
+        let mem_del = Cli::try_parse_from(["tribunal-core", "memory", "delete", "--id", "42"])
+            .expect("memory delete must parse");
+        assert!(matches!(
+            mem_del.command,
+            Commands::Memory {
+                action: MemoryAction::Delete { id: Some(42), .. },
+                ..
+            }
+        ));
+
+        let mem_cw = Cli::try_parse_from(["tribunal-core", "memory", "clear-working"])
+            .expect("memory clear-working must parse");
+        assert!(matches!(
+            mem_cw.command,
+            Commands::Memory {
+                action: MemoryAction::ClearWorking,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_wave2_cli_flag_parity() {
+        let val = Cli::try_parse_from([
+            "tribunal-core",
+            "validate",
+            "--target",
+            "dag.json",
+            "--type",
+            "dag",
+            "--path",
+            ".",
+            "--json",
+            "--quiet",
+        ])
+        .expect("validate must accept --target, --type dag, --path, --json, --quiet");
+        assert!(matches!(
+            val.command,
+            Commands::Validate {
+                file: Some(_),
+                schema: Some(SchemaType::Dag),
+                json: true,
+                quiet: true,
+                ..
+            }
+        ));
+
+        let mc = Cli::try_parse_from(["tribunal-core", "min-context", "--file", "src/a.ts", "--quiet"])
+            .expect("min-context must accept --quiet");
+        assert!(matches!(mc.command, Commands::MinContext { quiet: true, .. }));
+
+        let cc = Cli::try_parse_from([
+            "tribunal-core",
+            "context-compress",
+            "--file",
+            "src/a.ts",
+            "--quiet",
+        ])
+        .expect("context-compress must accept --quiet");
+        assert!(matches!(cc.command, Commands::ContextCompress { quiet: true, .. }));
+
+        let fit = Cli::try_parse_from(["tribunal-core", "fitness", "--skill", "clean-code", "--write"])
+            .expect("fitness must default --skills-dir when --skill is passed");
+        match fit.command {
+            Commands::Fitness {
+                skills_dir,
+                skill,
+                write,
+                dry_run,
+                ..
+            } => {
+                assert_eq!(skills_dir, ".agent/skills");
+                assert_eq!(skill.as_deref(), Some("clean-code"));
+                assert!(write);
+                assert!(!dry_run);
+            }
+            _ => panic!("expected Fitness command"),
+        }
+
+        let ts = Cli::try_parse_from(["tribunal-core", "telemetry-summary", "--write"])
+            .expect("telemetry-summary must accept --write");
+        assert!(matches!(ts.command, Commands::TelemetrySummary { write: true, .. }));
+
+        let hm = Cli::try_parse_from(["tribunal-core", "heatmap", "--json"])
+            .expect("heatmap must accept --json");
+        assert!(matches!(hm.command, Commands::Heatmap { json: true, .. }));
+
+        let bm = Cli::try_parse_from([
+            "tribunal-core",
+            "benchmark",
+            "--skills-dir",
+            ".agent/skills",
+            "--json",
+            "--quiet",
+        ])
+        .expect("benchmark must accept --json and --quiet");
+        assert!(matches!(
+            bm.command,
+            Commands::Benchmark {
+                json: true,
+                quiet: true,
+                ..
+            }
+        ));
+
+        let gn = Cli::try_parse_from([
+            "tribunal-core",
+            "genome",
+            "--skills-dir",
+            ".agent/skills",
+            "--quiet",
+        ])
+        .expect("genome must accept --quiet");
+        assert!(matches!(gn.command, Commands::Genome { quiet: true, .. }));
+    }
+
+    #[test]
+    fn test_enforce_native_memory_read_only_matrix() {
+        assert!(enforce_native_memory_read_only(&MemoryAction::Stats).is_ok());
+        assert!(enforce_native_memory_read_only(&MemoryAction::Get {
+            id: Some(1),
+            positional_id: None,
+        })
+        .is_ok());
+        assert!(enforce_native_memory_read_only(&MemoryAction::Recall {
+            query: Some("q".to_string()),
+            positional_query: None,
+            budget: 500,
+            session_id: None,
+            no_access_stats: true,
+        })
+        .is_ok());
+
+        let blocked_actions = vec![
+            MemoryAction::Store {
+                r#type: commands::memory::MemoryType::Episodic,
+                content: "secret".to_string(),
+                tags: String::new(),
+                session_id: None,
+            },
+            MemoryAction::Recall {
+                query: Some("q".to_string()),
+                positional_query: None,
+                budget: 500,
+                session_id: None,
+                no_access_stats: false,
+            },
+            MemoryAction::Delete {
+                id: Some(1),
+                positional_id: None,
+            },
+            MemoryAction::ClearWorking,
+            MemoryAction::Gc,
+            MemoryAction::Export,
+        ];
+        for action in &blocked_actions {
+            let err = enforce_native_memory_read_only(action)
+                .expect_err("mutating or write-side-effect memory action must fail closed");
+            assert!(err
+                .to_string()
+                .contains("Security/Data-Integrity Quarantine"));
+        }
+    }
+
+    #[test]
+    fn test_validate_fail_closed_and_dag() {
+        let dir = std::env::temp_dir().join(format!(
+            "tribunal_main_validate_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+
+        let wf_file = dir.join("workflow.json");
+        std::fs::write(&wf_file, r#"{"name":"demo"}"#).expect("write workflow json");
+        let wf_err = validate_payload_or_agent_dir(
+            &dir,
+            Some((&wf_file, "workflow.json")),
+            Some(&SchemaType::Workflow),
+        )
+        .expect_err("workflow schema validation must fail closed until implemented");
+        assert!(wf_err.to_string().contains("Fail-closed"));
+
+        let skill_err = validate_payload_or_agent_dir(
+            &dir,
+            Some((&wf_file, "workflow.json")),
+            Some(&SchemaType::Skill),
+        )
+        .expect_err("skill schema validation must fail closed until implemented");
+        assert!(skill_err.to_string().contains("Fail-closed"));
+
+        let empty_mw_file = dir.join("empty_mw.json");
+        std::fs::write(&empty_mw_file, r#"{"dispatch_micro_workers":[]}"#).expect("write empty mw");
+        assert!(validate_payload_or_agent_dir(
+            &dir,
+            Some((&empty_mw_file, "empty_mw.json")),
+            Some(&SchemaType::MicroWorker),
+        )
+        .is_err());
+
+        let valid_dag = dir.join("valid_dag.json");
+        std::fs::write(
+            &valid_dag,
+            r#"{"tasks":[{"id":"t1","agent":"security-auditor","goal":"audit","deps":[]}]}"#,
+        )
+        .expect("write valid dag");
+        let (dag_val, _) = validate_payload_or_agent_dir(
+            &dir,
+            Some((&valid_dag, "valid_dag.json")),
+            Some(&SchemaType::Dag),
+        )
+        .expect("valid DAG payload should pass");
+        assert_eq!(dag_val["valid"], true);
+
+        let bad_dag = dir.join("bad_dag.json");
+        std::fs::write(
+            &bad_dag,
+            r#"{"tasks":[{"id":"t1","agent":"Bad Agent!","goal":"audit"}]}"#,
+        )
+        .expect("write bad dag");
+        assert!(validate_payload_or_agent_dir(
+            &dir,
+            Some((&bad_dag, "bad_dag.json")),
+            Some(&SchemaType::Dag),
+        )
+        .is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_status_in_root_containment_and_markdown_counting() {
+        let root = std::env::temp_dir().join(format!(
+            "tribunal_main_status_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let agent_dir = root.join(".agent");
+        for sub in ["workflows", "skills", "scripts", "rules"] {
+            std::fs::create_dir_all(agent_dir.join(sub)).expect("create subdir");
+        }
+        std::fs::create_dir_all(agent_dir.join("agents").join("nested")).expect("create nested agents");
+        std::fs::write(agent_dir.join("rules").join("GEMINI.md"), "# Rules").expect("write GEMINI");
+        std::fs::write(agent_dir.join("agents").join("README.md"), "# Ignore").expect("write README");
+        std::fs::write(agent_dir.join("agents").join("index.md"), "# Ignore").expect("write index");
+        std::fs::write(agent_dir.join("agents").join("orchestrator.md"), "# A1").expect("write A1");
+        std::fs::write(
+            agent_dir.join("agents").join("nested").join("reviewer.md"),
+            "# A2",
+        )
+        .expect("write A2");
+
+        let status = status_in_root(&root, ".").expect("status inside root should succeed");
+        assert_eq!(status["installed"], true);
+        assert_eq!(status["agents"], 2);
+        assert!(status_in_root(&root, "../outside").is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_min_context_in_root_containment() {
+        let root = std::env::temp_dir().join(format!(
+            "tribunal_main_minctx_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).expect("create root");
+        std::fs::write(root.join("sample.txt"), "line1  \n\nline2\n").expect("write sample");
+
+        let val = min_context_in_root(&root, "sample.txt", None).expect("contained file succeeds");
+        assert_eq!(val["minified_lines"], 2);
+        assert!(min_context_in_root(&root, "../escape.txt", None).is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

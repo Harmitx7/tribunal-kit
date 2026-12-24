@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { MetaAssuranceEngine, CIRCUIT_STATES } = require('../../src/evolution/meta_assurance');
-const { WalTransactionManager } = require('../../src/evolution/wal_transaction_manager');
+const TransactionManager = require('../../src/execution/transaction_manager');
 
 describe('MetaAssuranceEngine — Autonomous Governance & Circuit Breaker', () => {
   let tmpDir;
@@ -25,7 +25,7 @@ describe('MetaAssuranceEngine — Autonomous Governance & Circuit Breaker', () =
       windowSize: 10,
       minTransactions: 5,
     });
-    wal = new WalTransactionManager({ agentDir: tmpDir });
+    wal = new TransactionManager({ agentDir: tmpDir });
   });
 
   afterEach(() => {
@@ -47,6 +47,7 @@ describe('MetaAssuranceEngine — Autonomous Governance & Circuit Breaker', () =
     // Generate 4 commits and 1 rollback (20% rollback ratio)
     for (let i = 0; i < 4; i++) {
       const tx = wal.beginTransaction(`skill-${i}`);
+      wal.prepareTransaction(tx.txId);
       wal.commitTransaction(tx.txId);
     }
     const abortTx = wal.beginTransaction('skill-abort');
@@ -64,6 +65,7 @@ describe('MetaAssuranceEngine — Autonomous Governance & Circuit Breaker', () =
   test('automatically trips circuit breaker (TRIPPED) when rollback ratio exceeds 50% across minTransactions', () => {
     // Generate 1 commit and 5 rollbacks (83% rollback ratio)
     const commitTx = wal.beginTransaction('skill-ok');
+    wal.prepareTransaction(commitTx.txId);
     wal.commitTransaction(commitTx.txId);
 
     for (let i = 0; i < 5; i++) {

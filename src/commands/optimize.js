@@ -7,16 +7,14 @@ exports.cmdOptimizeSkill = cmdOptimizeSkill;
 
 const fs = __importDefault(require('fs'));
 const path = __importDefault(require('path'));
-const os = __importDefault(require('os'));
 const https = __importDefault(require('https'));
-const { execFileSync, spawnSync } = require('child_process');
+const { execFileSync } = require('child_process');
 const logger = require('../utils/logger');
 const helpers = require('../utils/helpers');
 const { WorktreeSandbox } = require('../evaluation/worktree_sandbox');
 const {
   createEvolutionProposal,
   saveEvolutionProposal,
-  approveEvolutionProposal,
 } = require('../evolution/engine');
 const {
   recordRejection,
@@ -129,33 +127,6 @@ async function callLlmApi(prompt, provider, apiKey) {
   return null;
 }
 
-// ── Core Binary Resolver ─────────────────────────────────────────────────────
-function getCoreBinaryPath(targetDir) {
-  const isWindows = os.default.platform() === 'win32';
-  const ext = isWindows ? '.exe' : '';
-
-  // Dev build target checks
-  const devPath = path.default.resolve(targetDir, 'target', 'release', `tribunal-core${ext}`);
-  if (fs.default.existsSync(devPath)) return devPath;
-
-  const debugPath = path.default.resolve(targetDir, 'target', 'debug', `tribunal-core${ext}`);
-  if (fs.default.existsSync(debugPath)) return debugPath;
-
-  // Production npm package checks
-  const pkgName = `@tribunal-kit/core-${os.default.platform()}-${os.default.arch()}`;
-  try {
-    const pkgPath = require.resolve(`${pkgName}/package.json`);
-    const binPath = path.default.resolve(path.default.dirname(pkgPath), `bin/tribunal-core${ext}`);
-    if (fs.default.existsSync(binPath)) return binPath;
-  } catch (err) {
-    if (err && err.code !== 'MODULE_NOT_FOUND') {
-      logger.warn(`Unexpected error resolving package ${pkgName}: ${err.message}`);
-    }
-  }
-
-  return null;
-}
-
 // ── Main Optimizer Command ───────────────────────────────────────────────────
 async function cmdOptimizeSkill(flags, processArgs, quiet = false) {
   const targetDir = flags.path ? path.default.resolve(flags.path) : process.cwd();
@@ -177,18 +148,16 @@ async function cmdOptimizeSkill(flags, processArgs, quiet = false) {
     process.exit(1);
   }
 
-  // Resolve Core Binary
-  const binPath = getCoreBinaryPath(targetDir);
-  if (!binPath) {
-    logger.err(
-      "tribunal-core binary not found. Run 'cargo build --release' or install the core package.",
-    );
+  // Parse loop parameters and enforce strict skill-directory containment on --target
+  const skillName = flags.target || 'project-idioms';
+  const { validateSkillTarget, applyBoundedSkillEdits } = require('./native');
+  let skillPath;
+  try {
+    skillPath = validateSkillTarget(path.default.join(skillName, 'SKILL.md'), targetDir);
+  } catch (err) {
+    logger.err(`Security Violation: ${err.message}`);
     process.exit(1);
   }
-
-  // Parse loop parameters
-  const skillName = flags.target || 'project-idioms';
-  const skillPath = path.default.join(agentDest, 'skills', skillName, 'SKILL.md');
 
   if (!fs.default.existsSync(skillPath)) {
     logger.err(`Target skill file not found: ${skillPath}`);
@@ -226,6 +195,7 @@ async function cmdOptimizeSkill(flags, processArgs, quiet = false) {
 
   const useSandbox = flags.sandbox === true || (flags.sandbox !== false && !flags['no-sandbox']);
 
+  const initialSkillText = currentSkillText;
   if (useSandbox) {
     logger.log(`  ${logger.c('cyan', '⊘')} Initializing ephemeral WorktreeSandbox...`);
     sandbox = new WorktreeSandbox({ repoRoot: targetDir });
@@ -233,6 +203,10 @@ async function cmdOptimizeSkill(flags, processArgs, quiet = false) {
     runDir = sandbox.worktreePath;
     runSkillPath = path.default.join(runDir, '.agent', 'skills', skillName, 'SKILL.md');
     logger.log(`  ${logger.c('green', '✔')} Sandbox active: ${logger.bold(sandbox.branch)}`);
+  } else {
+    logger.warn(
+      `  ${logger.c('yellow', '⚠')} --no-sandbox enabled: trial edits execute on workspace during evaluation and will be restored pre-Human Gate.`,
+    );
   }
 
   try {
@@ -343,53 +317,20 @@ Each edit must follow this schema:
         continue;
       }
 
-      const filteredJson = JSON.stringify(validEdits);
-
-      // 3. Invoke Rust binary for optimizing step
+      // 3. Apply bounded SkillOpt edits via authoritative containment-hardened JS handler
       logger.log(
-        `    ${logger.c('gray', '●')} Merging and applying bounded edits via Rust Core...`,
+        `    ${logger.c('gray', '●')} Merging and applying bounded edits via SkillOpt engine...`,
       );
-      let optResultStr = '';
-      try {
-        const tempFile = path.default.join(os.default.tmpdir(), `edits-${Date.now()}.json`);
-        fs.default.writeFileSync(tempFile, filteredJson, 'utf8');
-
-        const result = spawnSync(
-          binPath,
-          [
-            'optimize-step',
-            '--skill-path',
-            runSkillPath,
-            '--edits-json',
-            filteredJson,
-            '--budget',
-            String(editBudget),
-          ],
-          { encoding: 'utf8', cwd: runDir, stdio: 'pipe' },
-        );
-
-        if (result.error) {
-          throw result.error;
-        }
-        optResultStr = result.stdout || '';
-
-        try {
-          fs.default.unlinkSync(tempFile);
-        } catch (err) {
-          if (err && err.code !== 'ENOENT') {
-            logger.warn(`Failed to cleanup temp file at ${tempFile}: ${err.message}`);
-          }
-        }
-      } catch (e) {
-        logger.err(`    ✖ Rust Core optimization failed: ${e.message}`);
-        continue;
-      }
-
       let optReport;
       try {
-        optReport = JSON.parse(optResultStr.trim());
-      } catch (err) {
-        logger.err(`    ✖ Failed to parse Rust Core optimizer output: ${err.message}`);
+        optReport = applyBoundedSkillEdits(
+          path.default.join(skillName, 'SKILL.md'),
+          validEdits,
+          editBudget,
+          runDir,
+        );
+      } catch (e) {
+        logger.err(`    ✖ SkillOpt edit step failed: ${e.message}`);
         continue;
       }
 
@@ -478,25 +419,27 @@ Each edit must follow this schema:
 
     if (bestScore > 0 && stagedProposal) {
       if (flags.autoPromote) {
-        approveEvolutionProposal(stagedProposal.proposal_id, 'AutoPromote CI Gate', agentDest);
-        fs.default.writeFileSync(skillPath, currentSkillText, 'utf8');
-        logger.ok(`  ${logger.c('green', '✔')} Auto-promoted certified skill to ${skillPath}`);
-      } else {
-        logger.log(
-          `  ${logger.c('yellow', '⚡')} Evolution proposal staged: ${logger.bold(stagedProposal.proposal_id)}`,
-        );
-        logger.log(
-          `  ${logger.c('gray', '●')} Human Gate active: Workspace skill unchanged. To approve and apply:`,
-        );
-        logger.log(
-          `    ${logger.c('white', `npx tribunal-kit learn --approve ${stagedProposal.proposal_id}`)}`,
+        logger.warn(
+          `  ${logger.c('yellow', '⚠')} Unattended --autoPromote disabled by Human Gate policy. Proposal staged as EVAL_PASSED_AWAITING_HUMAN.`,
         );
       }
+      logger.log(
+        `  ${logger.c('yellow', '⚡')} Evolution proposal staged: ${logger.bold(stagedProposal.proposal_id)}`,
+      );
+      logger.log(
+        `  ${logger.c('gray', '●')} Human Gate active: Workspace skill unchanged. To approve and apply:`,
+      );
+      logger.log(
+        `    ${logger.c('white', `npx tribunal-kit learn --approve ${stagedProposal.proposal_id}`)}`,
+      );
     }
   } finally {
     if (sandbox) {
       await sandbox.destroy();
       logger.log(`  ${logger.c('gray', '●')} Ephemeral WorktreeSandbox cleaned up.`);
+    } else if (fs.default.existsSync(skillPath)) {
+      fs.default.writeFileSync(skillPath, initialSkillText, 'utf8');
+      logger.log(`  ${logger.c('gray', '●')} Pre-gate host skill restored (--no-sandbox evaluation reverted).`);
     }
   }
 

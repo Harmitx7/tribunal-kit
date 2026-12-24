@@ -1,125 +1,70 @@
 ---
 name: to-spring-or-not-to-spring
-description: 'Use when implementing, optimizing, and timing 60fps/120fps to spring or not to spring animations, transitions, gesture physics, and reduced-motion fallbacks.'
-version: 6.0.0
-last-updated: 2026-09-29
-skills:
-  - motion-engineering
-  - framer-motion-expert
-  - 60fps-animation
-tools: Read, Grep, Glob, Bash, Edit, Write
-scripts-binding:
-  - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
-inputs:
-  task: 'string'
-  target_file: 'string'
-outputs:
-  result: 'string'
-  verification_status: 'boolean'
+description: 'Selects between spring physics (stiffness, damping, mass or duration/bounce) and cubic-bezier easing curves across gestures, toggles, overlays, presses, and route transitions with reduced-motion parity.'
+version: 1.0.0
+last-updated: 2026-12-21
 trigger:
-  - 'spring'
-  - 'not'
+  - 'spring vs easing'
+  - 'cubic-bezier'
+  - 'stiffness damping'
+  - 'spring physics'
+  - 'to spring'
+references:
+  - references/domains/motion/motion-performance.md
 ---
 
-# To Spring or Not to Spring — Motion Physics Decision Matrix
+# Spring Physics vs. Cubic-Bezier Easing
 
-## Mandatory Pre-Flight Context Inspection
+Decision framework for choosing between physics-based springs and duration-timed easing curves so UI motion feels responsive, interruptible, and physically coherent without unnecessary JS runtime weight.
 
-Before reading, generating, or refactoring code in the `to-spring-or-not-to-spring` domain, inspect these 5 critical parameters:
+## Scope & Activation Boundaries
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Activate when:** Deciding whether an interaction needs spring physics vs. a CSS/WAAPI `cubic-bezier` curve, tuning `stiffness`/`damping`/`mass` (or `duration`/`bounce`), or matching transition curves to interaction frequency.
+- **Do NOT activate when:** Profiling WebGPU compute passes (`webgpu-performance`), wiring GSAP plugin syntax (`gsap-plugins`), or performing a full diff audit (`review-animations`).
 
-## Activation Boundaries
+## Decision Matrix: Spring vs. Easing Curve
 
-- **Activate when:** Use when implementing, optimizing, and timing 60fps/120fps to spring or not to spring animations, transitions, gesture physics, and reduced-motion fallbacks.
-- **DO NOT activate when:** The task falls outside the `to-spring-or-not-to-spring` domain or is managed by a different dedicated specialist agent.
+| Interaction Pattern | Choice | Rationale & Baseline Config |
+| :--- | :--- | :--- |
+| Drag, swipe, pull-to-refresh, bottom sheet flick | **Spring (Always)** | Inherits pointer release velocity (`velocity`) and retargets mid-flight cleanly (`stiffness: 320, damping: 32, mass: 1`) |
+| Toggle switch thumb, shared-element tab pill (`layoutId`), reorderable list | **Spring (Crisp)** | Frequent state flips often get interrupted mid-transition (`stiffness: 480, damping: 36` or `duration: 0.28, bounce: 0`) |
+| Tactile button press (`:active`) | **CSS Curve** | Instantaneous feedback; springs add unnecessary JS overhead (`transform 100ms cubic-bezier(0.2, 0, 0, 1)`) |
+| Dropdown, tooltip, popover | **CSS Curve** | Predictable sub-200ms settle anchored to trigger (`150ms cubic-bezier(0.22, 1, 0.36, 1)`) |
+| Modal / drawer entrance & exit | **CSS Curve** | Asymmetric timing: deliberate enter (`220ms cubic-bezier(0.16, 1, 0.3, 1)`), snappier exit (`160ms ease-out`) |
+| Route / tab crossfade | **CSS Curve** | Clean opacity transition without spatial bounce (`180ms ease-out`) |
+| Milestone badge / playful celebration | **Spring (Damped Bounce)** | Rare delight moment where subtle overshoot earns attention (`duration: 0.45, bounce: 0.25`) |
+| 100+/day keyboard shortcuts, command palette selection | **Neither (0ms)** | Motion on high-frequency keyboard paths creates perceived input lag |
 
-## 🔁 Multi-Pass Execution Protocol
+## Translating Spring Parameters
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+Two common representations exist across motion engines:
 
----
+1. **Physical model (`stiffness`, `damping`, `mass`):**
+   - **Stiffness (`150–550`):** Higher stiffness snaps faster (`450+` crisp UI, `180–260` larger sheets).
+   - **Damping (`18–40`):** Controls friction. Under-damped (`12–18`) bounces visibly; critically damped (`30–38` at `stiffness: 350–450`) settles cleanly with zero wobble.
+   - **Mass (`0.6–1.5`):** Scales perceived weight; keeping `mass: 1` (or `0.8` for micro-UI) avoids sluggish overshoot.
+2. **Perceptual model (`duration` + `bounce`, Apple/Motion style):**
+   - Easier to coordinate with surrounding UI timing: e.g. `{ type: 'spring', duration: 0.35, bounce: 0.15 }`.
+   - Keep `bounce` in `0`–`0.25` for product UI; reserve `>0.3` strictly for rare playful moments.
 
-## 🛠️ Technical Architecture & Reference Recipes
+## Standard Cubic-Bezier Palette
 
----
+When CSS transitions or WAAPI suffice (no pointer velocity handoff needed):
 
-## Spring vs Duration Decision Matrix
+- **Sharp UI entrance/exit (`ease-out`):** `cubic-bezier(0.22, 1, 0.36, 1)` or `cubic-bezier(0.16, 1, 0.3, 1)` — fast initial response, smooth deceleration.
+- **On-screen repositioning (`ease-in-out`):** `cubic-bezier(0.65, 0, 0.35, 1)` — balanced acceleration and deceleration for elements already visible.
+- **Avoid `ease-in` on UI:** Delays initial visual response while the user is waiting for confirmation.
 
-| Motion Scenario                                      | Use Spring Physics?   | Recommended Parameters / Curve                                               |
-| ---------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------- |
-| **Interruptible Gestures** (Drag, Swipe, Sheet pull) | ✅ **ALWAYS**         | `type: "spring", stiffness: 300, damping: 30` (adapts to drag velocity)      |
-| **Button Press Feedback** (`:active`)                | ❌ **NO (Use Curve)** | `transition: transform 120ms cubic-bezier(0.2, 0, 0, 1)`                     |
-| **Modal / Dialog Entrance**                          | ❌ **NO (Use Curve)** | `transition: all 220ms cubic-bezier(0.16, 1, 0.3, 1)`                        |
-| **Badge Bouncing / Celebration**                     | ✅ **YES**            | `type: "spring", stiffness: 400, damping: 15` (intentional overshoot bounce) |
-| **Page / Route Transitions**                         | ❌ **NO (Use Curve)** | `transition: opacity 200ms ease-out`                                         |
-| **Toggle Switch Flip**                               | ✅ **YES**            | `type: "spring", stiffness: 500, damping: 35` (crisp snap without wobble)    |
+## Capability & Reduced-Motion Fallbacks
 
----
+- **CSS-only fallback:** If no spring library (Motion, React Spring, GSAP) is installed, do not add a runtime dependency solely for a toggle or modal — use a crisp `cubic-bezier` CSS transition (or CSS `linear(...)` timing function where supported, with `cubic-bezier` fallback).
+- **Reduced-motion rule:** Under `prefers-reduced-motion: reduce`, replace bouncy/spatial springs and sliding curves with instant state transitions or short (`120ms`) opacity-only crossfades — zero overshoot, zero large translations.
+- **Perpetual oscillation guard:** Never deploy springs with `damping <= 0` or sub-threshold `restDelta` that keep `requestAnimationFrame` spinning indefinitely.
 
-## 3 Core Spring Parameters
+## Verification Checklist
 
-1. **Stiffness** (Rigidity): High stiffness ($400+$) = snappy and tight; Low stiffness ($100$) = slow and lazy.
-2. **Damping** (Friction): High damping ($30+$) = zero overshoot bounce; Low damping ($10$) = heavy oscillating bounce.
-3. **Mass** (Weight): Higher mass ($2.0$) = feels heavy with momentum inertia.
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern             | What AI Commonly Does Wrong                                           | What Is Actually Correct                                            |
-| :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------ |
-| **The Instant Pop Trap** | Conditionally unmounting elements without animated interpolation      | Use AnimatePresence or coordinate morphs with continuous geometry   |
-| **Layout Thrashing**     | Animating width, height, top, or left inside animation loops          | Animate composite-only transform (translate3d, scale) and opacity   |
-| **Sluggish Duration**    | Setting micro-interaction transitions to 600ms+ causing interface lag | Cap interactive feedback at 160ms–240ms with snappy ease-out curves |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `motion-reviewer` · `ui-ux-auditor`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Does animation maintain 60fps/120fps using transform (translate3d, scale) and opacity?
-✅ Is optical mass conserved across state interpolations without volume collapse?
-✅ Is duration capped within micro-interaction budgets (150ms–280ms)?
-✅ Is prefers-reduced-motion respected with graceful instant fallbacks?
-✅ Did I prevent layout thrashing and continuous geometry mutations?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- Gestural/velocity-driven interactions use springs or interruptible velocity handoffs; static UI transitions stay lightweight CSS `cubic-bezier` curves.
+- Product UI springs remain critically/near-critically damped (`bounce <= 0.25`) without distracting wobble.
+- Micro-interaction curves finish within `100ms–250ms` and avoid `ease-in` for entrances.
+- No spring library is installed unnecessarily when CSS transitions meet the requirement.
+- `@media (prefers-reduced-motion: reduce)` eliminates overshoot and translation motion.

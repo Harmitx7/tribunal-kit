@@ -1153,8 +1153,15 @@ describe('Tribunal Kit — Skill Intelligence Engine (Phase 2 & Phase 3)', () =>
   // ============================================================================
 
   describe('Phase 5.1 & 5.2: Memory Schema, Provenance & Trust Progression', () => {
-    test('creates canonical memory record with all required schema fields', () => {
-      const rec = createMemoryRecord({
+    test('creates canonical memory record with all required schema fields and signed verification', () => {
+      const crypto = require('crypto');
+      const {
+        buildMemoryVerificationPayload,
+        resolveMemoryWorkspaceId,
+      } = require('../../.agent/scripts/engineering_memory');
+
+      // Unsigned claimed VERIFIED record must safely downgrade to OBSERVED advisory
+      const unverified = createMemoryRecord({
         type: MEMORY_TYPES.PATTERN,
         title: 'Advisory Lock Serialization',
         content: 'Postgres advisory lock serializes balance mutations across pods.',
@@ -1166,6 +1173,59 @@ describe('Tribunal Kit — Skill Intelligence Engine (Phase 2 & Phase 3)', () =>
         provenance: PROVENANCE_TYPES.VERIFIED_IMPLEMENTATION,
         status: TRUST_STATES.VERIFIED,
       });
+      expect(unverified.status).toBe(TRUST_STATES.OBSERVED);
+      expect(unverified.authoritative).toBe(false);
+
+      // Signed non-agent empirical proof grants VERIFIED trust
+      const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+      const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+      const wsId = resolveMemoryWorkspaceId(process.cwd());
+      const issuedAt = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 60000).toISOString();
+      const draft = {
+        id: 'mem_schema_signed_1',
+        type: MEMORY_TYPES.PATTERN,
+        title: 'Advisory Lock Serialization',
+        content: 'Postgres advisory lock serializes balance mutations across pods.',
+        provenance: PROVENANCE_TYPES.VERIFIED_IMPLEMENTATION,
+      };
+      const payload = buildMemoryVerificationPayload(draft, 'ci-runner-1', {
+        verificationId: 'ver-schema-1',
+        recordId: draft.id,
+        verifierRole: 'ci_runner',
+        verificationMode: 'DETERMINISTIC_CI_GATE',
+        workspaceId: wsId,
+        issuedAt,
+        expiresAt,
+      });
+      const signature = crypto.sign(null, payload, privateKey).toString('base64');
+
+      const rec = createMemoryRecord(
+        {
+          ...draft,
+          concepts: ['concurrency-control', 'database-design'],
+          domains: ['backend', 'database'],
+          evidence: [
+            { type: PROVENANCE_TYPES.AUTOMATED_TEST, source: 'Concurrency stress test passed' },
+          ],
+          status: TRUST_STATES.VERIFIED,
+          verificationProof: {
+            verificationId: 'ver-schema-1',
+            recordId: draft.id,
+            verifierId: 'ci-runner-1',
+            verifierRole: 'ci_runner',
+            verificationMode: 'DETERMINISTIC_CI_GATE',
+            workspaceId: wsId,
+            issuedAt,
+            expiresAt,
+            signature,
+          },
+        },
+        {
+          verificationPublicKey: pubPem,
+          workspaceId: wsId,
+        },
+      );
 
       expect(rec.id).toBeDefined();
       expect(rec.type).toBe('pattern');
@@ -1180,9 +1240,16 @@ describe('Tribunal Kit — Skill Intelligence Engine (Phase 2 & Phase 3)', () =>
       expect(rec.last_verified_at).toBeDefined();
       expect(rec.usage_count).toBe(0);
       expect(rec.status).toBe('VERIFIED');
+      expect(rec.authoritative).toBe(true);
     });
 
-    test('progresses trust states from UNVERIFIED to REPEATEDLY_VERIFIED with empirical evidence', () => {
+    test('progresses trust states from UNVERIFIED to REPEATEDLY_VERIFIED only with signed empirical evidence', () => {
+      const crypto = require('crypto');
+      const {
+        buildMemoryVerificationPayload,
+        resolveMemoryWorkspaceId,
+      } = require('../../.agent/scripts/engineering_memory');
+
       const rec = createMemoryRecord({
         title: 'Cache Stampede Mitigation',
         content: 'Probabilistic early expiration prevents cache thundering herd.',
@@ -1192,18 +1259,68 @@ describe('Tribunal Kit — Skill Intelligence Engine (Phase 2 & Phase 3)', () =>
 
       expect(rec.status).toBe(TRUST_STATES.OBSERVED);
 
-      // First successful execution
-      const eval1 = evaluateMemoryHypothesisWithCurrentEvidence(rec, {
+      // Unsigned execution signal cannot promote OBSERVED -> VERIFIED
+      const evalUnsigned = evaluateMemoryHypothesisWithCurrentEvidence(rec, {
         strength: 'STRONG',
         test_results: [{ status: 'PASS', passed: true }],
       });
+      expect(evalUnsigned.verified).toBe(false);
+      expect(evalUnsigned.decision).toBe('RETAIN_UNVERIFIED_ADVISORY');
+      expect(rec.status).toBe(TRUST_STATES.OBSERVED);
+
+      const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+      const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+      const wsId = resolveMemoryWorkspaceId(process.cwd());
+      const makeProof = vid => {
+        const issuedAt = new Date().toISOString();
+        const expiresAt = new Date(Date.now() + 60000).toISOString();
+        const payload = buildMemoryVerificationPayload(rec, 'ci-bench-runner', {
+          verificationId: vid,
+          recordId: rec.id,
+          verifierRole: 'benchmark_harness',
+          verificationMode: 'BENCHMARK_HARNESS',
+          workspaceId: wsId,
+          issuedAt,
+          expiresAt,
+        });
+        return {
+          verificationId: vid,
+          recordId: rec.id,
+          verifierId: 'ci-bench-runner',
+          verifierRole: 'benchmark_harness',
+          verificationMode: 'BENCHMARK_HARNESS',
+          workspaceId: wsId,
+          issuedAt,
+          expiresAt,
+          signature: crypto.sign(null, payload, privateKey).toString('base64'),
+        };
+      };
+
+      // First cryptographically verified execution
+      const eval1 = evaluateMemoryHypothesisWithCurrentEvidence(
+        rec,
+        {
+          strength: 'STRONG',
+          test_results: [{ status: 'PASS', passed: true }],
+          verificationProof: makeProof('ver-prog-1'),
+        },
+        { verificationPublicKey: pubPem, workspaceId: wsId },
+      );
       expect(eval1.verified).toBe(true);
       expect(rec.status).toBe(TRUST_STATES.VERIFIED);
       expect(rec.successful_usage_count).toBe(1);
 
-      // Repeated successful executions
-      evaluateMemoryHypothesisWithCurrentEvidence(rec, { test_results: [{ passed: true }] });
-      evaluateMemoryHypothesisWithCurrentEvidence(rec, { test_results: [{ passed: true }] });
+      // Repeated cryptographically verified executions
+      evaluateMemoryHypothesisWithCurrentEvidence(
+        rec,
+        { test_results: [{ passed: true }], verificationProof: makeProof('ver-prog-2') },
+        { verificationPublicKey: pubPem, workspaceId: wsId },
+      );
+      evaluateMemoryHypothesisWithCurrentEvidence(
+        rec,
+        { test_results: [{ passed: true }], verificationProof: makeProof('ver-prog-3') },
+        { verificationPublicKey: pubPem, workspaceId: wsId },
+      );
       expect(rec.status).toBe(TRUST_STATES.REPEATEDLY_VERIFIED);
       expect(rec.successful_usage_count).toBe(3);
     });

@@ -59,7 +59,13 @@ function verifyModelFileHash(filePath, expectedHash) {
 }
 
 function getLayaDir() {
-  return path.join(os.homedir(), '.tribunal-kit', 'laya');
+  if (process.env.TRIBUNAL_LAYA_DIR) {
+    return path.resolve(process.env.TRIBUNAL_LAYA_DIR);
+  }
+  const home =
+    (process.env.NODE_ENV === 'test' && (process.env.HOME || process.env.USERPROFILE)) ||
+    os.homedir();
+  return path.join(home, '.tribunal-kit', 'laya');
 }
 
 function getConfigPath() {

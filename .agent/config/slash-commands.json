@@ -63,7 +63,7 @@
     },
     {
       "name": "/skill",
-      "description": "Load a specific skill on-demand from the 185-skill library.",
+      "description": "Load a specific skill on-demand from the 403-skill library.",
       "usage": "/skill <skill_name>",
       "examples": ["/skill react-specialist", "/skill python-pro", "/skill nextjs-react-expert"]
     },
@@ -119,7 +119,7 @@
     },
     {
       "name": "/intensity",
-      "description": "Set Tribunal enforcement intensity level.",
+      "description": "Host-only prompt directive for conversational strictness (does not invoke a standalone CLI/workflow execution gate).",
       "usage": "/intensity <level>",
       "options": {
         "lite": "Core anti-hallucination only. Fast, minimal overhead.",

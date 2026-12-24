@@ -10,6 +10,7 @@ const { createFixture } = require('./skill_fixture_engine');
 const { observeExecution, hashObservation } = require('./skill_observation_engine');
 const { resolveExpectations, compareObservation } = require('./skill_expectation_engine');
 const { createReviewPackage } = require('./skill_human_validation');
+const { parseContract } = require('./skill_contract_engine');
 
 // ─── Evidence Trust Hierarchy ───────────────────────────────────────────────
 const TRUST_LEVELS = {
@@ -45,7 +46,7 @@ const VALID_TRANSITIONS = {
   READY_FOR_EXECUTION: ['EXECUTING'],
   EXECUTING: ['OBSERVED', 'FAILED', 'QUARANTINED'],
   OBSERVED: ['REPEATABILITY_PENDING', 'FAILED'],
-  REPEATABILITY_PENDING: ['CERTIFIED', 'FAILED', 'QUARANTINED'],
+  REPEATABILITY_PENDING: ['CERTIFIED', 'AWAITING_VALIDATION', 'FAILED', 'QUARANTINED'],
   CERTIFIED: ['STALE', 'QUARANTINED'],
   FAILED: ['EVIDENCE_FOUND', 'QUARANTINED'], // allow re-evaluation with new evidence
   QUARANTINED: [],
@@ -120,8 +121,8 @@ function deduplicateEvidence(evidenceItems) {
 }
 
 // ─── Discovery ──────────────────────────────────────────────────────────────
-function discoverEvidenceForSkill(skillName, skillRaw) {
-  const agentDir = path.join(__dirname, '..');
+function discoverEvidenceForSkill(skillName, skillRaw, customAgentDir) {
+  const agentDir = customAgentDir ? path.resolve(customAgentDir) : path.join(__dirname, '..');
   const repoRoot = path.join(agentDir, '..');
   const sources = [];
 
@@ -274,17 +275,31 @@ function classifyRepeatability(executionResults) {
 }
 
 // ─── Full Pipeline ──────────────────────────────────────────────────────────
-function acquireEvidenceForSkill(skillName) {
-  const agentDir = path.join(__dirname, '..');
-  const skills = loadSkills(agentDir);
-  const skill = skills.find(s => s.name === skillName);
-  if (!skill) return { skill: skillName, status: 'NOT_FOUND' };
+function acquireEvidenceForSkill(skillName, options = {}) {
+  const agentDir = options.agentDir ? path.resolve(options.agentDir) : path.join(__dirname, '..');
+  const runExecutor =
+    typeof options.executor === 'function' ? options.executor : executeSandboxed;
+  const skills = loadSkills(agentDir, { noCache: Boolean(options.agentDir) });
+  const rawSkill = skills.find(s => s.name === skillName);
+  if (!rawSkill) return { skill: skillName, status: 'NOT_FOUND' };
+
+  const parsed =
+    (!rawSkill.verification || !rawSkill.behavior) && rawSkill.content
+      ? parseContract(rawSkill.content.replace(/\r\n/g, '\n')).contract
+      : null;
+  const skill = parsed
+    ? {
+        ...rawSkill,
+        verification: rawSkill.verification || parsed.verification,
+        behavior: rawSkill.behavior || parsed.behavior,
+      }
+    : rawSkill;
 
   const classification = classifySkill(skillName, skill);
   let certState = 'UNPROVABLE';
 
   // Step 1: Discover evidence
-  const evidenceSources = discoverEvidenceForSkill(skillName, skill);
+  const evidenceSources = discoverEvidenceForSkill(skillName, skill, agentDir);
   if (evidenceSources.length === 0) {
     return { skill: skillName, state: certState, evidence_count: 0, scenarios: [] };
   }
@@ -331,7 +346,7 @@ function acquireEvidenceForSkill(skillName) {
           structural: { status: 'CERTIFIED' },
           behavioral: { status: 'UNPROVABLE' },
           safety: { status: 'CERTIFIED' },
-          overall: { status: 'PARTIAL' },
+          overall: { status: 'REFERENCE_ONLY' },
         },
       };
     }
@@ -363,7 +378,7 @@ function acquireEvidenceForSkill(skillName) {
   const scenarioResults = [];
 
   for (const scenario of independentScenarios) {
-    const execResults = executeSandboxed(skillName, scenario);
+    const execResults = runExecutor(skillName, scenario);
     allExecutionResults.push(...execResults);
 
     const repeatability = classifyRepeatability(execResults);
@@ -407,8 +422,9 @@ function acquireEvidenceForSkill(skillName) {
     const t8 = transition(certState, 'CERTIFIED');
     finalState = t8.success ? 'CERTIFIED' : 'FAILED';
   } else if (verifiedScenarios.length > 0) {
-    // Partial — some scenarios verified, some not
-    finalState = 'REPEATABILITY_PENDING'; // stays pending
+    // Partial repeatability routes to settled AWAITING_VALIDATION (HUMAN_REQUIRED)
+    const t8 = transition(certState, 'AWAITING_VALIDATION');
+    finalState = t8.success ? 'AWAITING_VALIDATION' : 'FAILED';
   } else {
     const t8 = transition(certState, 'FAILED');
     finalState = t8.success ? 'FAILED' : certState;
@@ -428,16 +444,26 @@ function acquireEvidenceForSkill(skillName) {
     certification: {
       structural: { status: 'CERTIFIED' },
       behavioral: {
-        status: finalState === 'CERTIFIED' ? 'VERIFIED' : coverage > 0 ? 'PARTIAL' : 'UNPROVABLE',
+        status:
+          finalState === 'CERTIFIED'
+            ? 'VERIFIED'
+            : coverage > 0
+              ? 'PARTIAL_HUMAN_REQUIRED'
+              : 'UNPROVABLE',
         coverage,
         verified_behaviors: verifiedScenarios.map(s => s.scenario_id),
         unverified_behaviors: scenarioResults
-          .filter(r => r.comparison !== 'PASS')
+          .filter(r => r.comparison !== 'PASS' || r.repeatability !== 'DETERMINISTIC')
           .map(s => s.scenario_id),
       },
       safety: { status: 'CERTIFIED' },
       overall: {
-        status: finalState === 'CERTIFIED' ? 'CERTIFIED' : coverage > 0 ? 'PARTIAL' : 'UNPROVABLE',
+        status:
+          finalState === 'CERTIFIED'
+            ? 'BEHAVIORALLY_CERTIFIED'
+            : finalState === 'AWAITING_VALIDATION'
+              ? 'HUMAN_REQUIRED'
+              : 'UNPROVABLE',
       },
     },
     scenario_results: scenarioResults,

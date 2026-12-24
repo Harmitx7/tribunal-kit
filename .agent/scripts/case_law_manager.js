@@ -29,14 +29,21 @@ const readline = require('readline');
 // ── Colours ──────────────────────────────────────────────────────────────────
 const { GREEN, YELLOW, CYAN, RED, BOLD, DIM, RESET } = require('./_colors');
 
+let ownershipLockLib = null;
+try {
+  ownershipLockLib = require('../../src/utils/ownership_lock');
+} catch {
+  ownershipLockLib = null;
+}
+
 // ── Shared Utilities ──────────────────────────────────────────────────────────
-const { findAgentDir } = require('./_utils');
+const { findAgentDir, assertWithinRoot } = require('./_utils');
 
 // ── Lazy path resolution (avoids side effects at require-time) ───────────────
 let _paths = null;
-function getPaths() {
-  if (_paths) return _paths;
-  const agentDir = findAgentDir();
+function getPaths(startDir = process.cwd()) {
+  const agentDir = findAgentDir(startDir);
+  if (_paths && _paths.AGENT_DIR === agentDir) return _paths;
   const historyDir = path.join(agentDir, 'history', 'case-law');
   const casesDir = path.join(historyDir, 'cases');
   const indexFile = path.join(historyDir, 'index.json');
@@ -126,15 +133,15 @@ function contentHash(text) {
 }
 
 // ── Index helpers ─────────────────────────────────────────────────────────────
-function ensureDirs() {
-  const { HISTORY_DIR, CASES_DIR } = getPaths();
+function ensureDirs(startDir = process.cwd()) {
+  const { HISTORY_DIR, CASES_DIR } = getPaths(startDir);
   fs.mkdirSync(HISTORY_DIR, { recursive: true });
   fs.mkdirSync(CASES_DIR, { recursive: true });
 }
 
-function loadIndex() {
-  ensureDirs();
-  const { INDEX_FILE } = getPaths();
+function loadIndex(startDir = process.cwd()) {
+  ensureDirs(startDir);
+  const { INDEX_FILE } = getPaths(startDir);
   if (fs.existsSync(INDEX_FILE)) {
     try {
       return JSON.parse(fs.readFileSync(INDEX_FILE, 'utf8'));
@@ -145,16 +152,44 @@ function loadIndex() {
   return { version: '1.0', cases: [], next_id: 1 };
 }
 
-function saveIndex(index) {
-  ensureDirs();
-  const { INDEX_FILE } = getPaths();
-  const tmp = INDEX_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(index, null, 2), 'utf8');
-  fs.renameSync(tmp, INDEX_FILE);
+function saveIndex(index, startDir = process.cwd()) {
+  ensureDirs(startDir);
+  const { HISTORY_DIR, INDEX_FILE } = getPaths(startDir);
+  assertWithinRoot(HISTORY_DIR, INDEX_FILE);
+  const payload = JSON.stringify(index, null, 2);
+  if (ownershipLockLib && typeof ownershipLockLib.writeFileAtomic === 'function') {
+    const lockHandle = ownershipLockLib.acquireOwnershipLock(`${INDEX_FILE}.lock`, {
+      ttlMs: 10000,
+      waitTimeoutMs: 5000,
+      runtime: 'node',
+      operation: 'case-law-index',
+      containmentRoot: HISTORY_DIR,
+    });
+    try {
+      ownershipLockLib.writeFileAtomic(INDEX_FILE, payload, {
+        encoding: 'utf8',
+        lockHandle,
+        containmentRoot: HISTORY_DIR,
+      });
+    } finally {
+      ownershipLockLib.releaseOwnershipLock(lockHandle);
+    }
+    return;
+  }
+  const tmp = `${INDEX_FILE}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+  try {
+    fs.writeFileSync(tmp, payload, { encoding: 'utf8', flag: 'wx' });
+    fs.renameSync(tmp, INDEX_FILE);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+    } catch {}
+    throw err;
+  }
 }
 
-function loadCase(caseId) {
-  const { CASES_DIR } = getPaths();
+function loadCase(caseId, startDir = process.cwd()) {
+  const { CASES_DIR } = getPaths(startDir);
   const p = path.join(CASES_DIR, `case-${String(caseId).padStart(4, '0')}.json`);
   if (!fs.existsSync(p)) return null;
   try {
@@ -164,10 +199,40 @@ function loadCase(caseId) {
   }
 }
 
-function saveCase(caseRecord) {
-  const { CASES_DIR } = getPaths();
-  const p = path.join(CASES_DIR, `case-${String(caseRecord.id).padStart(4, '0')}.json`);
-  fs.writeFileSync(p, JSON.stringify(caseRecord, null, 2), 'utf8');
+function saveCase(caseRecord, startDir = process.cwd()) {
+  ensureDirs(startDir);
+  const { CASES_DIR, HISTORY_DIR, INDEX_FILE } = getPaths(startDir);
+  const p = assertWithinRoot(CASES_DIR, path.join(CASES_DIR, `case-${String(caseRecord.id).padStart(4, '0')}.json`));
+  const payload = JSON.stringify(caseRecord, null, 2);
+  if (ownershipLockLib && typeof ownershipLockLib.writeFileAtomic === 'function') {
+    const lockHandle = ownershipLockLib.acquireOwnershipLock(`${INDEX_FILE}.lock`, {
+      ttlMs: 10000,
+      waitTimeoutMs: 5000,
+      runtime: 'node',
+      operation: 'case-law-case',
+      containmentRoot: HISTORY_DIR,
+    });
+    try {
+      ownershipLockLib.writeFileAtomic(p, payload, {
+        encoding: 'utf8',
+        lockHandle,
+        containmentRoot: CASES_DIR,
+      });
+    } finally {
+      ownershipLockLib.releaseOwnershipLock(lockHandle);
+    }
+    return;
+  }
+  const tmp = `${p}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+  try {
+    fs.writeFileSync(tmp, payload, { encoding: 'utf8', flag: 'wx' });
+    fs.renameSync(tmp, p);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+    } catch {}
+    throw err;
+  }
 }
 
 // ── Keyword/tag extraction ─────────────────────────────────────────────────────

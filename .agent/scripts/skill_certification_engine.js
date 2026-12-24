@@ -45,7 +45,22 @@ const REPEATABILITY = {
   FAILED: 'FAILED',
 };
 
+let ownershipLockLib = null;
+try {
+  ownershipLockLib = require('../../src/utils/ownership_lock');
+} catch {
+  ownershipLockLib = null;
+}
+
 const LEDGER_PATH = path.resolve(__dirname, '..', 'data', 'skill_certification_ledger.jsonl');
+
+function resolveLedgerPath(customLedgerPath = null) {
+  if (customLedgerPath) return path.resolve(customLedgerPath);
+  if (process.env.TRIBUNAL_SKILL_CERT_LEDGER_PATH) {
+    return path.resolve(process.env.TRIBUNAL_SKILL_CERT_LEDGER_PATH);
+  }
+  return LEDGER_PATH;
+}
 
 const inMemoryTestEvents = [];
 
@@ -60,21 +75,48 @@ function appendLedgerEvent(event, customLedgerPath = null) {
   if (
     process.env.NODE_ENV === 'test' &&
     !process.env.TRIBUNAL_WRITE_TEST_LEDGER &&
-    !customLedgerPath
+    !customLedgerPath &&
+    !process.env.TRIBUNAL_SKILL_CERT_LEDGER_PATH
   ) {
     inMemoryTestEvents.push(fullEvent);
     return fullEvent;
   }
 
-  const targetPath = customLedgerPath || LEDGER_PATH;
+  const targetPath = resolveLedgerPath(customLedgerPath);
   const line = JSON.stringify(fullEvent) + '\n';
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.appendFileSync(targetPath, line, 'utf8');
+  const dir = path.dirname(targetPath);
+  fs.mkdirSync(dir, { recursive: true });
+  if (ownershipLockLib && typeof ownershipLockLib.acquireOwnershipLock === 'function') {
+    const lockHandle = ownershipLockLib.acquireOwnershipLock(`${targetPath}.lock`, {
+      ttlMs: 10000,
+      waitTimeoutMs: 5000,
+      runtime: 'node',
+      operation: 'skill-cert-ledger-append',
+      containmentRoot: dir,
+    });
+    try {
+      const fd = fs.openSync(
+        targetPath,
+        fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | (fs.constants.O_NOFOLLOW || 0),
+        0o644,
+      );
+      try {
+        fs.writeSync(fd, line, 0, 'utf8');
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+    } finally {
+      ownershipLockLib.releaseOwnershipLock(lockHandle);
+    }
+  } else {
+    fs.appendFileSync(targetPath, line, 'utf8');
+  }
   return fullEvent;
 }
 
 function readLedgerEvents(filterSkillId = null, customLedgerPath = null) {
-  const targetPath = customLedgerPath || LEDGER_PATH;
+  const targetPath = resolveLedgerPath(customLedgerPath);
   let events = [];
   if (fs.existsSync(targetPath)) {
     const lines = fs.readFileSync(targetPath, 'utf8').trim().split('\n').filter(Boolean);
@@ -83,7 +125,8 @@ function readLedgerEvents(filterSkillId = null, customLedgerPath = null) {
   if (
     process.env.NODE_ENV === 'test' &&
     !process.env.TRIBUNAL_WRITE_TEST_LEDGER &&
-    !customLedgerPath
+    !customLedgerPath &&
+    !process.env.TRIBUNAL_SKILL_CERT_LEDGER_PATH
   ) {
     events = [...events, ...inMemoryTestEvents];
   }

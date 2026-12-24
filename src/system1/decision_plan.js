@@ -49,9 +49,42 @@ function sanitizeInput(raw, maxLen) {
 }
 
 /**
- * Attempts to obtain a Laya impact tier prediction.
+ * Asynchronously resolves a Laya impact tier prediction using System1Provider.
+ * Never throws: returns { layaTier: null, fallbackReason } if unavailable,
+ * uninitialized, or corrupt.
+ */
+async function classifyLayaTierAsync(options = {}) {
+  const { files = [], task = '', provider = null } = options;
+  try {
+    const s1 =
+      provider ||
+      (() => {
+        const { System1Provider } = require('./provider');
+        return new System1Provider();
+      })();
+    if (typeof s1.isAvailable !== 'function' || !s1.isAvailable()) {
+      return { layaTier: null, fallbackReason: 'System-1 is not installed or disabled' };
+    }
+    if (typeof s1.classifyImpact !== 'function') {
+      return { layaTier: null, fallbackReason: 'System-1 provider lacks classifyImpact()' };
+    }
+    const rawTier = await s1.classifyImpact(Array.isArray(files) ? files : [files].filter(Boolean), task);
+    if (typeof rawTier !== 'number' || Number.isNaN(rawTier) || rawTier < 0 || rawTier > 3) {
+      return { layaTier: null, fallbackReason: `Out-of-bounds Laya tier rejected: ${rawTier}` };
+    }
+    return { layaTier: Math.floor(rawTier), fallbackReason: null };
+  } catch (err) {
+    return {
+      layaTier: null,
+      fallbackReason: err && err.message ? err.message : 'Laya classification failed',
+    };
+  }
+}
+
+/**
+ * Attempts to obtain a synchronous Laya impact tier prediction.
  * Returns { layaTier, fallbackReason } — layaTier is null when Laya
- * is unavailable, disabled, or produces invalid output.
+ * is unavailable, disabled, or cannot be queried synchronously.
  *
  * This function never throws. All errors result in graceful fallback.
  *
@@ -62,43 +95,62 @@ function sanitizeInput(raw, maxLen) {
  * @returns {{ layaTier: number|null, fallbackReason: string|null }}
  */
 function attemptLayaClassification(options = {}) {
-  const { files: _files = [], task: _task = '', provider = null } = options;
+  const { provider = null } = options;
 
-  // If a provider was explicitly passed, use it
   if (provider) {
     try {
       if (typeof provider.isAvailable === 'function' && !provider.isAvailable()) {
         return { layaTier: null, fallbackReason: 'System-1 provider reports unavailable' };
       }
-      // Laya.classifyImpact is async, but buildDecisionPlan is synchronous.
-      // Phase 1 constraint: Laya integration is synchronous-safe only when
-      // the caller pre-resolves the tier and passes it as options.layaTier.
-      // This function serves as documentation and future integration point.
       return {
         layaTier: null,
-        fallbackReason: 'Synchronous Laya call not supported in Phase 1; use options.layaTier',
+        fallbackReason: 'Use buildDecisionPlanAsync() / classifyLayaTierAsync() for async Laya inference',
       };
     } catch (err) {
       return { layaTier: null, fallbackReason: `Provider check failed: ${err.message}` };
     }
   }
 
-  // No provider passed — attempt lazy construction
   try {
     const { System1Provider } = require('./provider');
     const s1 = new System1Provider();
     if (!s1.isAvailable()) {
       return { layaTier: null, fallbackReason: 'System-1 is not installed or disabled' };
     }
-    // Phase 1: Laya.classifyImpact is async; synchronous buildDecisionPlan
-    // cannot await it. Callers should pre-resolve via options.layaTier.
     return {
       layaTier: null,
-      fallbackReason: 'Synchronous Laya call not supported in Phase 1; use options.layaTier',
+      fallbackReason: 'Use buildDecisionPlanAsync() / classifyLayaTierAsync() for async Laya inference',
     };
   } catch (err) {
     return { layaTier: null, fallbackReason: `System-1 provider load failed: ${err.message}` };
   }
+}
+
+async function buildDecisionPlanAsync(options = {}) {
+  const normalizedFiles = Array.isArray(options.files)
+    ? options.files
+    : typeof options.files === 'string'
+      ? options.files.split(',')
+      : [];
+  const sanitizedTask = sanitizeInput(options.task, MAX_TASK_LENGTH);
+
+  let layaTier = options.layaTier ?? null;
+  let layaFallbackReason = null;
+  if (layaTier === null) {
+    const res = await classifyLayaTierAsync({
+      files: normalizedFiles,
+      task: sanitizedTask,
+      provider: options.provider || null,
+    });
+    layaTier = res.layaTier;
+    layaFallbackReason = res.fallbackReason;
+  }
+
+  return buildDecisionPlan({
+    ...options,
+    layaTier,
+    _layaFallbackReason: layaFallbackReason,
+  });
 }
 
 /**
@@ -110,6 +162,7 @@ function attemptLayaClassification(options = {}) {
  * @param {string[]|string} [options.files] - Changed files
  * @param {number} [options.lines] - Line count
  * @param {number|null} [options.layaTier] - Pre-resolved Laya tier (0-3)
+ * @param {string|null} [options._layaFallbackReason] - Internal pre-resolved async Laya fallback reason
  * @param {Object} [options.evidence] - Pre-computed evidence
  * @param {Object} [options.browserSignal] - Pre-computed browser signal
  * @param {Object} [options.provider] - Pre-constructed System1Provider
@@ -130,9 +183,9 @@ function buildDecisionPlan(options = {}) {
 
   // 1. Attempt Laya classification if not pre-resolved
   let layaTier = options.layaTier ?? null;
-  let fallbackReason = null;
+  let fallbackReason = options._layaFallbackReason || null;
 
-  if (layaTier === null) {
+  if (layaTier === null && options._layaFallbackReason === undefined) {
     const layaResult = attemptLayaClassification({
       files: normalizedFiles,
       task: sanitizedTask,
@@ -526,6 +579,8 @@ function validateDecisionPlan(plan) {
 
 module.exports = {
   buildDecisionPlan,
+  buildDecisionPlanAsync,
+  classifyLayaTierAsync,
   validateDecisionPlan,
   buildFailClosedPlan,
   attemptLayaClassification,

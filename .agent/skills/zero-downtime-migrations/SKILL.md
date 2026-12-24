@@ -118,7 +118,7 @@ ALTER TABLE orders VALIDATE CONSTRAINT fk_orders_customer;
 
 1. Verify pending migration does not take ACCESS EXCLUSIVE lock without timeout:
    ```bash
-   node scripts/verify_migration_safety.js path/to/migration.sql
+   node ./tools/verify_migration_safety.js path/to/migration.sql
    ```
 2. Check for active table lock contention during test migration:
    ```sql

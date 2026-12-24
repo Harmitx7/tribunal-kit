@@ -1,9 +1,8 @@
 ---
 name: tribunal-frontend
-description: Frontend and React specific Tribunal. Runs Logic + Security + Frontend + Type Safety + UI/UX + Motion + Visual Audit reviewers. Use for React components, hooks, UI code, Next.js pages, Server Components, and Client Components.
-tools: Read, Grep, Glob, Bash, Edit, Write
-version: 3.0.0
-last-updated: 2026-07-30
+description: Multi-perspective frontend code and React/Next.js review gate checking logic, XSS/security, RSC boundaries, TypeScript safety, WCAG 2.2 AA accessibility, motion discipline, and visual truth invariants.
+version: 1.0.0
+last-updated: 2026-12-21
 required-skills:
   - ui-skill-packs
   - react-specialist
@@ -11,154 +10,93 @@ required-skills:
   - frontend-design
   - review-animations
   - emil-design-eng
+tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/security_scan.js
+  - .agent/scripts/visual_audit.js
+trigger:
+  - '/tribunal-frontend'
+  - 'review frontend code'
+  - 'audit react component'
+  - 'next.js code review'
 ---
 
-# /tribunal-frontend — Frontend Code & Visual Audit
+# /tribunal-frontend — Frontend Code & UI Engineering Gate
 
 $ARGUMENTS
 
----
+Runs a structured multi-angle audit for React, Next.js, Vue, and web UI diffs before Human Gate approval. Designed to run identically across any standard CLI or editor harness with zero proprietary runtime coupling.
+
+## Activation Boundaries
+
+- **Activate when:** Auditing React components (Server or Client), custom hooks, Next.js App Router pages/layouts/Server Actions, UI state management, or frontend styling diffs.
+- **Do not activate when:** Reviewing backend-only APIs (`/tribunal-backend`), database queries (`/tribunal-database`), native mobile logic (`/tribunal-mobile`), or pure visual/UX hierarchy without code review (`/tribunal-ui`).
+
+## 7-Tier Precedence Hierarchy
+
+When reviewer findings conflict, resolve strictly in this order:
+
+1. **Security, Accessibility & Legal/Safety** (XSS, secrets, WCAG 2.2 AA blockers)
+2. **Explicit User Prompt & Repository Case Law** (past rejections, project contracts)
+3. **Active Design System & Brownfield Preservation** (preserve existing routes, component APIs, form actions, auth behavior, event handlers, state management, design tokens, navigation, responsive behavior, user-entered data, a11y semantics, and `data-testid` selectors across API key consoles, pricing pages, dashboard tables, account settings forms, webhooks, and app nav)
+4. **Measured Runtime & Browser Evidence** (real Chromium/Playwright/test output over static opinion)
+5. **Platform & Framework Semantics** (React 19, Next.js 15+, APG/ARIA, HTML standards)
+6. **Domain Skill Guidance** (motion, layout, typography, performance patterns)
+7. **Aesthetic Defaults & Stylistic Taste** (lowest priority; never overrides tiers 1–6)
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before auditing React components or frontend UI logic, you MUST inspect:
+1. **Framework & dependency versions** (`package.json`): Confirm exact React, Next.js, Tailwind, and motion library versions before flagging API misuse (e.g., `useActionState` vs. `useFormState`, awaited `params`/`cookies()`/`headers()`).
+2. **Design tokens & styling context** (`globals.css`, `tailwind.config.*`, `DESIGN.md` if present): Verify existing tokens, typography scale, and dark-mode strategy before suggesting new styles.
+3. **Target scope & browser availability**: Check whether live Chromium/Playwright tooling is actually available before promising visual/DOM verification.
 
-1. Design Tokens & Styling Context (`globals.css`, `tailwind.config`) → Verify OKLCH color palettes, typography scale, and dark mode classes
-2. Active UI Skill Pack (`.agent/skills/ui-skill-packs/SKILL.md`) → Load mandatory UI skill pack (Pack 1: Foundations, Pack 2: Motion, Pack 3: Systems)
-3. 28-Reviewer Frontend Gate → Run logic, security, frontend-reviewer, type-safety, ui-ux-auditor, motion-reviewer, and visual-auditor before approving UI diffs
+## Review Lenses
 
----
+| Lens | Core Checks |
+| :--- | :--- |
+| `precedence-reviewer` | Local repository Case Law, past rejections, and brownfield contract preservation |
+| `logic-reviewer` | Non-existent hooks, React 19 `useActionState` rename, stale `useEffect` deps, race conditions, missing async error handling |
+| `security-auditor` | `dangerouslySetInnerHTML` XSS, unsafe URL schemes (`javascript:`), `eval`/`new Function`, secret/PII leakage to client bundles |
+| `frontend-reviewer` | Missing `'use client'` on hooks/browser APIs, missing `'use server'` on Server Actions, unawaited `params`/`searchParams`/`cookies()`/`headers()` in Next.js 15+, uncleaned listeners/subscriptions, unstable array-index keys, imperative DOM mutations |
+| `type-safety-reviewer` | Unexplained `any`, untyped event handlers, missing `Promise<>` on Next.js 15+ async route props, missing explicit hook return contracts |
+| `accessibility-reviewer` | Semantic HTML, accessible names, keyboard focus/trap, focus-visible ring, WCAG 2.2 AA contrast (4.5:1 text, 3:1 UI/large text), target sizing |
+| `ui-ux-auditor` | Full interactive states (default/hover/active/focus-visible/disabled/loading/error/empty), visual hierarchy, spacing rhythm, anti-slop purpose gates |
+| `review-animations` | UI transitions within responsive budgets (typically <=300ms for micro-interactions), compositor-only properties (`transform`/`opacity`), `prefers-reduced-motion` support, interruptibility |
+| `ui-visual-auditor` | Static check via `node .agent/scripts/visual_audit.js --file <target>` (when present) **separate from** live browser verification |
 
-## When to Use /tribunal-frontend
+## Truthful Verdict & No-Browser Invariant
 
-| Use `/tribunal-frontend` when...    | Use something else when...                 |
-| :---------------------------------- | :----------------------------------------- |
-| React components (Server or Client) | Backend routes → `/tribunal-backend`       |
-| Custom hooks                        | Database queries → `/tribunal-database`    |
-| Next.js pages and layouts           | Mobile (React Native) → `/tribunal-mobile` |
-| UI state management                 | Maximum coverage → `/tribunal-full`        |
-| Form handling with Server Actions   |                                            |
+Never fabricate visual verification, pixel scores, contrast readings from rendered pixels, or browser `PASS` verdicts when Chromium/Playwright/evidence is absent.
 
----
+| State | Meaning | Permitted Claim |
+| :--- | :--- | :--- |
+| `REJECTED` | Blocking security, logic, RSC, type, or a11y defect found | Block Human Gate until fixed |
+| `WARNING` | Non-blocking defect or convention mismatch found | Present at Human Gate with exact file:line |
+| `APPROVED` | All runnable static checks passed **and** live browser verification succeeded (if UI rendering was claimed) | Proceed to Human Gate |
+| `STATUS: UNVERIFIED_NO_BROWSER` | Static checks ran, but Chromium/Playwright/live URL evidence is absent | **Never emit `PASS` for visual/layout/runtime claims** — report static results separately and list what remains unverified |
 
-## 7 Active Reviewers (All Run Simultaneously)
-
-### precedence-reviewer → Checks local repo Case Law for past rejections
-
-### logic-reviewer
-
-- Hallucinated React 19 hooks (non-existent hook names)
-- useFormState called instead of useActionState (React 19 rename)
-- useEffect missing dependencies (stale closure)
-- Multiple setStates that should be batched (React 19 auto-batches in most cases)
-
-### security-auditor
-
-- `dangerouslySetInnerHTML` with user-controlled content (XSS)
-- eval/Function() calls in component code
-- Exposing sensitive data in client-rendered output
-
-### frontend-reviewer
-
-- useState/useReducer in Server Components (no client runtime!)
-- 'use client' directive missing on components using hooks
-- Missing 'use server' on Server Actions
-- cookies()/headers()/params not awaited in Next.js 15
-- useEffect not cleaned up (subscription leaks)
-- Keys not unique in list rendering (using index as key)
-- Direct DOM mutations (document.querySelector inside React)
-
-### type-safety-reviewer
-
-- Props typed as `any`
-- Event handlers typed as `any` (use `React.MouseEvent<HTMLButtonElement>`)
-- Server Component async props typed without Promise<> (Next.js 15 params)
-- No explicit return type on custom hooks
-
-### ui-ux-auditor
-
-- Generic AI Aesthetics (purple gradients, standard hero layouts)
-- Missing hover/focus states on interactive elements
-- Color contrast below WCAG AA (4.5:1)
-- Typography and spacing not following design system logic
-
-### ui-visual-auditor (Closed-Loop Visual Gate)
-
-- Runs `node scripts/visual_audit.js --file <target>` to verify OKLCH color compliance, surface depth layering (hairline borders + ambient shadows), and interactive state polish.
-- Rejects flat card containers lacking depth or hex hacks without design tokens.
-
-### review-animations (The Socratic Gate)
-
-- Any UI animation exceeding 300ms budget
-- Use of `ease-in` on entering UI elements instead of `ease-out`
-- Elements appearing from `scale(0)` instead of `0.95`
-- Non-interruptible motion or missing hover/active states
-
-### anti-slop-auditor (Wave 3)
-
-- Enforces the Purpose-Gate (requires explicit reason for gradients, glassmorphism, etc.)
-- Enforces the Liveliness Dials (Energy, Rhythm, Motion must be declared)
-- Rejects generic AI clichés, fake statistics, and card-in-card mud
-
----
-
-## Verdict System
-
-```
-If ANY reviewer → ❌ REJECTED: fix before Human Gate
-If any reviewer → ⚠️ WARNING:  proceed with flagged items
-If all reviewers → ✅ APPROVED: Human Gate
-```
-
----
-
-## Frontend-Specific Hallucination Traps (Common LLM Mistakes)
+## Common Framework Traps
 
 ```typescript
-// ❌ React 19: useFormState renamed to useActionState
-import { useFormState } from 'react'; // useFormState no longer exists in React 19
-import { useActionState } from 'react'; // Correct React 19 name
+// React 19: useFormState -> useActionState
+import { useActionState } from 'react';
 
-// ❌ Next.js 15: params and searchParams must be awaited
-const { id } = params; // WRONG — params is a Promise in Next.js 15
-const { id } = await params; // CORRECT
-
-// ❌ Hook not valid in Server Component
-export default async function Page() {
-  const [count, setCount] = useState(0); // Server Components cannot use hooks
-}
-
-// ❌ Server Action missing 'use server'
-async function saveData(formData: FormData) {
-  // Without 'use server' — not a Server Action
-  'use server'; // Must be FIRST line
+// Next.js 15+: route params and searchParams are Promises
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return <DetailView id={id} />;
 }
 ```
 
----
+## Failure Handling & Capability-Aware Fallbacks
 
-## Usage Examples
+- **`.agent/scripts/visual_audit.js` or `lint_runner.js` missing**: Run available project scripts (`npm run lint`, `npx tsc --noEmit`) and record skipped scripts explicitly.
+- **Browser unavailable**: Complete full static source review, emit `STATUS: UNVERIFIED_NO_BROWSER` for rendered visual/layout checks, and provide exact commands to verify once a browser is present.
+- **Reviewer conflict or 3 consecutive rejections**: Halt, present the conflicting evidence and precedence tier, and escalate to the user.
 
-```
-/tribunal-frontend the navigation layout component
-/tribunal-frontend the ProductCard component with server-fetched data
-/tribunal-frontend the useAuth custom hook implementation
-/tribunal-frontend the checkout page with Server Action form
-/tribunal-frontend the DashboardLayout with Suspense and loading states
-```
+## Verification-Before-Completion
 
----
-
-## After /tribunal-frontend — Next Steps
-
-| Outcome                     | Next Command                                       |
-| :-------------------------- | :------------------------------------------------- |
-| All checks pass             | → `/preview start` to visually verify              |
-| Reviewers reject with fixes | → Apply fixes, then run `/tribunal-frontend` again |
-| Needs advanced UI/UX        | → `/ui-ux-pro-max` for premium design pass         |
-| Performance concerns        | → `/performance-benchmarker` for Lighthouse/CWV    |
-
----
+1. Cite exact file paths, line numbers, and observed command outputs (`[OBSERVED]` vs. `[INFERRED]` vs. `[UNVERIFIED]`).
+2. Never report visual/runtime rendering as verified without real browser output or screenshot artifacts.
+3. Wait for explicit Human Gate sign-off before writing generated fixes to disk in gated workflows.

@@ -1,8 +1,8 @@
 ---
 name: playwright-ai-e2e
-description: 'Use when writing, maintaining, executing, and auditing playwright ai e2e test suites, assertions, mocks, and verification gates.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Builds deterministic Playwright E2E suites for AI and streaming interfaces using route interception, SSE/chunked fixtures, web-first assertions, and zero-sleep synchronization.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - playwright-best-practices
   - webapp-testing
@@ -10,127 +10,89 @@ skills:
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/test_runner.js
-  - .agent/scripts/visual_audit.js
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
 inputs:
-  task: 'string'
-  target_file: 'string'
+  target_routes: 'array'
+  streaming_endpoints: 'array'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  e2e_test_files: 'array'
+  verification_status: 'string'
 trigger:
-  - 'playwright'
-  - 'e2e'
+  - 'playwright ai e2e'
+  - 'e2e streaming test'
+  - 'mock llm api playwright'
+  - 'ai chat e2e'
 ---
 
-# Playwright AI E2E Testing — 2026 Standards
+# Playwright AI E2E — Deterministic Testing for Streaming & AI Flows
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `playwright-ai-e2e` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Test AI-assisted workflows and live API-backed UIs without burning live LLM tokens, suffering upstream rate limits, or flaking on streaming timing.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when writing, maintaining, executing, and auditing playwright ai e2e test suites, assertions, mocks, and verification gates.
-- **DO NOT activate when:** The task falls outside the `playwright-ai-e2e` domain or is managed by a different dedicated specialist agent.
+- **Activate for:** Writing Playwright end-to-end tests covering AI chat/copilot routes, tool-call UI cards, streamed server responses, analytics/RAG endpoints, and deterministic `page.route` fixture mocking.
+- **DO NOT activate for:** General non-AI unit/component tests in JSDOM (`component-test-strategy`) or baseline Playwright config/fixture setup unrelated to mocked/streaming AI flows (`playwright-best-practices`).
 
-## 🔁 Multi-Pass Execution Protocol
+## Core Rules for Flake-Free AI E2E
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+1. **Intercept Model & External Endpoints via `page.route()`**: Never hit live paid LLM APIs in routine CI E2E suites—non-deterministic model wording and upstream latency create chronic flakiness. Replay deterministic JSON or SSE/chunked stream fixtures (`references/shared/playwright-testing-guide.md`).
+2. **Use Accessible Role Locators, Never Brittle CSS Chains**: Target elements by `page.getByRole()`, `page.getByLabel()`, or `page.getByTestId()` for dynamic streaming regions (`aria-busy`, `role="status"`).
+3. **Zero `waitForTimeout()` Calls**: Replace fixed delays with web-first assertions (`await expect(stopBtn).toBeHidden()`, `await expect(replyRegion).toContainText(...)`).
+4. **Verify Abort, Error & Malformed-Payload Paths**: Test HTTP 429/500 responses, aborted streams (`Cancel` / `Stop generating`), and invalid tool payloads to verify error boundaries and input preservation.
 
----
+## Reference Deterministic Route-Mock & Stream Pattern
 
-## 🛠️ Technical Architecture & Reference Recipes
-
-## Resilient E2E API Route Mocking & Interaction Test
-
-```typescript
+```ts
 import { test, expect } from '@playwright/test';
 
-test.describe('Dashboard Features', () => {
+test.describe('Assistant Chat Workflow', () => {
   test.beforeEach(async ({ page }) => {
-    // Intercept external analytics API to avoid flaky network calls
-    await page.route('**/api/analytics', async route => {
+    await page.route('**/api/chat', async (route) => {
       await route.fulfill({
         status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ visits: 1042, conversions: 88 }),
+        contentType: 'text/plain; charset=utf-8',
+        body: 'Deployment health check passed with 0 errors.\n',
       });
     });
   });
 
-  test('user views analytics dashboard', async ({ page }) => {
-    await page.goto('/dashboard');
+  test('streams response, disables duplicate submit, and recovers on failure', async ({ page }) => {
+    await page.goto('/assistant');
 
-    // Resilient ARIA locators
-    const heading = page.getByRole('heading', { name: 'Analytics' });
-    await expect(heading).toBeVisible();
+    const promptInput = page.getByRole('textbox', { name: /ask assistant/i });
+    const sendBtn = page.getByRole('button', { name: /send/i });
 
-    const visitsText = page.getByText('1042');
-    await expect(visitsText).toBeVisible();
+    await promptInput.fill('Check staging status');
+    await sendBtn.click();
+
+    await expect(page.getByText('Deployment health check passed with 0 errors.')).toBeVisible();
+
+    // Override route to test error recovery path cleanly
+    await page.route('**/api/chat', async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Model upstream unavailable' }),
+      });
+    });
+
+    await promptInput.fill('Retry check');
+    await sendBtn.click();
+    await expect(page.getByRole('alert')).toBeVisible();
   });
 });
 ```
 
-## 🚨 Edge-Case & Failure Mode Matrix
+## Failure Handling & Honest Fallbacks
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+- **Playwright or Chromium missing in sandbox/CI:** Validate TypeScript compilation and Playwright test discovery (`npx playwright test --list` if CLI exists), and report `STATUS: UNVERIFIED_NO_BROWSER` instead of claiming E2E tests passed.
+- **Unmatched route glob causes live fallback request:** Assert inside `page.route('**/api/**', ...)` or fail unexpected external requests in test setup so missing mock patterns fail fast rather than silently hitting real APIs.
+- **Flaky streaming race condition:** Inspect Playwright trace (`trace: 'on-first-retry'`) rather than padding timeouts.
 
-## 🤖 LLM-Specific Traps Table
+## Verification Checklist
 
-| Anti-Pattern                       | What AI Commonly Does Wrong                                              | What Is Actually Correct                                                 |
-| :--------------------------------- | :----------------------------------------------------------------------- | :----------------------------------------------------------------------- |
-| **Testing Implementation Details** | Asserting on private component state or internal helper functions        | Assert on observable user behaviors, DOM roles, and network outcomes     |
-| **Flaky Async Assertion**          | Using arbitrary setTimeout delays before asserting on asynchronous state | Use waitFor or condition-based queries that poll with timeout bounds     |
-| **Shared Mutable State**           | Reusing database records across concurrent test runners                  | Isolate test databases per worker or execute in rolled-back transactions |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `test-engineer` · `qa-automation-engineer` · `logic-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Do tests follow behavioral GIVEN/WHEN/THEN specifications?
-✅ Are happy path, failure paths, and boundary conditions (0, null, max, unicode) covered?
-✅ Are test mocks isolated and reset between successive test cases?
-✅ Do E2E locators rely on stable ARIA attributes instead of brittle CSS selectors?
-✅ Did I verify test suite passes deterministically without flaky race conditions?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- All external LLM/third-party endpoints are deterministically mocked in test setup.
+- Zero `page.waitForTimeout()` calls; all assertions use auto-waiting `expect(locator)`.
+- Tests cover happy stream, error/rate-limit recovery, and clean ARIA locators.
+- Suite ran via `npx playwright test` (or `.agent/scripts/test_runner.js`) with real counts reported, or `STATUS: UNVERIFIED_NO_BROWSER` when browser binaries are absent.

@@ -13,9 +13,64 @@ const path = require('path');
 const os = require('os');
 const net = require('net');
 const discovery = require('./discovery');
-const { createControlledProxy } = require('./proxy');
+const proxyModule = require('./proxy');
 
 const activeInstances = new Set();
+
+function cleanupTempDir(dirPath) {
+  if (!dirPath) return;
+  try {
+    fs.rmSync(dirPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
+async function waitForProcessExit(proc, alreadyExited, timeoutMs = 2000) {
+  if (alreadyExited || !proc || typeof proc.once !== 'function') return;
+  if (proc.exitCode !== null && proc.exitCode !== undefined) return;
+  if (proc.signalCode !== null && proc.signalCode !== undefined) return;
+  await new Promise(resolve => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (typeof proc.removeListener === 'function') {
+        proc.removeListener('exit', done);
+      }
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    proc.once('exit', done);
+  });
+}
+
+async function cleanupBrowserResources({ proc, proxy, tempProfileDir, isExited, waitExit, timeoutMs }) {
+  if (proc) {
+    activeInstances.delete(proc);
+    terminateProcessTree(proc);
+    if (!proc.pid && typeof proc.kill === 'function') {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // Ignore mock or already exited process
+      }
+    }
+    if (waitExit) {
+      await waitForProcessExit(proc, isExited(), timeoutMs);
+    }
+  }
+  if (proxy) {
+    try {
+      await proxy.close();
+    } catch {
+      // Best-effort proxy shutdown
+    }
+  }
+  cleanupTempDir(tempProfileDir);
+}
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -62,127 +117,154 @@ process.on('SIGTERM', () => {
  * @param {boolean} [options.allowPrivateNetwork]
  * @param {Function} [options.dnsLookup]
  * @param {number} [options.startupTimeoutMs]
+ * @param {number} [options.exitWaitTimeoutMs]
  * @returns {Promise<{ port: number, process: any, close: Function, proxy?: any }>}
  */
 async function launchBrowser(options = {}) {
-  const browserInfo = discovery.ensureBrowserAvailable();
-
-  let port = options.port;
-  if (!port) {
-    const defaultOpen = await discovery.isPortOpen(9222);
-    if (defaultOpen) {
-      return {
-        port: 9222,
-        process: null,
-        close: async () => {},
-      };
-    }
-    port = await getFreePort();
-  } else {
-    const alreadyOpen = await discovery.isPortOpen(port);
-    if (alreadyOpen) {
-      return {
-        port,
-        process: null,
-        close: async () => {},
-      };
-    }
+  if (options.useProxy === false) {
+    throw new Error(
+      'Security Violation: ControlledBrowserProxy cannot be disabled in launchBrowser()',
+    );
   }
 
-  // Create isolated temp user data directory
-  const tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-browser-profile-'));
+  const browserInfo = discovery.ensureBrowserAvailable();
 
+  let port;
+  if (options.port !== undefined && options.port !== null) {
+    const requestedPort = Number(options.port);
+    if (!Number.isInteger(requestedPort) || requestedPort <= 0 || requestedPort > 65535) {
+      throw new Error(`Invalid browser debugging port requested: ${options.port}`);
+    }
+    const alreadyOpen = await discovery.isPortOpen(requestedPort);
+    if (alreadyOpen) {
+      throw new Error(
+        `Refusing unproxied CDP attachment: port ${requestedPort} is already open`,
+      );
+    }
+    port = requestedPort;
+  } else {
+    // Always allocate a fresh ephemeral debugging port; never attach unproxied to a pre-existing listener (e.g. 9222).
+    port = await getFreePort();
+  }
+
+  let tempProfileDir = null;
   let proxy = null;
-  if (options.useProxy !== false) {
-    proxy = await createControlledProxy({
+  let proc = null;
+  let childExited = false;
+  let cleaningUp = false;
+
+  try {
+    proxy = await proxyModule.createControlledProxy({
       allowLoopback: options.allowLoopback === true,
       allowPrivateNetwork: options.allowPrivateNetwork === true,
       dnsLookup: options.dnsLookup,
     });
-  }
-
-  const args = [
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${tempProfileDir}`,
-    options.headless !== false ? '--headless=new' : '',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-networking',
-    '--disable-default-apps',
-    '--disable-extensions',
-    '--disable-sync',
-    '--disable-translate',
-    '--disable-gpu',
-    '--no-sandbox',
-    '--disable-setuid-sandbox',
-    '--disable-dev-shm-usage',
-    '--metrics-recording-only',
-    '--mute-audio',
-    '--disable-features=DnsOverHttps',
-    proxy ? `--proxy-server=http://127.0.0.1:${proxy.port}` : '',
-    proxy ? '--proxy-bypass-list=<-loopback>' : '',
-    'about:blank',
-  ].filter(Boolean);
-
-  const proc = cp.spawn(browserInfo.path, args, {
-    detached: false,
-    stdio: 'ignore',
-  });
-
-  activeInstances.add(proc);
-
-  proc.on('exit', () => {
-    activeInstances.delete(proc);
-    if (proxy) {
-      proxy.close().catch(() => {});
+    if (!proxy || !proxy.port) {
+      throw new Error('Failed to start mandatory ControlledBrowserProxy');
     }
-    try {
-      fs.rmSync(tempProfileDir, { recursive: true, force: true });
-    } catch {
-      // Best effort cleanup
-    }
-  });
 
-  // Wait for CDP port to accept connections (up to 20 seconds)
-  const maxAttempts = options.startupTimeoutMs ? Math.ceil(options.startupTimeoutMs / 150) : 140;
-  let ready = false;
-  for (let i = 0; i < maxAttempts; i++) {
-    await new Promise(r => setTimeout(r, 150));
-    if (await discovery.isPortOpen(port)) {
-      ready = true;
-      break;
-    }
-  }
+    // Create isolated temp user data directory only after proxy & port allocation succeed
+    tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-browser-profile-'));
 
-  if (!ready) {
-    proc.kill();
-    if (proxy) await proxy.close().catch(() => {});
-    throw new Error(`Chrome spawned on port ${port} but failed to respond within 20 seconds`);
-  }
+    const args = [
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${tempProfileDir}`,
+      options.headless !== false ? '--headless=new' : '',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-background-networking',
+      '--disable-default-apps',
+      '--disable-extensions',
+      '--disable-sync',
+      '--disable-translate',
+      '--disable-gpu',
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+      '--metrics-recording-only',
+      '--mute-audio',
+      '--disable-features=DnsOverHttps',
+      `--proxy-server=http://127.0.0.1:${proxy.port}`,
+      '--proxy-bypass-list=<-loopback>',
+      'about:blank',
+    ].filter(Boolean);
 
-  const close = async () => {
-    activeInstances.delete(proc);
-    terminateProcessTree(proc);
-    if (proxy) {
-      try {
-        await proxy.close();
-      } catch {
-        // Ignore
+    proc = cp.spawn(browserInfo.path, args, {
+      detached: false,
+      stdio: 'ignore',
+    });
+
+    activeInstances.add(proc);
+
+    proc.once('exit', () => {
+      childExited = true;
+      activeInstances.delete(proc);
+      if (!cleaningUp) {
+        if (proxy) {
+          proxy.close().catch(() => {});
+        }
+        cleanupTempDir(tempProfileDir);
+      }
+    });
+
+    // Wait for CDP port to accept connections (up to 20 seconds by default)
+    const maxAttempts = options.startupTimeoutMs ? Math.ceil(options.startupTimeoutMs / 150) : 140;
+    let ready = false;
+    for (let i = 0; i < maxAttempts; i++) {
+      if (childExited) break;
+      await new Promise(r => setTimeout(r, 150));
+      if (childExited) break;
+      if (await discovery.isPortOpen(port)) {
+        ready = true;
+        break;
       }
     }
-    try {
-      fs.rmSync(tempProfileDir, { recursive: true, force: true });
-    } catch {
-      // Best effort cleanup
-    }
-  };
 
-  return {
-    port,
-    process: proc,
-    close,
-    proxy,
-  };
+    if (!ready) {
+      cleaningUp = true;
+      await cleanupBrowserResources({
+        proc,
+        proxy,
+        tempProfileDir,
+        isExited: () => childExited,
+        waitExit: true,
+        timeoutMs: options.exitWaitTimeoutMs || 2000,
+      });
+      throw new Error(`Chrome spawned on port ${port} but failed to respond within 20 seconds`);
+    }
+
+    const close = async () => {
+      cleaningUp = true;
+      await cleanupBrowserResources({
+        proc,
+        proxy,
+        tempProfileDir,
+        isExited: () => childExited,
+        waitExit: Boolean(proc && proc.pid),
+        timeoutMs: options.exitWaitTimeoutMs || 2000,
+      });
+    };
+
+    return {
+      port,
+      process: proc,
+      close,
+      proxy,
+    };
+  } catch (err) {
+    if (!cleaningUp) {
+      cleaningUp = true;
+      await cleanupBrowserResources({
+        proc,
+        proxy,
+        tempProfileDir,
+        isExited: () => childExited,
+        waitExit: Boolean(proc),
+        timeoutMs: options.exitWaitTimeoutMs || 2000,
+      });
+    }
+    throw err;
+  }
 }
 
 /**

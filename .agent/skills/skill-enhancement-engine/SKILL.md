@@ -51,21 +51,21 @@ Every enhanced skill incorporates the 18-part architectural framework:
 ## CLI Usage
 
 ```bash
-# Preview changes across all skills
-node scripts/skill_enhancement_engine.js --all --dry-run
+# Preview changes across all skills (maintainer workspace)
+npm run skills:enhance -- --all --dry-run
 
 # Enhance a single skill
-node scripts/skill_enhancement_engine.js --skill <skill-name> --fix
+npm run skills:enhance -- --skill <skill-name> --fix
 
 # Enhance all skills within a domain cluster (motion, frontend, backend, security, devops, database, testing, mobile)
-node scripts/skill_enhancement_engine.js --domain motion --fix
+npm run skills:enhance -- --domain motion --fix
 
-# Enhance all 320 skills and mirror changes to workspace root
-node scripts/skill_enhancement_engine.js --all --fix --sync-to-root
+# Enhance all 403 skills and mirror changes to workspace root
+npm run skills:enhance -- --all --fix --sync-to-root
 
-# Validate payload and SDO triggers
-node scripts/validate-payload.js
-node scripts/audit_skill_sdo.js
+# Validate payload and skill contracts
+npm run validate-payload
+node .agent/scripts/skill_intelligence.js --audit
 ```
 
 ---

@@ -17,11 +17,25 @@ const {
   ReviewExecutor,
   ProviderAdapter,
 } = require('../../src/execution');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 
 describe('Stage 2.1: End-to-End Multi-Agent Integration Pipeline', () => {
   let tmpDir;
   let writeService;
+  let reviewServer;
   const realRepoRoot = path.resolve(__dirname, '../../');
+
+  beforeAll(async () => {
+    reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 0.98,
+      findings: [],
+    }));
+  });
+
+  afterAll(async () => {
+    if (reviewServer) await reviewServer.close();
+  });
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-e2e-pipeline-'));
@@ -35,22 +49,16 @@ describe('Stage 2.1: End-to-End Multi-Agent Integration Pipeline', () => {
       'utf8',
     );
 
-    const mockReviewerProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 0.98,
-        findings: [],
-      }),
-    });
-
     const reviewExecutor = new ReviewExecutor({
-      provider: mockReviewerProvider,
+      provider: reviewServer.createProvider(),
       repoRoot: realRepoRoot,
     });
 
     writeService = new ControlledWriteService({
       workspaceRoot: tmpDir,
       reviewExecutor,
+      approvalSecret: 'e2e_sec_key_mult',
+      authorizedApprovers: ['security_lead_architect', 'human_admin_e2e'],
     });
   });
 
@@ -242,8 +250,9 @@ describe('Stage 2.1: End-to-End Multi-Agent Integration Pipeline', () => {
     expect(onDiskBeforeApproval).toContain('return req.headers.token === "secret"');
     expect(onDiskBeforeApproval).not.toContain('timingSafeEqual');
 
-    // 7. Human Approves Write Transaction
-    writeService.approveWrite(token, 'security_lead_architect', 'sig_lead_verified_123');
+    // 7. Human Approves Write Transaction with cryptographic signature
+    const leadSig = writeService.generateApprovalSignature(token, 'security_lead_architect');
+    writeService.approveWrite(token, 'security_lead_architect', leadSig);
 
     // 8. Commit Write Transaction
     const commitOutcome = await writeService.commitWrite(token);
@@ -303,7 +312,7 @@ describe('Stage 2.1: End-to-End Multi-Agent Integration Pipeline', () => {
       },
     });
 
-    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, provider });
+    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, workspaceRoot: tmpDir, provider });
     const dispatcher = new AgentDispatcher({ runtime });
 
     const tasks = [
@@ -347,7 +356,7 @@ describe('Stage 2.1: End-to-End Multi-Agent Integration Pipeline', () => {
       }),
     });
 
-    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, provider });
+    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, workspaceRoot: tmpDir, provider });
     const dispatcher = new AgentDispatcher({ runtime });
 
     const ac = new AbortController();
@@ -375,7 +384,7 @@ describe('Stage 2.1: End-to-End Multi-Agent Integration Pipeline', () => {
     });
 
     const evidenceBus = new EvidenceBus();
-    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, provider, evidenceBus });
+    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, workspaceRoot: tmpDir, provider, evidenceBus });
     const dispatcher = new AgentDispatcher({ runtime, evidenceBus });
 
     const tasks = [
@@ -417,7 +426,7 @@ describe('Stage 2.1: End-to-End Multi-Agent Integration Pipeline', () => {
     });
 
     const scheduler = new KernelScheduler({ maxConcurrentTasks: 2 });
-    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, provider, scheduler });
+    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, workspaceRoot: tmpDir, provider, scheduler });
     const dispatcher = new AgentDispatcher({ runtime });
 
     const tasks = [
@@ -457,7 +466,7 @@ describe('Stage 2.1: End-to-End Multi-Agent Integration Pipeline', () => {
       maxConcurrentTasks: 2,
       maxTotalTokens: 400,
     });
-    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, provider, scheduler });
+    const runtime = new AgentRuntime({ repoRoot: realRepoRoot, workspaceRoot: tmpDir, provider, scheduler });
     const dispatcher = new AgentDispatcher({ runtime });
 
     const tasks = [

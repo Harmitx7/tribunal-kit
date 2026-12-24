@@ -5,13 +5,13 @@ const orch = require('../../.agent/scripts/corpus_certification_orchestrator');
 describe('Phase 25 — Corpus Certification Orchestrator Unit Tests', () => {
   test('buildCorpusInventory returns complete corpus of skills with accurate metadata', () => {
     const inventory = orch.buildCorpusInventory();
-    expect(inventory.length).toBe(398);
+    expect(inventory.length).toBe(403);
 
     const pilotCount = inventory.filter(s => s.is_pilot).length;
     expect(pilotCount).toBe(25);
 
     const nonPilotCount = inventory.filter(s => !s.is_pilot).length;
-    expect(nonPilotCount).toBe(373);
+    expect(nonPilotCount).toBe(378);
   });
 
   test('createWaveSnapshot creates immutable snapshot hash of certification state', () => {

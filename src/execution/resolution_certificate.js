@@ -25,6 +25,17 @@ class ResolutionCertificate {
     if (!proposalHash || !transactionHash) {
       return { status: 'PROVENANCE_INVALID', reason: 'Missing link in provenance chain' };
     }
+    if (
+      finalVerdict === 'RESOLVED' &&
+      [originalRepositoryFingerprint, correctedRepositoryFingerprint, reviewHash].some(
+        value => typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value),
+      )
+    ) {
+      return {
+        status: 'PROVENANCE_INVALID',
+        reason: 'Missing or invalid repository or review fingerprint',
+      };
+    }
 
     const payload = {
       certificateId: `CERT-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,

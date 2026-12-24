@@ -311,4 +311,75 @@ describe('MCP Server handleRequest', () => {
       expect(warning).toBeNull();
     }).not.toThrow();
   });
+
+  test('tribunal_get_context resolves packaged .agent/scripts/context_compiler.js', async () => {
+    const cp = require('child_process');
+    const path = require('path');
+    const spawnSpy = jest.spyOn(cp, 'spawn').mockImplementation((_cmd, _args) => {
+      const { EventEmitter } = require('events');
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      process.nextTick(() => {
+        child.stdout.emit('data', JSON.stringify({ status: 'ok' }));
+        child.emit('close', 0);
+      });
+      return child;
+    });
+
+    try {
+      const result = await handleRequest({
+        jsonrpc: '2.0',
+        id: 22,
+        method: 'tools/call',
+        params: {
+          name: 'tribunal_get_context',
+          arguments: { check: true },
+        },
+      });
+      expect(result.isError).toBeUndefined();
+      expect(spawnSpy).toHaveBeenCalledTimes(1);
+      const spawnedScript = spawnSpy.mock.calls[0][1][0].replace(/\\/g, '/');
+      expect(spawnedScript).toMatch(/\.agent\/scripts\/context_compiler\.js$/);
+      expect(path.isAbsolute(spawnedScript)).toBe(true);
+    } finally {
+      spawnSpy.mockRestore();
+    }
+  });
+
+  test('query_semantic_graph succeeds in JS fallback mode without unpackaged scripts', async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const prevForceJs = process.env.TRIBUNAL_FORCE_JS;
+    const prevCwd = process.cwd();
+    const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tk-graph-test-')));
+    try {
+      process.chdir(tmpDir);
+      process.env.TRIBUNAL_FORCE_JS = '1';
+      fs.writeFileSync(
+        path.join(tmpDir, 'sample.js'),
+        "const fs = require('fs');\nfunction hello() { return fs; }\nmodule.exports = { hello };\n",
+      );
+      const result = await handleRequest({
+        jsonrpc: '2.0',
+        id: 23,
+        method: 'tools/call',
+        params: {
+          name: 'query_semantic_graph',
+          arguments: { targetPath: '.' },
+        },
+      });
+      const parsed = JSON.parse(result.content[0].text);
+      expect(parsed.success).toBe(true);
+      expect(parsed.engine).toBe('js-fallback');
+      expect(parsed.nodes).toBe(1);
+      expect(fs.existsSync(parsed.graph_path)).toBe(true);
+    } finally {
+      process.chdir(prevCwd);
+      if (prevForceJs === undefined) delete process.env.TRIBUNAL_FORCE_JS;
+      else process.env.TRIBUNAL_FORCE_JS = prevForceJs;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

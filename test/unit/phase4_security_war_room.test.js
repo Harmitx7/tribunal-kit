@@ -16,6 +16,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { ControlledWriteService } = require('../../src/execution/controlled_write_service');
+const { ReviewExecutor } = require('../../src/execution/review_executor');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 const { redactSecrets, redactFinding } = require('../../.agent/scripts/secret_redactor');
 const { CaseMemory } = require('../../src/intelligence/case_memory');
 const { SkillExecutionCoordinator } = require('../../src/execution/skill_execution_coordinator');
@@ -23,12 +25,19 @@ const { handleRequest } = require('../../bin/mcp-server');
 
 describe('PHASE 4 SECURITY WAR ROOM — Zero-Trust & Invariant Verification', () => {
   let tmpDir;
+  let reviewServer;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-sec-p4-'));
+    reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 0.98,
+      findings: [],
+    }));
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    if (reviewServer) await reviewServer.close();
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {
@@ -43,13 +52,15 @@ describe('PHASE 4 SECURITY WAR ROOM — Zero-Trust & Invariant Verification', ()
     let service;
 
     beforeEach(() => {
-      service = new ControlledWriteService({ workspaceRoot: tmpDir });
-      service.reviewExecutor = {
-        executeReview: async () => ({
-          reviewRunId: 'test-run-sec',
-          results: [{ reviewerId: 'logic-reviewer', verdict: 'APPROVED', findings: [] }],
+      service = new ControlledWriteService({
+        workspaceRoot: tmpDir,
+        approvalSecret: 'phase4_sec_secret',
+        authorizedApprovers: ['human_alice'],
+        reviewExecutor: new ReviewExecutor({
+          provider: reviewServer.createProvider(),
+          repoRoot: path.resolve(__dirname, '../..'),
         }),
-      };
+      });
     });
 
     test('ControlledWriteService rejects AI agent self-approval on human-gated transactions', async () => {
@@ -83,8 +94,9 @@ describe('PHASE 4 SECURITY WAR ROOM — Zero-Trust & Invariant Verification', ()
         /Security Violation: Human approval requires a valid, non-empty confirmation signature/i,
       );
 
-      // 3. Legitimate human operator with valid signature succeeds
-      const approved = service.approveWrite(res.token, 'human_alice', 'SIG_APPROVED_BY_ALICE');
+      // 3. Legitimate human operator with valid cryptographic signature succeeds
+      const validSig = service.generateApprovalSignature(res.token, 'human_alice');
+      const approved = service.approveWrite(res.token, 'human_alice', validSig);
       expect(approved.status).toBe('PENDING_COMMIT');
     });
 

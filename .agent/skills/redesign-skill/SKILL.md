@@ -1,8 +1,8 @@
 ---
 name: redesign-skill
-description: 'Use when building, styling, optimizing, and auditing redesign skill components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Upgrades existing brownfield UIs visually while strictly preserving routes, form fields, API contracts, state hooks, and data-testid selectors.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - taste-skill
   - better-ui
@@ -12,117 +12,93 @@ scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
 inputs:
-  task: 'string'
-  target_file: 'string'
+  target_files: 'array'
+  preserve_contract: 'boolean'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  redesign_diff: 'string'
+  preservation_report: 'object'
 trigger:
   - 'redesign'
-  - 'skill'
+  - 'ui refresh'
+  - 'visual overhaul'
+  - 'brownfield ui upgrade'
+  - 'modernize existing ui'
 ---
 
-# Redesign Skill — UI Upgrade Methodology
+# Redesign Skill — Contract-Preserving Brownfield UI Upgrade
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `redesign-skill` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Modernize the visual system, hierarchy, spacing, and tactile polish of an **existing** interface without breaking a single route, form contract, handler, or automated test selector.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when building, styling, optimizing, and auditing redesign skill components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `redesign-skill` domain or is managed by a different dedicated specialist agent.
+- **Activate for:** Refreshing legacy or cluttered screens inside an existing codebase where business logic, routes, forms, APIs, and E2E selectors must remain intact.
+- **DO NOT activate for:** Greenfield blank-canvas design explorations (use `design-lab`), database/API refactors, or deleting/rewriting core domain logic under the cover of a "CSS cleanup."
 
-## 🔁 Multi-Pass Execution Protocol
+## Brownfield Preservation Contract (`--before` / `--kept`)
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+Before modifying any markup or CSS, capture an explicit baseline manifest (`--before`) and verify every single item remains present and functionally equivalent after the edit (`--kept`):
 
----
+| Contract Surface | `--before` (Audit Before Editing) | `--kept` (Verify After Editing) |
+| :--- | :--- | :--- |
+| **Routes & Navigation** | Every `<a href>`, `<Link to>`, `router.push()`, dynamic param, query key, active nav item, breadcrumb, and mobile drawer toggle | Exact same paths, param names, redirects, and keyboard-accessible app navigation |
+| **Component APIs & Handlers** | Public prop interfaces/callbacks, `onClick`, `onChange`, keyboard shortcuts, and row actions | Backward-compatible component props and identical event firing/arguments |
+| **Form Actions & Fields** | `action=`, Server Actions, `onSubmit`, CSRF/method, plus every input's `name`, `id`, `type`, `required`, and validation rule | Exact same submission targets, payload keys, and validation triggers |
+| **Auth & Permissions** | Session/role guards, protected redirects, login/logout callbacks, and permission-gated controls | Zero weakened auth checks, exposed admin controls, or broken gated flows |
+| **State & User-Entered Data** | `useState`/`useReducer`/store/URL query bindings, `useEffect` deps, unsaved form drafts, search/filter queries, and selected rows | Zero deleted hooks, zero dropped error/retry states, and preserved user-entered data |
+| **Tokens & Responsive Flow** | Existing CSS variables/theme tokens and mobile/tablet/desktop breakpoint behavior | Reuse repo tokens cleanly with zero breakpoint regressions or horizontal overflow |
+| **Accessibility Semantics** | Landmarks, headings, labels, modal focus traps, `aria-live` regions, keyboard shortcuts | Equal or improved semantics; zero regressions |
+| **Existing Tests & Selectors** | Every `data-testid`, `data-cy`, ARIA `role` + accessible name used by unit/E2E tests | Exact same selectors preserved or explicitly migrated with test updates |
 
-## 🛠️ Technical Architecture & Reference Recipes
+Apply extra care on high-risk brownfield surfaces: **API key consoles** (create/copy/revoke modals, masked secrets), **pricing pages** (cycle toggles, plan query params, checkout CTAs), **dashboard tables** (sort/filter/pagination state, row actions), **account settings forms** (field names, Server Actions, draft retention), **webhooks** (endpoint URLs, secret rotation, event toggles, test triggers), and **app navigation** (active states, role-gated links, mobile menu `aria-expanded`). Never remove an edge-case state (loading, empty, validation error, permission denied, retry) just to make a screenshot look cleaner.
 
----
+## 4-Phase Upgrade Sequence
 
-## 4 Redesign Upgrade Steps
+### Phase 1: Contract & Logic Isolation
 
-### Step 1: Logic & State Isolation
+Read the target component(s), their callers, and associated tests. Record the `--before` inventory in your working notes (routes, form names/ids, `data-testid`s, handlers, async states). Separate presentation layout wrappers from state/data hooks without changing runtime behavior.
 
-Before touching CSS or HTML layout:
+### Phase 2: Spatial Grid & Typographic Rhythm
 
-- Extract all state hooks (`useState`), event handlers (`onClick`), and API props. **Zero business logic may be deleted or altered.**
+- Normalize ad-hoc margins (`mt-[13px]`, `p-[19px]`) onto the repository's spacing scale (typically 4px/8px increments such as `gap-3`, `gap-4`, `p-6`).
+- Establish clear modular hierarchy across headings, labels, body copy, and tabular data (`font-variant-numeric: tabular-nums` for numbers/prices/metrics).
+- Apply `text-wrap: balance` on key headings and constrain long prose columns to `45ch–75ch`.
 
-### Step 2: Spatial & Typographic Grid Overhaul
+### Phase 3: Surface Polarity, Color & Borders
 
-- Replace arbitrary pixel margins with an 8px spatial system (`gap-4`, `p-6`).
-- Apply modular font scaling (`text-sm`, `text-base`, `text-2xl`, `text-4xl`) with `text-wrap: balance` on headings.
+- Reuse existing repository design tokens first. Where raw `#fff`/`#000` hacks exist, map them to semantic OKLCH or CSS custom property layers (`--bg-base`, `--bg-surface`, `--bg-elevated`, `--border-subtle`, `--text-primary`, `--text-muted`).
+- Replace heavy solid black boxes with restrained low-opacity hairlines and calibrated elevation shadows that work in both light and dark modes if the app supports theming.
+- Verify body and muted text contrast reaches WCAG AA (`>= 4.5:1` normal text, `>= 3:1` large text/UI controls).
 
-### Step 3: Color & Surface Elevation Upgrade
+### Phase 4: Interactive States & Polish
 
-- Replace raw `#fff` / `#000` colors with an OKLCH surface hierarchy (`--bg-base`, `--bg-surface`, `--bg-elevated`).
-- Replace hard black borders with subtle 8% opacity surface borders and multi-layered ambient shadows.
+- Ensure all interactive controls implement clear default, hover, `:focus-visible` ring, `:active` subtle feedback (e.g., `scale(0.98)` where appropriate), and disabled/loading states.
+- Respect `prefers-reduced-motion: reduce` on added transitions.
+- Add zero unrequested third-party packages; stick to dependencies already verified in `package.json`.
 
-### Step 4: Micro-Interaction & Polish Pass
+## Preserved vs Changed Output Format
 
-- Add `:active` scale press feedback (`scale(0.97)`), smooth hover state transitions, and keyboard focus rings (`:focus-visible`).
+When completing a redesign, always emit a concise diff table confirming:
 
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
+```text
+--before / --kept Check
+- Routes & navigation preserved: [N/N exact paths, params, active nav states]
+- Component APIs, form actions & fields preserved: [list actions, name/id pairs, prop signatures]
+- Auth, handlers, state & user-entered data preserved: [guards, drafts, filter/pagination state]
+- Tokens, responsive breakpoints & a11y semantics preserved: [tokens, 375/768/1440px, ARIA/focus]
+- Test IDs & ARIA roles preserved: [list data-testid / role+name]
+- States preserved: [loading | empty | error | disabled | success]
+- Visual upgrades applied: [brief factual summary]
 ```
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+## Failure Handling & Honest Fallbacks
 
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
+- **Missing test suite or broken baseline build:** Record the pre-existing failure explicitly before editing so regressions are not confused with baseline issues. Do not delete failing tests to make CI green.
+- **Ambiguous unused prop/handler:** Keep it intact and flag it for follow-up rather than guessing it is dead code.
+- **No browser runtime available:** Run TypeScript/lint/unit/component tests to verify contract preservation (`--kept`). Report visual spacing, contrast, and responsive rendering as `STATUS: UNVERIFIED_NO_BROWSER`.
 
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+## Verification Checklist
+
+- Every item in the `--before` inventory passes the `--kept` check against the diff and grep results.
+- Existing unit/component/E2E tests referencing routes, labels, or `data-testid` pass (or are honestly marked unexecuted if Playwright/browser is absent).
+- Diff touches only presentation/layout files required for the upgrade; zero unrelated business logic changes.
+- Reference `references/domains/frontend/accessibility-apg.md` when replacing custom interactive widgets.

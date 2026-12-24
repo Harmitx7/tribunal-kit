@@ -1,16 +1,12 @@
 ---
 name: marquee-loop
-description: 'Use when implementing, optimizing, and timing 60fps/120fps marquee loop animations, transitions, gesture physics, and reduced-motion fallbacks.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Create seamless CSS-only infinite marquee strips for decorative logo walls using translate3d(-50%), WCAG 2.2.2 pause/play controls, aria-hidden cloned tracks, and reduced-motion wrapping.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - 60fps-animation
-  - company-logos
   - accessible-animation
-tools: Read, Grep, Glob, Bash, Edit, Write
-scripts-binding:
-  - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
+tools: Read, Grep, Glob, Edit, Write
 inputs:
   task: 'string'
   target_file: 'string'
@@ -19,136 +15,96 @@ outputs:
   verification_status: 'boolean'
 trigger:
   - 'marquee'
-  - 'loop'
+  - 'ticker'
+  - 'infinite loop'
+  - 'logo scroll'
 ---
 
-# Marquee Loop — Hardware-Accelerated Continuous Tickers
+# Marquee Loop — Seamless Accessible Continuous Tickers
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `marquee-loop` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Infinite marquees animate a duplicated group by `-50%` (`translate3d(-50%, 0, 0)`) on the compositor thread. Because continuous motion interferes with reading and violates WCAG 2.2.2 without pause controls, restrict marquees to decorative strips (partner logos, ambient badges)—never critical reading text, alerts, or primary CTAs.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when implementing, optimizing, and timing 60fps/120fps marquee loop animations, transitions, gesture physics, and reduced-motion fallbacks.
-- **DO NOT activate when:** The task falls outside the `marquee-loop` domain or is managed by a different dedicated specialist agent.
+- **Activate when:** Building a continuous horizontal/vertical decorative ribbon (e.g., partner logos, ambient showcase strip) with pause controls.
+- **DO NOT activate when:** Presenting critical prose, announcements, pricing, or primary navigation without pause controls. Pair with `company-logos` for brand mark normalization.
 
-## 🔁 Multi-Pass Execution Protocol
-
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
-
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
----
-
-## The Seamless CSS Marquee Recipe
+## Seamless Accessible Marquee Pattern
 
 ```html
-<div class="marquee-container" aria-label="Partner logos">
-  <div class="marquee-track">
-    <!-- Original Items -->
-    <div class="marquee-content">...items...</div>
-    <!-- Duplicate Items for Seamless Infinite Loop -->
-    <div class="marquee-content" aria-hidden="true">...items...</div>
+<section class="marquee" aria-label="Partner logos">
+  <button type="button" class="marquee-toggle" aria-pressed="false" aria-label="Pause partner logo animation">
+    Pause
+  </button>
+  <div class="marquee-viewport">
+    <div class="marquee-track">
+      <ul class="marquee-group">
+        <li>Partner A</li>
+        <li>Partner B</li>
+        <li>Partner C</li>
+      </ul>
+      <ul class="marquee-group" aria-hidden="true" inert>
+        <li>Partner A</li>
+        <li>Partner B</li>
+        <li>Partner C</li>
+      </ul>
+    </div>
   </div>
-</div>
+</section>
 ```
 
 ```css
-.marquee-container {
-  display: flex;
+.marquee-viewport {
   overflow: hidden;
   user-select: none;
-  mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
+  mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
 }
-
 .marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll 28s linear infinite;
+}
+.marquee-group {
   display: flex;
   flex-shrink: 0;
   gap: 2rem;
-  animation: marquee-slide 25s linear infinite;
+  padding-inline-end: 2rem; /* Must equal gap so -50% seam aligns cleanly */
+  list-style: none;
+  margin: 0;
 }
-
-.marquee-container:hover .marquee-track {
+.marquee[data-paused='true'] .marquee-track,
+.marquee-viewport:hover .marquee-track,
+.marquee-viewport:focus-within .marquee-track {
   animation-play-state: paused;
 }
-
-@keyframes marquee-slide {
-  from { transform: translateX(0%); }
-  to { transform: translateX(-50%); }
+@keyframes marquee-scroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
 }
+[dir='rtl'] .marquee-track { animation-direction: reverse; }
 
-/* Reduced Motion Override */
-@media (prefers-color-scheme: dark) { ... }
 @media (prefers-reduced-motion: reduce) {
-  .marquee-track {
-    animation: none;
-    flex-wrap: wrap;
-    justify-content: center;
-  }
+  .marquee-viewport { mask-image: none; }
+  .marquee-track { animation: none; width: auto; }
+  .marquee-group { flex-wrap: wrap; justify-content: center; padding-inline-end: 0; }
+  .marquee-group[aria-hidden='true'], .marquee-toggle { display: none; }
 }
 ```
 
-## 🚨 Edge-Case & Failure Mode Matrix
+## Decisions & Negative Constraints
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+- **Match `padding-inline-end` to `gap`:** Skipping the trailing gap causes a visible snap when `-50%` resets to `0%`.
+- **Mark duplicated tracks `aria-hidden="true"` and `inert`** (or `tabindex="-1"` on interactive children) so screen readers and keyboard Tab users never traverse clones.
+- **Provide hover, `:focus-within`, AND explicit Pause button** (`data-paused` + `aria-pressed`) for keyboard and touch users.
+- **Avoid** fast distracting speeds (`<15s` on wide tracks) or JS `rAF` marquee loops when CSS keyframes work natively.
 
-## 🤖 LLM-Specific Traps Table
+## Failure Handling & Fallbacks
 
-| Anti-Pattern             | What AI Commonly Does Wrong                                           | What Is Actually Correct                                            |
-| :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------ |
-| **The Instant Pop Trap** | Conditionally unmounting elements without animated interpolation      | Use AnimatePresence or coordinate morphs with continuous geometry   |
-| **Layout Thrashing**     | Animating width, height, top, or left inside animation loops          | Animate composite-only transform (translate3d, scale) and opacity   |
-| **Sluggish Duration**    | Setting micro-interaction transitions to 600ms+ causing interface lag | Cap interactive feedback at 160ms–240ms with snappy ease-out curves |
+- **Short item list narrower than viewport:** Repeat items inside each `.marquee-group` (or set `min-width: 100%` distribution) so the loop never exposes empty gaps.
+- **Unsupported `mask-image`:** Content clips cleanly at `.marquee-viewport` without hiding logos.
 
-## 🏛️ Tribunal Verification & Guardrails
+## Verification Criteria
 
-**Active Reviewers:** `frontend-reviewer` · `motion-reviewer` · `ui-ux-auditor`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Does animation maintain 60fps/120fps using transform (translate3d, scale) and opacity?
-✅ Is optical mass conserved across state interpolations without volume collapse?
-✅ Is duration capped within micro-interaction budgets (150ms–280ms)?
-✅ Is prefers-reduced-motion respected with graceful instant fallbacks?
-✅ Did I prevent layout thrashing and continuous geometry mutations?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- `-50%` loop seam shows zero jump (`padding-inline-end === gap`).
+- Duplicate track carries `aria-hidden="true"` and is non-focusable (`inert`).
+- Pause button toggles `aria-pressed` and pauses animation; `prefers-reduced-motion: reduce` collapses cleanly to a static wrapped list.

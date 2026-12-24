@@ -140,7 +140,7 @@ async function cmdEvolve(flags = {}, processArgs = [], quiet = false) {
       `  ${logger.c('cyan', '∞')} Sandbox Isolation:    ${logger.bold(useSandbox ? 'Enabled (Worktree)' : 'Direct')}`,
     );
     logger.log(
-      `  ${logger.c('cyan', '∞')} Promotion Policy:    ${logger.bold(autoPromote ? 'Auto-Promote (Bypass Gate)' : 'Human Gate Staged')}`,
+      `  ${logger.c('cyan', '∞')} Promotion Policy:    ${logger.bold('Human Gate Staged (autoPromote bypassed disabled)')}`,
     );
     logger.log('');
   }
@@ -192,19 +192,13 @@ async function cmdEvolve(flags = {}, processArgs = [], quiet = false) {
 
       if (telemetry.stagedProposals && telemetry.stagedProposals.length > 0) {
         logger.log('');
-        if (autoPromote) {
+        logger.log(
+          `  ${logger.c('yellow', '⚡')} Staged ${telemetry.stagedProposals.length} EvolutionProposal(s) awaiting Human Gate approval:`,
+        );
+        for (const pid of telemetry.stagedProposals) {
           logger.log(
-            `  ${logger.c('green', '✔')} Auto-promoted ${telemetry.stagedProposals.length} proposal(s) directly into production.`,
+            `    ▸ ${logger.bold(pid)} — run: ${logger.c('cyan', `tk learn --approve ${pid}`)}`,
           );
-        } else {
-          logger.log(
-            `  ${logger.c('yellow', '⚡')} Staged ${telemetry.stagedProposals.length} EvolutionProposal(s) awaiting Human Gate approval:`,
-          );
-          for (const pid of telemetry.stagedProposals) {
-            logger.log(
-              `    ▸ ${logger.bold(pid)} — run: ${logger.c('cyan', `tk learn --approve ${pid}`)}`,
-            );
-          }
         }
       }
       logger.log('');

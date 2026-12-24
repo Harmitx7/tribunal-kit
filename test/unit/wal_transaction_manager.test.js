@@ -3,21 +3,21 @@
 /**
  * wal_transaction_manager.test.js
  * ===============================
- * Unit tests for WalTransactionManager (Phase 2 RSIE ACID Transaction Engine).
+ * Unit tests for TransactionManager (formerly WalTransactionManager, unified Stage 5B WAL/TX Engine).
  */
 
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { WalTransactionManager, TX_STATES } = require('../../src/evolution/wal_transaction_manager');
+const { TransactionManager, TX_STATES } = require('../../src/execution/transaction_manager');
 
-describe('WalTransactionManager — Write-Ahead Log Transaction Engine', () => {
+describe('TransactionManager (Imperative Checkpoint WAL) — Write-Ahead Log Transaction Engine', () => {
   let tmpDir;
   let wal;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-wal-test-'));
-    wal = new WalTransactionManager({ agentDir: tmpDir });
+    wal = new TransactionManager({ agentDir: tmpDir });
   });
 
   afterEach(() => {
@@ -110,7 +110,7 @@ describe('WalTransactionManager — Write-Ahead Log Transaction Engine', () => {
     fs.writeFileSync(testFile, 'UNCOMMITTED_DIRTY_DATA', 'utf8');
 
     // Simulate process crash: instantiate a new manager on same directory
-    const newWal = new WalTransactionManager({ agentDir: tmpDir });
+    const newWal = new TransactionManager({ agentDir: tmpDir });
     const recovered = newWal.recoverPendingTransactions();
 
     expect(recovered).toHaveLength(1);

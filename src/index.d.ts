@@ -39,6 +39,68 @@ export interface CliFlags {
   strategy?: string;
   /** Install profile: 'full' | 'minimal' | 'web' | 'mobile' | 'backend' | 'ai'. */
   profile?: string;
+  /** Emit machine-readable JSON output. */
+  json?: boolean;
+  /** Input file path for schema validation or context processing. */
+  file?: string;
+  /** Explicit schema name for validate ('swarm' | 'dag' | 'microworker'). */
+  schema?: string;
+  /** Schema/operation type specifier. */
+  type?: string;
+  /** Enable/disable sandboxed execution (evalopt / mutate). */
+  sandbox?: boolean;
+  'no-sandbox'?: boolean;
+  /** Iteration rounds for evalopt / optimize-skill. */
+  rounds?: number;
+  /** Harness name or command for evalopt. */
+  harness?: string;
+  'harness-cmd'?: string;
+  /** Automatically promote passing rules or candidates. */
+  'auto-promote'?: boolean;
+  /** Fuzz depth for evalopt mutation. */
+  'fuzz-depth'?: number;
+  /** Promote a candidate or skill target. */
+  promote?: string;
+  /** Show status output. */
+  status?: boolean;
+  /** Generate IDE bridge files during sync or init. */
+  bridge?: boolean;
+  /** Budget constraint for optimization or recall. */
+  budget?: number;
+  /** Custom skills directory override. */
+  'skills-dir'?: string;
+  /** Repository root path argument. */
+  'repo-path'?: string;
+  /** Serialized task list JSON for dag-schedule. */
+  tasks?: string;
+  /** Serialized edit array JSON for optimize-step. */
+  'edits-json'?: string;
+  /** Skill path for optimize-step. */
+  'skill-path'?: string;
+  /** Maximum retained lines for min-context / context-compress. */
+  'max-lines'?: number;
+  /** Explicit working directory root override. */
+  cwd?: string;
+  /** Search query string. */
+  query?: string;
+  /** Task description string. */
+  task?: string;
+  /** Comma-separated tags for memory store. */
+  tags?: string;
+  /** Entry content for memory store. */
+  content?: string;
+  /** Enable gate verification mode (skill-intel). */
+  gate?: boolean;
+  /** Requirement/need string (skill-intel). */
+  need?: string;
+  /** Enable audit reporting mode. */
+  audit?: boolean;
+  /** Bypass Socratic gate interactively where allowed. */
+  'no-gate'?: boolean;
+  /** Fast express mode flag. */
+  express?: boolean;
+  /** Show help usage text. */
+  help?: boolean;
 }
 
 /** Parsed CLI arguments returned by the internal arg parser. */
@@ -107,7 +169,11 @@ export function cmdContext(flags: CliFlags, argv: string[]): void;
  * Synchronize IDE bridge files with current rules.
  * Equivalent to `npx tribunal-kit sync`.
  */
-export function cmdSync(): Promise<void>;
+export function cmdSync(
+  flags?: CliFlags,
+  quiet?: boolean,
+  processArgs?: string[],
+): Promise<void>;
 
 /**
  * Clean AI outputs (strip slop, collapse lists, validate code traps).
@@ -149,7 +215,13 @@ export function cmdUninstall(flags: CliFlags, quiet?: boolean): void;
  * Generate IDE bridge files (Cursor, Windsurf, Gemini, Copilot, Claude).
  * Called internally by `cmdInit` but exported for programmatic use.
  */
-export function generateIDEBridges(cwd: string, agentDest: string, quiet?: boolean): Promise<void>;
+export function generateIDEBridges(
+  cwd: string,
+  agentDest: string,
+  dryRun?: boolean,
+  isMinimal?: boolean,
+  options?: Record<string, unknown>,
+): Promise<void>;
 
 /**
  * Validate `.agent/` integrity (phantom refs, count mismatches, drift).
@@ -176,40 +248,40 @@ export function cmdOptimizeSkill(flags: CliFlags, argv: string[], quiet?: boolea
 export function cmdMinimal(flags: CliFlags, quiet?: boolean): void;
 
 /**
- * Validate a JSON payload against a Tribunal schema.
+ * Validate a JSON payload or `.agent/` workspace structure against a Tribunal schema.
  * Equivalent to `npx tribunal-kit validate`.
  */
-export function cmdValidate(flags: CliFlags, argv: string[], quiet?: boolean): void;
+export function cmdValidate(flags: CliFlags, quiet?: boolean): Promise<void>;
 
 /**
  * Remove empty lines from a context file.
  * Equivalent to `npx tribunal-kit min-context`.
  */
-export function cmdMinContext(argv: string[], quiet?: boolean): void;
+export function cmdMinContext(argv: string[], quiet?: boolean): boolean;
 
 /**
  * Compute parallel execution waves from task dependencies.
  * Equivalent to `npx tribunal-kit dag-schedule`.
  */
-export function cmdDagSchedule(argv: string[], quiet?: boolean): void;
+export function cmdDagSchedule(argv: string[], quiet?: boolean): boolean;
 
 /**
  * Compress a context file while retaining VERIFY comments.
  * Equivalent to `npx tribunal-kit context-compress`.
  */
-export function cmdContextCompress(argv: string[], quiet?: boolean): void;
+export function cmdContextCompress(argv: string[], quiet?: boolean): boolean;
 
 /**
  * Apply bounded SkillOpt edits from a JSON payload.
  * Equivalent to `npx tribunal-kit optimize-step`.
  */
-export function cmdOptimizeStep(argv: string[], quiet?: boolean): void;
+export function cmdOptimizeStep(argv: string[], quiet?: boolean): boolean;
 
 /**
  * Classify task governance impact tier (0-3).
  * Equivalent to `npx tribunal-kit impact-tier`.
  */
-export function cmdImpactTier(argv: string[], quiet?: boolean): void;
+export function cmdImpactTier(argv: string[], quiet?: boolean): Promise<boolean>;
 
 // ── Logger Utilities ─────────────────────────────────────────────────────────
 
@@ -249,9 +321,9 @@ export function dbg(msg: string): void;
 // ── Helper Utilities ─────────────────────────────────────────────────────────
 
 /**
- * Run a shell command asynchronously with inherited stdio.
+ * Run a subprocess asynchronously without shell interpolation (`shell: false`).
  */
-export function runShellAsync(command: string, options?: object): Promise<void>;
+export function runShellAsync(command: string, args?: string[], options?: object): Promise<void>;
 
 /**
  * Resolve the path to the kit's bundled `.agent/` directory.
@@ -269,15 +341,24 @@ export function banner(quiet: boolean): void;
 /** Memory types supported by the 4-Type Taxonomy Memory Engine. */
 export type MemoryType = 'semantic' | 'procedural' | 'episodic' | 'working';
 
-/** A memory entry stored by the Memory Engine. */
+/** Canonical persistent memory entry stored in `.memory.idx`. */
 export interface MemoryEntry {
-  id: string;
-  type: MemoryType;
+  id: number;
+  memory_type: MemoryType;
   content: string;
-  tags?: string[];
-  created: string;
-  ttl?: number;
+  tags: string[];
+  created_at: string;
+  last_accessed?: string;
+  access_count?: number;
+  token_estimate?: number;
+  source?: string;
+  session_id?: string | null;
   priority?: number;
+  confidence?: number;
+  relations?: unknown[];
+  trust_tier?: string;
+  authoritative?: boolean;
+  score?: number;
 }
 
 /** Input for the `store_memory` MCP tool. */
@@ -333,8 +414,21 @@ export interface McpToolResult {
 
 /** Names of all MCP tools exposed by tribunal-kit. */
 export type McpToolName =
+  | 'tribunal_autopilot_plan'
+  | 'tribunal_autopilot_execute'
+  | 'tribunal_autopilot_cancel'
+  | 'tribunal_request_write'
+  | 'tribunal_preview_write'
+  | 'tribunal_commit_write'
+  | 'tribunal_approve_write'
   | 'run_tribunal_audit'
   | 'sync_ide_bridges'
+  | 'tribunal_analyze_finding'
+  | 'tribunal_plan_correction'
+  | 'tribunal_execute_correction'
+  | 'tribunal_verify_correction'
+  | 'tribunal_run_validation'
+  | 'tribunal_get_resolution_certificate'
   | 'search_case_law'
   | 'list_tribunal_agents'
   | 'get_tribunal_agent'
@@ -345,8 +439,26 @@ export type McpToolName =
   | 'get_sparse_context'
   | 'align_output'
   | 'verify_contracts'
+  | 'query_semantic_graph'
+  | 'query_evidence_graph'
+  | 'exit_plan_mode'
+  | 'tk_browser_navigate'
+  | 'tk_browser_audit'
+  | 'tk_browser_compare'
+  | 'tk_browser_screenshot'
+  | 'tk_deconstruct_component'
+  | 'tk_heal_runtime_errors'
+  | 'tk_codify_browser_audit'
+  | 'tribunal_get_context'
+  | 'tk_format_activity'
   | 'tribunal_understand'
-  | 'tribunal_get_context';
+  | 'tribunal_run_audit'
+  | 'tribunal_security_scan'
+  | 'tribunal_lint_runner'
+  | 'tribunal_schema_validator'
+  | 'tribunal_test_runner'
+  | 'tribunal_dependency_analyzer'
+  | 'tribunal_dispatch_dag';
 
 // ── Main Entry Point ─────────────────────────────────────────────────────────
 
@@ -355,6 +467,45 @@ export type McpToolName =
  * appropriate command handler.
  */
 export function main(): Promise<void>;
+
+/** Additional command entry points shared by the CommonJS and ESM interfaces. */
+export function cmdArch(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdEvalOpt(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdEvolve(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdRsi(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdContextRank(flags: CliFlags, argv: string[], quiet?: boolean): unknown;
+export function cmdSystem1(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdBrowse(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdAuditWeb(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdCompareWeb(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdDeconstruct(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdHeal(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdReview(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdSdd(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdSkillIntel(flags: CliFlags, argv?: string[], quiet?: boolean): void;
+export function cmdActivity(flags: CliFlags, argv: string[], quiet?: boolean): Promise<unknown>;
+export function cmdAdapt(argv?: string[]): Promise<{ code: number; signal?: string }>;
+
+/**
+ * Runs the MCP server over stdio. stdout is reserved for JSON-RPC frames.
+ * Equivalent to `npx tribunal-kit mcp`.
+ */
+export function cmdMcp(): void;
+
+/**
+ * Interactive real-time TUI swarm monitor dashboard.
+ * Equivalent to `npx tribunal-kit cockpit`.
+ */
+export function cmdCockpit(
+  flags?: CliFlags & {
+    once?: boolean;
+    interval?: number;
+    json?: boolean;
+    'no-interactive'?: boolean;
+  },
+  argv?: string[],
+  quiet?: boolean,
+): Promise<void>;
 
 /**
  * Executes codebase intelligence exploration, feature tracing, dependency analysis,
@@ -438,6 +589,35 @@ export class ActivityValidationError extends Error {
   code: string;
   errors: string[];
 }
+
+export const ACTIVITY_GLYPHS: Record<string, string>;
+export const ACTIVITY_STATES: Record<string, string>;
+export const ACTIVITY_VERBS: Record<string, string>;
+export const ASCII_GLYPHS: Record<string, string>;
+export const DEFAULT_EVENT_STATUS: ActivityStatus;
+export const ENVIRONMENTS: Record<string, string>;
+export const EVENT_GLYPHS: Record<string, string>;
+export const EVENT_TYPES: Record<string, ActivityEventType>;
+export const EVENT_VERBS: Record<string, string>;
+export const LIFECYCLE_TRANSITIONS: Record<string, readonly string[]>;
+export const SECRET_PATTERNS: readonly RegExp[];
+export const STATE_COLORS: Record<string, string>;
+export const STATUSES: Record<string, ActivityStatus>;
+export const TERMINAL_STATES: ReadonlySet<string> | readonly string[];
+export const CORE_AGENT_REGISTRY: Readonly<Record<string, unknown>>;
+
+export class SkillAgentResolver {
+  constructor(options?: Record<string, unknown>);
+  resolve(input: unknown): unknown;
+}
+
+export function generateId(): string;
+export function normalizeProgress(progress: any): ActivityProgress | null;
+export function createEvent(partial?: Partial<ActivityEvent>): Readonly<ActivityEvent>;
+export function stripAnsi(text: string): string;
+export function escapeHtmlTags(text: string): string;
+export function renderJson(event: ActivityEvent, options?: any): string;
+export function classifyFailure(err: any, options?: any): string;
 
 export function validateActivityEvent(event: any): { valid: boolean; errors: string[] };
 export function assertValidActivityEvent(event: any): boolean;
@@ -758,7 +938,7 @@ export class ParallelProgressAggregator {
 
 export const CRITICAL_EVENT_TYPES: Set<string>;
 
-// ── CLI & TUI Components (Phase 8) ───────────────────────────────────────────
+// ── CLI & TUI Option Types (Phase 8) ─────────────────────────────────────────
 
 export interface PanelOptions {
   width?: number;
@@ -775,26 +955,6 @@ export interface TerminalSanitizeOptions {
   stripControl?: boolean;
   maxLength?: number;
 }
-
-export function visibleWidth(text: string): number;
-export function visibleLength(text: string): number;
-export function sanitizeTerminal(input: any, options?: TerminalSanitizeOptions): string;
-export function renderPanel(
-  title: string,
-  lines?: (string | null | undefined)[],
-  options?: PanelOptions,
-): void;
-export function renderProgressBar(
-  label: string,
-  percentage: number | null,
-  options?: {
-    width?: number;
-    color?: [number, number, number];
-    labelWidth?: number;
-    requireTerminalConfirmation?: boolean;
-  },
-): string;
-export function renderReviewerGrid(completedCount?: number): void;
 
 // ── Host Capability & Environment Resolution (Phase 9) ───────────────────────
 

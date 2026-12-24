@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 
 /**
- * MemoryEngine (.agent/scripts/memory_engine.js) — Unit Tests
+ * MemoryEngine (src/commands/memory.js) — Unit Tests (consolidated from M060)
  *
  * Verifies that the unified MemoryEngine behaves deterministically, persists
  * to .memory.idx, generates MEMORY.md, operates without better-sqlite3,
@@ -16,7 +16,7 @@ const {
   MemoryEngine,
   VALID_TYPES,
   MEMORY_TYPES: _MEMORY_TYPES,
-} = require('../../.agent/scripts/memory_engine');
+} = require('../../src/commands/memory');
 
 function createTempAgent() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-mem-engine-test-'));

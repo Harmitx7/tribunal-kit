@@ -1,8 +1,8 @@
 ---
 name: ui-design-quality-benchmark-engineer
-description: 'Executes controlled UI quality benchmarks across 12 representative task categories. Evaluates visual identity, composition, typography, color, and accessibility using objective rubrics and headless browser telemetry.'
+description: 'Evaluates UI implementations empirically against controlled task criteria, separating DOM/browser telemetry from manual visual review without fabricating synthetic scores.'
 version: 1.0.0
-last-updated: 2026-10-30
+last-updated: 2026-12-21
 skills:
   - browser-audit
   - critique
@@ -15,8 +15,8 @@ inputs:
   benchmark_task: 'string'
   target_url: 'string'
 outputs:
-  benchmark_scores: 'object'
-  weighted_result: 'number'
+  telemetry_report: 'object'
+  defect_findings: 'array'
   certification_status: 'string'
 trigger:
   - 'benchmark-engineer'
@@ -25,64 +25,61 @@ trigger:
   - 'design-scoring'
 ---
 
-# UI Design Quality Benchmark Engineer — Objective Output Verification
+# UI Design Quality Benchmark Engineer — Empirical Evaluation
+
+Measure UI builds using reproducible static analysis, DOM telemetry, and explicit human-verified rubrics. Every metric must trace directly to executed checks or observed artifacts—never invented percentages or synthetic composite grades.
 
 ## Mandatory Pre-Flight Context Inspection
 
 Before running benchmark evaluations in the `ui-design-quality-benchmark-engineer` domain, inspect these 5 critical parameters:
 
-1. **Target Task Definition**: Match evaluation to one of the 12 canonical benchmark categories (`bm-saas-landing`, `bm-dev-dashboard`, etc.).
-2. **Fixed Evaluation Conditions**: Ensure model parameters, prompts, and viewports (375px, 768px, 1440px) are strictly controlled.
-3. **Execution Guardrails**: Distinguish automated DOM metrics (`[OBSERVED]`) from subjective aesthetic scores (`[UNVERIFIED]`).
-4. **Validation & Type Contracts**: Validate benchmark result payloads against `DesignBenchmarkResultSchema`.
-5. **Observability & Proof of Execution**: Persist machine-readable evaluation artifacts in `benchmarks/artifacts/`.
+1. **Task Baseline**: Identify the concrete UI category under test (marketing landing, dense data workspace, checkout/pricing flow, form workflow, or mobile shell) and its target viewports (`375px`, `768px`, `1440px`).
+2. **Tooling Availability**: Verify whether Playwright/Chromium, axe-core, TypeScript, and project build scripts are actually installed and executable in the current environment before scheduling browser checks.
+3. **Evidence Separation**: Strictly partition machine-observed telemetry (`[OBSERVED]`), static code/contract inferences (`[INFERRED]`), and subjective visual judgments requiring human or screenshot inspection (`[UNVERIFIED]` when uninspected).
+4. **Output Contract**: Record structured findings with file/selector citations, exact command exit status, and concrete defect counts rather than opaque single-number scores.
+5. **Artifact Persistence**: Save machine-readable evaluation artifacts only when a benchmark directory or requested output path exists, clearly timestamping tool versions and environment conditions.
 
 ## Activation Boundaries
 
-- **Activate when:** Evaluating, scoring, comparing, or certifying UI design output across representative product categories.
-- **DO NOT activate when:** Doing live component development or quick styling fixes.
+- **Activate when:** Auditing, comparing, or certifying UI implementations across controlled viewport, accessibility, responsiveness, and runtime reliability criteria.
+- **DO NOT activate when:** Building new product features from scratch, performing quick single-line CSS tweaks, or running backend API load benchmarks.
 
-## 🔁 Multi-Pass Benchmark Protocol
+## Empirical Evaluation Protocol
 
-| Pass       | Phase                    | Core Action                                                                                          | Telemetry        |
-| :--------- | :----------------------- | :--------------------------------------------------------------------------------------------------- | :--------------- |
-| **Pass 1** | **Fixture Ingestion**    | Load task specification and expected tokens from `ui_benchmark_dataset_v1.json`.                     | Task loaded      |
-| **Pass 2** | **Static Inspection**    | Run `visual_defect_analyzer` to detect hex hacks, missing focus rings, and radius mismatches.        | Defect counts    |
-| **Pass 3** | **DOM & Browser Audit**  | Inspect computed styles, viewport overflow, and WCAG AA contrast via `src/browser/`.                 | Viewports clean  |
-| **Pass 4** | **12-Dimension Scoring** | Calculate weighted scores across Visual Identity, Composition, Typography, Color, etc.               | Weighted score   |
-| **Pass 5** | **Certification**        | Emit structured benchmark report and assign tier (FAILING, ACCEPTABLE, PRODUCTION_CRAFT, EXEMPLARY). | Artifact written |
+| Phase | Action | Evidence Produced |
+| :--- | :--- | :--- |
+| 1. Static & Contract Audit | Run typecheck, lint, and static pattern checks (missing focus styles, raw color overrides, placeholder copy, missing image dimensions). | Compiler/linter exit code + exact file/line defect list |
+| 2. Runtime & DOM Telemetry | Launch real headless browser across `375×812`, `768×1024`, and `1440×900`; collect console/page errors, failed network requests, horizontal overflow (`scrollWidth > clientWidth`), and axe-core AA violations. | Observed DOM measurements + violation JSON |
+| 3. Interactive State Verification | Exercise primary user flows (keyboard Tab order, dialogs, form errors, reduced-motion behavior) using stable ARIA/role locators. | Pass/fail per interaction check |
+| 4. Visual & Layout Review | Inspect captured screenshots for hierarchy, clipping, overlap, contrast, and optical alignment. | Specific visual observations tied to screenshot paths |
+| 5. Honest Classification | Assign final status strictly from verified evidence (`FAILING`, `NEEDS_REMEDIATION`, `VERIFIED_BASELINE`, or `STATUS: UNVERIFIED_NO_BROWSER` when browser checks could not run). | Reproducible report without synthetic scores |
 
----
+## Evaluation Criteria & Truthfulness Rules
 
-## 🛠️ Technical Architecture & Reference Recipes
+Evaluate each dimension by concrete pass/fail checks and measured values rather than inventing arbitrary numeric weights:
 
-### The 12-Dimension Scoring Rubric
+- **Accessibility (`references/domains/frontend/accessibility-apg.md`)**: Zero serious/critical axe-core violations, single `<h1>`, valid landmark regions, visible `:focus-visible` outlines, programmatic labels on all inputs, `>= 4.5:1` text contrast.
+- **Responsive Integrity**: `document.documentElement.scrollWidth <= window.innerWidth` at `375px`, `768px`, and `1440px` with zero clipped controls or overlapping text.
+- **Runtime Stability**: Zero uncaught `pageerror` exceptions, zero `console.error` entries during load/interaction, zero broken images (`naturalWidth === 0`), and zero unexpected 4xx/5xx requests.
+- **Interactive Completeness**: Controls reflect hover, focus-visible, active, disabled, and loading/error states; transitions respect `prefers-reduced-motion: reduce`.
+- **Brownfield Contract Preservation (When Benchmarking Existing Apps)**: Verify zero regressions to existing routes, component APIs, form actions, auth behavior, event handlers, state management, design tokens, app navigation, responsive breakpoints, user-entered data (unsaved drafts/filters), a11y semantics, and existing test selectors (`data-testid`) across API key consoles, pricing pages, dashboard tables, account settings forms, webhooks, and app nav.
+- **Content & Domain Fidelity**: Zero `Lorem ipsum`, zero stub metrics, realistic data lengths that wrap cleanly without truncating critical labels.
 
-- **Visual Identity (10%):** Does the screen possess memorable, product-appropriate art direction?
-- **Composition & Space (10%):** Are alignment, 8pt grid, and nested radii strictly respected?
-- **Typography & Rhythm (10%):** Are line lengths constrained ($45\text{ch} \le W \le 75\text{ch}$) and scales fluid?
-- **Color & Contrast (10%):** Is OKLCH lightness delta $\Delta L \ge 0.45$ verified for WCAG AA?
-- **Component Craft (10%):** Are all 5 interactive states defined with tactile press feedback?
-- **Product Specificity (10%):** Is the layout tailored to operator workflow pace rather than generic template?
-- **Responsive Quality (10%):** Is horizontal overflow zero at 375px, 768px, and 1440px?
-- **Interaction & Motion (8%):** Are transitions purposeful, $\le 300\text{ms}$, with reduced-motion fallbacks?
-- **Accessibility (10%):** Are focus rings visible and keyboard navigation clean?
-- **Implementation Quality (8%):** Is TypeScript strict and semantic HTML respected?
-- **Content & Microcopy (8%):** Is realistic domain copy used instead of generic filler?
-- **Runtime Reliability (6%):** Are console errors zero and error boundaries resilient?
+### Anti-Fabrication Invariants
 
-$$\text{Final Score} = \sum_{i=1}^{12} (\text{Score}_i \times \text{Weight}_i)$$
+- **Never fabricate scores**: Do not emit `"92/100"`, `"Visual Identity: 9.4"`, or `"PRODUCTION_CRAFT"` unless backed by an actual executed rubric file and measured inputs.
+- **Never claim visual pass blindly**: Without rendered screenshots or DOM box telemetry, visual alignment and contrast remain `[UNVERIFIED]`.
 
----
+## Failure Handling & Honest Fallbacks
 
-## 🏛️ Tribunal Verification & Guardrails
+- **Playwright or Chromium missing / blocked:** Run all available static checks (lint, TypeScript, unit/component tests), document exact blocked browser commands, and report `STATUS: UNVERIFIED_NO_BROWSER` with the static findings clearly separated.
+- **Local dev server fails to boot:** Capture stderr, stop evaluation cleanly, and report `BLOCKED_SERVER_STARTUP` rather than auditing stale or cached artifacts.
+- **Flaky or incomplete run:** Report partial results per viewport/check with exact failure logs instead of averaging or rounding up to a pass.
 
-### 🔬 Evidence Standard (Tri-State Verification)
+## Verification-Before-Completion (VBC) Protocol
 
-- **`[OBSERVED]`**: Headless browser telemetry, console error log, computed style inspection.
-- **`[INFERRED]`**: Component state contract verification.
-- **`[UNVERIFIED]`**: Aesthetic appeal rating.
+Before closing a benchmark task, verify all three conditions:
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-You are explicitly forbidden from certifying a benchmark run without providing concrete numerical scores and recording defects transparently.
+1. Every reported defect includes exact file path, selector, or command output (`[OBSERVED]`).
+2. Browser-dependent metrics are explicitly marked `STATUS: UNVERIFIED_NO_BROWSER` whenever headless browser telemetry was not executed in this session.
+3. No synthetic numeric scores, unexecuted test passes, or guessed aesthetic ratings appear in the output.

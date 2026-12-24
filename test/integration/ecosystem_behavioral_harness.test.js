@@ -288,11 +288,11 @@ describe('Universal Ecosystem Behavioral Test Harness', () => {
       const summary = getRegistrySummary(ROOT);
 
       expect(index.summary).toBeDefined();
-      expect(index.summary.total_skills).toBe(398);
+      expect(index.summary.total_skills).toBe(403);
       expect(index.summary.total_agents).toBe(summary.total);
       expect(index.summary.total_workflows).toBe(52);
 
-      expect(index.skills.length).toBe(398);
+      expect(index.skills.length).toBe(403);
       expect(index.agents.length).toBe(summary.total);
       expect(index.workflows.length).toBe(52);
 

@@ -10,6 +10,7 @@
 Object.defineProperty(exports, '__esModule', { value: true });
 exports.cmdCockpit = cmdCockpit;
 exports.renderCockpitFrame = renderCockpitFrame;
+exports.gatherOperationalTelemetry = gatherOperationalTelemetry;
 
 const fs = require('fs');
 const path = require('path');
@@ -91,6 +92,139 @@ function gatherWorkspaceMetrics(targetDir) {
   };
 }
 
+function countLockFiles(dirPath) {
+  let count = 0;
+  try {
+    if (!fs.existsSync(dirPath)) return 0;
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.endsWith('.lock')) count++;
+    }
+  } catch {
+    return 0;
+  }
+  return count;
+}
+
+function detectRustCoreAvailability(targetDir) {
+  const pkgRoot = path.resolve(__dirname, '../..');
+  const candidates = [
+    path.join(pkgRoot, 'bin', 'tribunal-core.exe'),
+    path.join(pkgRoot, 'bin', 'tribunal-core'),
+    path.join(pkgRoot, 'bin', `tribunal-core-${process.platform}-${process.arch}`),
+    path.join(pkgRoot, 'native', 'target', 'release', 'tribunal_core.exe'),
+    path.join(pkgRoot, 'native', 'target', 'release', 'tribunal-core'),
+    path.join(targetDir, 'bin', 'tribunal-core.exe'),
+    path.join(targetDir, 'bin', 'tribunal-core'),
+  ];
+  return candidates.some(p => fs.existsSync(p));
+}
+
+function gatherOperationalTelemetry(targetDir) {
+  const dispatchPath = path.join(targetDir, '.tribunal', 'telemetry', 'dispatch.jsonl');
+  const ledgerPath = path.join(targetDir, '.agent', 'data', 'skill_certification_ledger.jsonl');
+
+  let dispatchCount = 0;
+  let dispatchPassed = 0;
+  let totalTokens = 0;
+  const reviewerStatuses = new Map();
+  const observedWaves = [];
+
+  if (fs.existsSync(dispatchPath)) {
+    try {
+      const lines = fs
+        .readFileSync(dispatchPath, 'utf8')
+        .split(/\r?\n/)
+        .filter(l => l.trim().length > 0);
+      for (const line of lines) {
+        try {
+          const row = JSON.parse(line);
+          dispatchCount++;
+          const outcome = String(row.outcome || row.status || '').toUpperCase();
+          const isPass = outcome === 'SUCCESS' || outcome === 'SUCCEEDED' || outcome === 'APPROVED' || outcome === 'PASSED';
+          if (isPass) dispatchPassed++;
+          if (typeof row.token_budget_used === 'number' && Number.isFinite(row.token_budget_used)) {
+            totalTokens += row.token_budget_used;
+          }
+          if (row.agent_name) {
+            reviewerStatuses.set(row.agent_name, isPass ? 'PASSED' : outcome || 'RECORDED');
+          }
+          if (row.wave) {
+            observedWaves.push(String(row.wave));
+          }
+        } catch {}
+      }
+    } catch {}
+  }
+
+  let certCount = 0;
+  let certPassed = 0;
+  if (fs.existsSync(ledgerPath)) {
+    try {
+      const lines = fs
+        .readFileSync(ledgerPath, 'utf8')
+        .split(/\r?\n/)
+        .filter(l => l.trim().length > 0);
+      for (const line of lines) {
+        try {
+          const row = JSON.parse(line);
+          if (row.event === 'REVOKED' || row.status === 'REVOKED') {
+            certCount++;
+          } else if (row.event === 'CERTIFIED' || row.status === 'CERTIFIED' || row.verdict === 'CERTIFIED') {
+            certCount++;
+            certPassed++;
+          }
+        } catch {}
+      }
+    } catch {}
+  }
+
+  const activeLocks =
+    countLockFiles(path.join(targetDir, '.tribunal')) +
+    countLockFiles(path.join(targetDir, '.tribunal', 'telemetry')) +
+    countLockFiles(path.join(targetDir, '.agent', 'history'));
+
+  const totalOutcomes = dispatchCount > 0 ? dispatchCount : certCount;
+  const passedOutcomes = dispatchCount > 0 ? dispatchPassed : certPassed;
+  const hasTelemetry = dispatchCount > 0 || certCount > 0;
+  const contextBudgetLimit = 128000;
+  const tokenBudgetPct = totalTokens > 0 ? ((totalTokens / contextBudgetLimit) * 100).toFixed(1) : '0.0';
+  const zeroHallucinationIndex =
+    totalOutcomes > 0 ? `${Math.round((passedOutcomes / totalOutcomes) * 100)}%` : 'UNAVAILABLE';
+  const reviewerAliases = {
+    'logic-auditor': 'logic-reviewer',
+    'security-scanner': 'security-auditor',
+    'type-safety-gate': 'type-safety-reviewer',
+    'resilience-guard': 'resilience-reviewer',
+    'dependency-analyzer': 'dependency-reviewer',
+    'pipeline-checker': 'pipeline-reviewer',
+  };
+  const getReviewerStatus = name =>
+    reviewerStatuses.get(name) ||
+    (reviewerAliases[name] ? reviewerStatuses.get(reviewerAliases[name]) : undefined);
+  const completedReviewers = ALL_REVIEWERS.filter(
+    ([name]) => getReviewerStatus(name) === 'PASSED',
+  ).length;
+  const rustCoreAvailable = detectRustCoreAvailability(targetDir);
+
+  return {
+    hasTelemetry,
+    dispatchCount,
+    dispatchPassed,
+    certCount,
+    certPassed,
+    totalTokens,
+    contextBudgetLimit,
+    tokenBudgetUsage: dispatchCount > 0 ? `${tokenBudgetPct}%` : 'UNAVAILABLE',
+    zeroHallucinationIndex,
+    activeLocks,
+    completedReviewers,
+    reviewerStatuses,
+    getReviewerStatus,
+    observedWaves,
+    rustCoreAvailable,
+  };
+}
+
 /**
  * Render a single frame of the Cockpit dashboard.
  */
@@ -98,12 +232,12 @@ function renderCockpitFrame(options = {}) {
   const targetDir = options.targetDir || process.cwd();
   const PKG = require('../../package.json');
   const metrics = gatherWorkspaceMetrics(targetDir);
+  const telemetry = gatherOperationalTelemetry(targetDir);
   const g = GLYPHS;
   const cols = getColumns();
   const showReviewers = options.showReviewers !== false;
-  const completedReviewers = options.completedReviewers ?? 28;
-
-  const out = [];
+  const completedReviewers =
+    options.completedReviewers !== undefined ? options.completedReviewers : telemetry.completedReviewers;
 
   // 1. Header & Version Banner
   if (!options.quiet) {
@@ -118,7 +252,7 @@ function renderCockpitFrame(options = {}) {
   ];
 
   renderPanel('TRIBUNAL SWARM COCKPIT & RUNTIME MONITOR', statusLines, {
-    accessory: `v${PKG.version} [LIVE]`,
+    accessory: `v${PKG.version} [${telemetry.hasTelemetry ? 'TELEMETRY' : 'NO RUNS'}]`,
     borderColor: RGB.CYAN,
     titleColor: RGB.CYAN,
     width: Math.min(108, cols - 2),
@@ -126,52 +260,51 @@ function renderCockpitFrame(options = {}) {
 
   console.log();
 
-  // 3. Execution Wave Matrix (DAG Topology)
+  // 3. Execution Wave Matrix (Live Telemetry)
+  const waveProgress = telemetry.dispatchCount > 0
+    ? Math.round((telemetry.dispatchPassed / telemetry.dispatchCount) * 100)
+    : 0;
   const waveLines = [
-    renderProgressBar('Wave 1: Arch & Contract', 100, {
+    renderProgressBar('Wave 1: Dispatch & Eval', waveProgress, {
       width: 26,
-      color: RGB.EMERALD,
+      color: waveProgress > 0 ? RGB.EMERALD : RGB.ZINC_400,
       labelWidth: 26,
     }),
-    `  ${dim('   └─ Workers:')} ${color(RGB.ZINC_200, 'arch-indexer')} ${dim('(idle)')}, ${color(RGB.ZINC_200, 'schema-gate')} ${color(RGB.EMERALD, '✔')}, ${color(RGB.ZINC_200, 'contract-eval')} ${color(RGB.EMERALD, '✔')}`,
+    `  ${dim('   └─ Events:')} ${telemetry.dispatchCount} dispatches (${telemetry.dispatchPassed} passed)`,
     '',
-    renderProgressBar('Wave 2: Security & Logic', 100, {
+    renderProgressBar('Wave 2: Skill Certification', telemetry.certCount > 0 ? Math.round((telemetry.certPassed / telemetry.certCount) * 100) : 0, {
       width: 26,
-      color: RGB.EMERALD,
+      color: telemetry.certCount > 0 ? RGB.EMERALD : RGB.ZINC_400,
       labelWidth: 26,
     }),
-    `  ${dim('   └─ Workers:')} ${color(RGB.ZINC_200, 'sec-scanner')} ${color(RGB.EMERALD, '✔')}, ${color(RGB.ZINC_200, 'logic-auditor')} ${color(RGB.EMERALD, '✔')}, ${color(RGB.ZINC_200, 'fabel-boundary')} ${color(RGB.EMERALD, '✔')}`,
-    '',
-    renderProgressBar('Wave 3: Consensus & Gate', 100, {
-      width: 26,
-      color: RGB.CYAN,
-      labelWidth: 26,
-    }),
-    `  ${dim('   └─ Workers:')} ${color(RGB.ZINC_200, 'vbc-evidence-auditor')} ${color(RGB.EMERALD, '✔')}, ${color(RGB.ZINC_200, 'human-approval-gate')} ${color(RGB.CYAN, 'ACTIVE')}`,
+    `  ${dim('   └─ Ledger:')} ${telemetry.certCount} certification records`,
   ];
 
-  renderPanel('DAG EXECUTION WAVES (CONCURRENT RUNTIME)', waveLines, {
-    accessory: '3 WAVES / 10 WORKERS',
+  renderPanel('DAG EXECUTION WAVES (LIVE WORKSPACE TELEMETRY)', waveLines, {
+    accessory: `${telemetry.dispatchCount} EVENTS / ${completedReviewers} REVIEWERS`,
     borderColor: RGB.EMERALD,
     titleColor: RGB.EMERALD,
     width: Math.min(108, cols - 2),
   });
 
-  // 4. 28-Reviewer Parallel Matrix
+  // 4. 28-Reviewer Matrix
   if (showReviewers) {
     console.log();
     renderReviewerGrid(completedReviewers);
   }
 
   // 5. Cognitive Telemetry & Safety Invariants Panel
+  const tokensLabel = telemetry.dispatchCount > 0
+    ? `${(telemetry.totalTokens / 1000).toFixed(1)}k / 128k (${telemetry.tokenBudgetUsage})`
+    : `0 / 128k (${telemetry.tokenBudgetUsage})`;
   const telemetryLines = [
-    `${renderMetric('Zero-Hallucination Index', '100% [L1 Verified]', { color: RGB.EMERALD, labelWidth: 28 })}  ${dim('│')}  ${renderMetric('Precedent Cache', `${metrics.memoryCount} entries`, { color: RGB.CYAN, labelWidth: 16 })}`,
-    `${renderMetric('Context Token Budget', '12.4k / 128k (9.6%)', { color: RGB.ZINC_200, labelWidth: 28 })}  ${dim('│')}  ${renderMetric('Active Leases', '0 locks held', { color: RGB.ZINC_400, labelWidth: 16 })}`,
-    `${renderMetric('Single-Dep Invariant', 'Zod + WS only', { color: RGB.AMBER, labelWidth: 28 })}  ${dim('│')}  ${renderMetric('Rust Core', 'tribunal-core 9.5.0', { color: RGB.EMERALD, labelWidth: 16 })}`,
+    `${renderMetric('Zero-Hallucination Index', telemetry.zeroHallucinationIndex, { color: telemetry.hasTelemetry ? RGB.EMERALD : RGB.AMBER, labelWidth: 28 })}  ${dim('│')}  ${renderMetric('Precedent Cache', `${metrics.memoryCount} entries`, { color: RGB.CYAN, labelWidth: 16 })}`,
+    `${renderMetric('Context Token Budget', tokensLabel, { color: RGB.ZINC_200, labelWidth: 28 })}  ${dim('│')}  ${renderMetric('Active Leases', `${telemetry.activeLocks} lock(s)`, { color: RGB.ZINC_400, labelWidth: 16 })}`,
+    `${renderMetric('Native Rust Core', telemetry.rustCoreAvailable ? `available (${PKG.version})` : 'UNAVAILABLE (JS fallback)', { color: telemetry.rustCoreAvailable ? RGB.EMERALD : RGB.AMBER, labelWidth: 28 })}  ${dim('│')}  ${renderMetric('Reviewers Passed', `${completedReviewers}/${ALL_REVIEWERS.length}`, { color: completedReviewers > 0 ? RGB.EMERALD : RGB.ZINC_400, labelWidth: 16 })}`,
   ];
 
   renderPanel('SYSTEM INTEGRITY & COGNITIVE TELEMETRY', telemetryLines, {
-    accessory: 'ZERO-TRUST BOUNDARY',
+    accessory: 'LIVE WORKSPACE STATE',
     borderColor: RGB.AMBER,
     titleColor: RGB.AMBER,
     width: Math.min(108, cols - 2),
@@ -184,7 +317,7 @@ function renderCockpitFrame(options = {}) {
     console.log(navText);
   }
 
-  return out;
+  return [];
 }
 
 /**
@@ -200,6 +333,13 @@ async function cmdCockpit(flags = {}, _argv = process.argv, quiet = false) {
   if (isJson) {
     const PKG = require('../../package.json');
     const metrics = gatherWorkspaceMetrics(targetDir);
+    const telemetry = gatherOperationalTelemetry(targetDir);
+    const waveProgress = telemetry.dispatchCount > 0
+      ? Math.round((telemetry.dispatchPassed / telemetry.dispatchCount) * 100)
+      : 0;
+    const certProgress = telemetry.certCount > 0
+      ? Math.round((telemetry.certPassed / telemetry.certCount) * 100)
+      : 0;
     const data = {
       command: 'cockpit',
       version: PKG.version,
@@ -207,18 +347,34 @@ async function cmdCockpit(flags = {}, _argv = process.argv, quiet = false) {
       workspace: metrics,
       reviewers: {
         total: ALL_REVIEWERS.length,
-        passed: ALL_REVIEWERS.length,
-        reviewers: ALL_REVIEWERS.map(([name, domain]) => ({ name, domain, status: 'PASSED' })),
+        passed: telemetry.completedReviewers,
+        status: telemetry.dispatchCount > 0 ? 'LIVE' : 'UNAVAILABLE',
+        reviewers: ALL_REVIEWERS.map(([name, domain]) => ({
+          name,
+          domain,
+          status: telemetry.getReviewerStatus(name) || 'PENDING',
+        })),
       },
       waves: [
-        { name: 'Wave 1: Arch & Contract', status: 'COMPLETED', progress: 100 },
-        { name: 'Wave 2: Security & Logic', status: 'COMPLETED', progress: 100 },
-        { name: 'Wave 3: Consensus & Gate', status: 'ACTIVE', progress: 100 },
+        {
+          name: 'Dispatch & Evaluation',
+          status: telemetry.dispatchCount > 0 ? 'RECORDED' : 'PENDING',
+          progress: waveProgress,
+        },
+        {
+          name: 'Skill Certification',
+          status: telemetry.certCount > 0 ? 'RECORDED' : 'PENDING',
+          progress: certProgress,
+        },
       ],
       telemetry: {
-        zeroHallucinationIndex: '100%',
-        tokenBudgetUsage: '9.6%',
-        rustCoreAvailable: true,
+        hasTelemetry: telemetry.hasTelemetry,
+        dispatchCount: telemetry.dispatchCount,
+        certCount: telemetry.certCount,
+        zeroHallucinationIndex: telemetry.zeroHallucinationIndex,
+        tokenBudgetUsage: telemetry.tokenBudgetUsage,
+        activeLocks: telemetry.activeLocks,
+        rustCoreAvailable: telemetry.rustCoreAvailable,
       },
     };
     console.log(JSON.stringify(data, null, 2));
@@ -232,7 +388,6 @@ async function cmdCockpit(flags = {}, _argv = process.argv, quiet = false) {
       quiet,
       interactive: false,
       showReviewers: true,
-      completedReviewers: 28,
     });
     return;
   }

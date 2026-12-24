@@ -169,11 +169,14 @@ describe('Tribunal Kit — Phase 3 Adversarial Security Verification Suite', () 
     });
 
     test('sanitizes V8 SyntaxError on malformed JSON payload containing sensitive tokens', async () => {
+      const prevCwd = process.cwd();
+      const isoTmp = fs.realpathSync(tmpRoot);
       const relPath = '.test_adv_malformed_secret.json';
-      const absPath = path.resolve(process.cwd(), relPath);
+      const absPath = path.resolve(isoTmp, relPath);
       fs.writeFileSync(absPath, 'INVALID_JSON_TOKEN_PASSWORD_AWS_SECRET_XYZ123456', 'utf8');
 
       try {
+        process.chdir(isoTmp);
         const res = await handleRequest({
           jsonrpc: '2.0',
           id: 302,
@@ -191,6 +194,7 @@ describe('Tribunal Kit — Phase 3 Adversarial Security Verification Suite', () 
         expect(res.content[0].text).not.toContain('PASSWORD_AWS_SECRET_XYZ123456');
         expect(res.content[0].text).toMatch(/Invalid JSON payload|JSON parsing failed/);
       } finally {
+        process.chdir(prevCwd);
         try {
           fs.unlinkSync(absPath);
         } catch (_) {}

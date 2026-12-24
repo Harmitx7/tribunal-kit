@@ -1298,6 +1298,15 @@ Usage:
 `);
 }
 
+const {
+  TRUST_TIERS,
+  resolveMemoryWorkspaceId,
+  computeMemoryContentDigest,
+  buildMemoryVerificationPayload,
+  verifyDeterministicMemoryProof,
+  isRecordCryptographicallyVerified,
+} = require('./engineering_memory');
+
 module.exports = {
   discoverSkills,
   evaluateCreationGate,
@@ -1341,9 +1350,15 @@ module.exports = {
   MEMORY_TYPES,
   PROVENANCE_TYPES,
   TRUST_STATES,
+  TRUST_TIERS,
   TRUST_RANKS,
   MEMORY_SCOPES,
   sanitizeContentAndEvidence,
+  resolveMemoryWorkspaceId,
+  computeMemoryContentDigest,
+  buildMemoryVerificationPayload,
+  verifyDeterministicMemoryProof,
+  isRecordCryptographicallyVerified,
   validateMemoryAdmission,
   createMemoryRecord,
   validateApplicability,

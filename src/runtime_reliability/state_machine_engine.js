@@ -40,9 +40,9 @@ const LEGAL_TRANSITIONS = {
     'PARTIAL',
     'INTERRUPTED',
   ]),
-  RETRYING: new Set(['RUNNING', 'CANCELLED', 'FAILED']),
-  BLOCKED: new Set(['RUNNING', 'CANCELLED', 'FAILED']),
-  INTERRUPTED: new Set(['RUNNING', 'FAILED']),
+  RETRYING: new Set(['RUNNING', 'CANCELLED', 'FAILED', 'TIMED_OUT']),
+  BLOCKED: new Set(['RUNNING', 'CANCELLED', 'FAILED', 'TIMED_OUT']),
+  INTERRUPTED: new Set(['RUNNING', 'FAILED', 'TIMED_OUT', 'CANCELLED']),
   // Terminal states have zero allowed outbound transitions
   SUCCEEDED: new Set(),
   FAILED: new Set(),
@@ -67,9 +67,9 @@ class StateMachineEngine {
   }
 
   /**
-   * Internal transition validator.
+   * Validate transition legality without mutating record or audit state.
    */
-  _transition(targetState, reason = '', error = null, failureCategory = null) {
+  _assertCanTransition(targetState) {
     const currentState = this.record.state;
 
     // Check duplicate finalization or terminal state violation
@@ -91,6 +91,14 @@ class StateMachineEngine {
         `Not an authorized transition in legal transition table`,
       );
     }
+  }
+
+  /**
+   * Internal transition validator.
+   */
+  _transition(targetState, reason = '', error = null, failureCategory = null) {
+    const currentState = this.record.state;
+    this._assertCanTransition(targetState);
 
     const now = new Date().toISOString();
     this.record.state = targetState;
@@ -116,8 +124,9 @@ class StateMachineEngine {
   }
 
   complete(metadata = {}, reason = 'Task completed successfully') {
+    const rec = this._transition('SUCCEEDED', reason);
     this.record.metadata = { ...this.record.metadata, ...metadata };
-    return this._transition('SUCCEEDED', reason);
+    return rec;
   }
 
   fail(error, failureCategory = 'UNKNOWN', reason = 'Task failed') {
@@ -133,6 +142,7 @@ class StateMachineEngine {
   }
 
   retry(error, failureCategory = 'TRANSIENT_NETWORK', reason = 'Retrying after transient failure') {
+    this._assertCanTransition('RETRYING');
     if (this.record.attempt >= this.record.maxAttempts) {
       return this.fail(
         `Retry budget exhausted after ${this.record.attempt} attempts: ${error}`,
@@ -157,8 +167,9 @@ class StateMachineEngine {
   }
 
   finalizePartial(findings = [], reason = 'Completed with partial findings') {
+    const rec = this._transition('PARTIAL', reason);
     this.record.metadata = { ...this.record.metadata, partialFindingsCount: findings.length };
-    return this._transition('PARTIAL', reason);
+    return rec;
   }
 
   interrupt(reason = 'Process interrupted') {

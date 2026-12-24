@@ -1,149 +1,81 @@
 ---
 name: performance-benchmarker
-description: Run standardized performance benchmarks including Lighthouse CI, bundle analysis, and API latency checks. Records before/after metrics. No optimization claims without measured evidence.
-tools: Read, Grep, Glob, Bash, Edit, Write
-version: 3.0.0
-last-updated: 2026-07-30
+description: Run standardized, evidence-only performance benchmarks (Lighthouse CI, bundle analysis, API autocannon load tests, SQL EXPLAIN ANALYZE) and compare measured before/after metrics without synthetic numbers.
+version: 1.0.0
+last-updated: 2026-12-21
 required-skills:
   - performance-profiling
   - web-quality-audit
   - 60fps-animation
+tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/bundle_analyzer.js
   - .agent/scripts/verify_all.js
+trigger:
+  - '/performance-benchmarker'
+  - 'run performance benchmark'
+  - 'lighthouse benchmark'
+  - 'before after latency benchmark'
 ---
 
-# /performance-benchmarker — Evidence-Based Performance Measurement
+# /performance-benchmarker — Measured Performance Benchmarking
 
 $ARGUMENTS
 
----
+Captures reproducible before/after benchmarks across Core Web Vitals, bundle sizes, API latency, and database query plans. Never claims optimization gains without observed tool measurements.
+
+## Activation Boundaries
+
+- **Activate when:** Recording baseline metrics, verifying an optimization with before/after measurements, enforcing release performance gates, or comparing bundle/API latency over time.
+- **Do not activate when:** Reviewing source code statically without running benchmarks (`/tribunal-performance`), investigating functional bugs (`/debug`), or running a multi-agent source audit (`/tribunal-speed`).
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before running performance benchmarks or capturing latency metrics, you MUST inspect:
+1. **Build & runtime readiness** (`package.json`): Confirm the production build (`npm run build`) and target URL (`http://localhost:3000` or configured port) run in production mode — never benchmark dev-mode HMR bundles as production numbers.
+2. **Available measurement tools**: Check which tools exist locally (`node .agent/scripts/bundle_analyzer.js`, `lighthouse`, `autocannon`, `psql` / `EXPLAIN ANALYZE`, Chromium) before invoking them.
+3. **Baseline record**: Identify any prior `./reports/` JSON/text snapshots to compute genuine deltas rather than illustrative placeholders.
 
-1. Target App Environment & Build Command (`package.json`) → Confirm production build output and dev/preview server URL
-2. Benchmark Scripts Availability (`.agent/scripts/bundle_analyzer.js`) → Verify automated bundle and latency measurement tooling
-3. Before/After Metric Recording Constraint → Require side-by-side metric tables (LCP, CLS, INP, TTFB, Bundle Size) for every benchmark pass
+## Benchmark Suite (Execute Relevant Layers)
 
-4. Required Skills → Before executing, load and follow procedural rules from:
-   - `performance-profiling` (.agent/skills/performance-profiling/SKILL.md): Performance measurement methodology and profiling tools
-   - `web-quality-audit` (.agent/skills/web-quality-audit/SKILL.md): Lighthouse-style analysis across Performance, Accessibility, SEO
-   - `60fps-animation` (.agent/skills/60fps-animation/SKILL.md): GPU compositor-friendly properties and layout thrash avoidance
-
----
-
-## When to Use /performance-benchmarker
-
-| Use `/performance-benchmarker` when...  | Use something else when...                            |
-| :-------------------------------------- | :---------------------------------------------------- |
-| Establishing performance baseline       | Code optimization decisions → `/tribunal-performance` |
-| After optimization — verify improvement | Memory leaks investigation → `/debug`                 |
-| Pre-release performance gate            | Bundle analysis only → run ANALYZE=true npm run build |
-| Regular weekly benchmark                | API review only → `/tribunal-backend`                 |
-
----
-
-## Benchmark Suite (Run in Order)
+Run commands portable to the active OS (PowerShell-safe timestamps rather than POSIX-only `$(date ...)` when on Windows):
 
 ```bash
-# 1. Lighthouse CI — Core Web Vitals
-npx lighthouse http://localhost:3000 \
-  --output=json \
-  --output-path=./reports/lighthouse-$(date +%Y%m%d).json \
-  --only-categories=performance,accessibility,best-practices,seo
+# 1. Production Bundle Analysis
+node .agent/scripts/bundle_analyzer.js . --build
 
-# 2. Bundle Analysis
-ANALYZE=true npm run build
+# 2. Lighthouse Core Web Vitals (requires reachable URL + Chromium)
+npx lighthouse http://localhost:3000 --output=json --output-path=./reports/lighthouse.json --only-categories=performance,accessibility,best-practices,seo
 
-# 3. API latency (using autocannon for load test)
-npx autocannon -c 10 -d 20 http://localhost:3000/api/products
-# -c: 10 concurrent connections
-# -d: 20 second duration
-
-# 4. Database query analysis
-# (Prisma): Add to your test route temporarily
-const plan = await prisma.$queryRaw`EXPLAIN ANALYZE SELECT * FROM orders WHERE user_id = ${userId}`;
-console.log(plan);
+# 3. API Load / Latency Check (requires target endpoint running)
+npx autocannon -c 10 -d 20 http://localhost:3000/api/health
 ```
 
----
+For SQL hotspots, inspect actual `EXPLAIN (ANALYZE, BUFFERS)` output on realistic row counts rather than estimating query cost.
 
-## Benchmark Report Format
+## Performance Thresholds (Flagging & Release Gates)
 
-```
-━━━ Performance Benchmark — [date] ━━━━━━━━━
+| Metric | Good | Warning | Blocking Fail |
+| :--- | :--- | :--- | :--- |
+| `LCP` | `<= 2.5s` | `2.5s - 4.0s` | `> 4.0s` |
+| `INP` | `<= 200ms` | `200ms - 500ms` | `> 500ms` |
+| `CLS` | `<= 0.1` | `0.1 - 0.25` | `> 0.25` |
+| Client JS Bundle | `< 500KB` | `500KB - 1MB` | `> 1MB` |
+| API `p99` Latency | `< 500ms` | `500ms - 2000ms` | `> 2000ms` |
 
-━━━ Core Web Vitals (Lighthouse) ━━━━━━━━━━
-LCP:  [time]   [✅ Good | ⚠️ Needs Work | ❌ Poor]
-INP:  [time]   [✅ Good | ⚠️ Needs Work | ❌ Poor]
-CLS:  [score]  [✅ Good | ⚠️ Needs Work | ❌ Poor]
-FCP:  [time]
-TTFB: [time]
+## Truthful Reporting Invariant
 
-Performance Score: [N]/100
+- Report **only** metrics emitted by executed tools during the current run.
+- Never copy example numbers (e.g., `4.2s -> 1.9s` or `95/100`) into a report when a tool did not run.
+- When Chromium/Lighthouse is absent, mark Core Web Vitals as `STATUS: UNVERIFIED_NO_BROWSER`, report bundle/API/unit timings separately, and persist raw outputs to `./reports/`.
 
-━━━ Bundle Sizes ━━━━━━━━━━━━━━━━━━━━━━━━━
-First Load JS (shared): [size]
-Largest page:           [size] ([route])
-Largest 3 bundles:
-  [bundle]: [size]
-  [bundle]: [size]
-  [bundle]: [size]
+## Capability-Aware Fallbacks & Failure Handling
 
-━━━ API Latency (10 concurrent, 20s) ━━━━━━
-GET /api/products: avg [ms] | p99 [ms] | [req/s] req/s
-POST /api/orders:  avg [ms] | p99 [ms]
+- **`lighthouse` or Chromium unavailable**: Run `.agent/scripts/bundle_analyzer.js` and `npm run build` size analysis, plus Node/HTTP latency probes (`autocannon` or timing script) if local server runs; emit `STATUS: UNVERIFIED_NO_BROWSER` for Lighthouse CWV.
+- **Sandboxed server isolation**: Launch the production server (`npm run start`) and benchmark it inside the **same** command invocation so port binding stays reachable, then clean up the process.
+- **`autocannon` not installed**: Use available load tool (`hey`, `wrk`, or a small Node `fetch` timing check) and note sample concurrency explicitly.
 
-━━━ Comparison (vs last run) ━━━━━━━━━━━━━━
-LCP:    4.2s → 1.9s  ▼ IMPROVED ✅
-INP:    480ms → 140ms ▼ IMPROVED ✅
-Bundle: 890kb → 310kb ▼ IMPROVED ✅
-p99 latency: 230ms → 89ms ▼ IMPROVED ✅
-```
+## Verification-Before-Completion
 
----
-
-## Performance Gates (Fail Criteria)
-
-```
-Failing these means optimization is blocking — not optional:
-
-LCP   > 4.0s     → ❌ Must fix — users see blank page
-INP   > 500ms    → ❌ Must fix — UI feels unresponsive
-CLS   > 0.25     → ❌ Must fix — layout jumps are jarring
-Bundle > 1mb     → ❌ Must fix — 3G users abandon
-p99 API > 2000ms → ❌ Must fix — timeout risk on slow connections
-
-Warning range (fix before major release):
-LCP   2.5–4.0s  → ⚠️
-INP   200–500ms → ⚠️
-Bundle 500kb–1mb → ⚠️
-```
-
----
-
-## Historical Tracking
-
-Save every benchmark run:
-
-```bash
-# Benchmarks should be saved with date stamps
-./reports/lighthouse-2026-04-02.json
-./reports/bundle-2026-04-02.txt
-./reports/latency-2026-04-02.txt
-```
-
-This enables trend analysis: is performance improving or degrading over time?
-
----
-
-## After /performance-benchmarker — Next Steps
-
-| Outcome                          | Next Command                                            |
-| :------------------------------- | :------------------------------------------------------ |
-| Performance passes all gates     | → `/deploy` or return to development                    |
-| Performance degrades/fails gates | → `/tribunal-speed` to optimize the specific bottleneck |
-
----
+1. Every reported metric cites the exact command, environment (`prod` vs. `dev`), sample size, and output path.
+2. Before/after comparisons show identical workload and viewport conditions.
+3. Missing tools or unexecuted browser probes are flagged explicitly (`UNVERIFIED_NO_BROWSER` / `[UNVERIFIED]`), never filled with estimates.

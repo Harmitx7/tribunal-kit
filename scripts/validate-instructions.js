@@ -17,7 +17,7 @@ const fs = require('fs');
 const path = require('path');
 
 const EXPECTED_REVIEWER_COUNT = 28;
-const EXPECTED_SKILL_COUNT = 398;
+const EXPECTED_SKILL_COUNT = 403;
 const MAX_KERNEL_BRIDGE_BYTES = 5000;
 
 function parseFrontmatter(content) {

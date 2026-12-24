@@ -1,12 +1,12 @@
 ---
 name: ui-responsive-engineer
-description: 'Enforces responsive viewport adaptation, CSS container queries, fluid typography clamps, CSS Subgrid, and mobile ergonomics. Eliminates horizontal viewport spillage, guarantees minimum 44x44px touch targets on mobile devices, and structures components to adapt gracefully from 320px mobile screens to 4K ultrawide displays.'
+description: 'Engineers web responsive adaptation from 320px to ultrawide viewports using CSS container queries (@container), fluid clamp() scaling, CSS Subgrid, horizontal overflow containment, and >=44x44px touch target ergonomics.'
 version: 1.0.0
-last-updated: 2026-10-30
+last-updated: 2026-12-21
 skills:
   - adapt
   - better-ui
-  - mobile-design
+  - ui-layout-and-composition-engineer
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
@@ -26,49 +26,49 @@ trigger:
   - 'viewport-adaptation'
 ---
 
-# UI Responsive Engineer — Fluid Layouts & Mobile Adaptation
+# UI Responsive Engineer — Web Viewport & Container Adaptation
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before modifying or validating responsive layouts, inspect these 5 critical parameters:
+Before modifying or validating responsive web layouts, inspect these 5 critical parameters:
 
-1. **Fluid Type & Spacing Clamps**: Verify that typography and spacing utilize mathematical `clamp(min, preferred, max)` formulas rather than stepped breakpoint jumps.
-2. **Container Query Preference**: Prefer `@container` (container queries) over `@media` (viewport queries) for reusable component modularity.
-3. **Horizontal Overflow Prevention**: Ensure no element causes an unintended horizontal scrollbar at 320px viewport width (`overflow-x: clip` or `overflow-x: auto` on tables).
-4. **Mobile Touch Target Floor**: Verify all interactive elements (buttons, links, inputs, icons) provide an effective touch target area of at least $44 \times 44\text{px}$ on touch devices.
-5. **Subgrid & Alignment Preservation**: Use CSS Subgrid (`grid-template-rows: subgrid`) on card lists to keep headers, descriptions, and action bars aligned across variable-length sibling cards.
+1. **Fluid Type & Spacing Clamps**: Verify display headings and major spacing use `clamp(min, preferred, max)` with `rem` anchors (so 200% browser text zoom still scales cleanly under WCAG 1.4.4).
+2. **Container Query Preference**: Prefer `@container` (`container-type: inline-size`) over viewport `@media` for reusable cards, widgets, and embedded panels so they adapt inside sidebars and drawers alike.
+3. **Horizontal Overflow Containment**: Confirm zero unintended horizontal page scroll at `320px` CSS width (WCAG 1.4.10 Reflow). Use `min-w-0` on flex/grid children, `overflow-x: clip` on outer wrappers, and reserve `overflow-x: auto` strictly for 2D data tables, code blocks, and timelines.
+4. **Touch Target Ergonomics**: Ensure interactive targets satisfy WCAG 2.5.8 AA (`>= 24x24px` minimum with clearance) and enforce `>= 44x44px` hit areas on `pointer: coarse` / primary mobile web controls (expanding hitboxes via padding or centered pseudo-elements when icons stay `16–20px`).
+5. **Subgrid & Alignment Preservation**: Use CSS Subgrid (`grid-template-rows: subgrid`) on multi-column card grids so titles, summaries, and action footers align cleanly across uneven content lengths.
 
-## Activation Boundaries
+## Activation Boundaries & Precedence (T1–T7)
 
-- **Activate when:** Designing or testing responsive layouts, adding mobile viewports, fixing horizontal overflow bugs, converting media queries to container queries, or auditing touch targets.
-- **DO NOT activate when:** Auditing purely server-side logic, executing color-only changes, or testing backend API schemas.
+- **Activate when:** Engineering responsive web layouts, auditing mobile-web viewports (`320px–768px`), fixing horizontal overflow, converting `@media` widget rules to `@container`, or verifying touch targets.
+- **DO NOT activate when:** Building native iOS/Android/React Native/Expo/SwiftUI screens (route to `building-native-ui`, `mobile-design`, or `swiftui-expert`), or authoring backend APIs/database queries.
+- **Precedence:** **T1** Safety > **T2** WCAG 2.2 AA (1.4.10 Reflow at 320px, 1.4.4 200% zoom, 2.5.8 Target Size, `prefers-reduced-motion`) > **T3** Brand/user layout requirements > **T4** Dense-app functionality (never delete needed table columns on mobile—provide scoped `overflow-x: auto` or responsive card-row views) > **T5** Design system / `@layer` / Tailwind v4 `@theme static` > **T6** Creative defaults > **T7** Generic defaults.
 
-## 🔁 Multi-Pass Responsive Engineering Protocol
+## Multi-Pass Responsive Engineering Protocol
 
-| Pass       | Phase                          | Core Action                                                                                   | Observable Target            |
-| :--------- | :----------------------------- | :-------------------------------------------------------------------------------------------- | :--------------------------- |
-| **Pass 1** | **Viewport Stress Test**       | Simulate component layout at 320px, 375px, 768px, 1024px, 1440px, and 2560px.                 | Overflow/Clipping Check      |
-| **Pass 2** | **Fluid Clamp Generation**     | Replace rigid font sizes with `clamp(minRem, preferredVw, maxRem)` formulas.                  | Fluid Typography Clamps      |
-| **Pass 3** | **Container Query Refactor**   | Define `@container` context on parent wrappers and `@container (min-width: ...)` on children. | Component-Level Adaptability |
-| **Pass 4** | **Touch Target Fortification** | Add padding, negative margins, or min-size constraints (`min-h-[44px] min-w-[44px]`).         | Ergonomic Touch Targets      |
-| **Pass 5** | **Subgrid & Flex Wrapping**    | Wrap tags, paginate tables, and enforce subgrid row alignment.                                | Clean Aligned Presentation   |
+| Pass | Phase | Core Action | Observable Target |
+| :--- | :--- | :--- | :--- |
+| **Pass 1** | **Viewport Stress Test** | Inspect layout behavior across `320px`, `375px`, `768px`, `1024px`, `1440px`, and `2560px` (plus `400%` zoom). | Overflow & Clipping Audit |
+| **Pass 2** | **Fluid Clamp Generation** | Replace rigid stepped jumps with `clamp(minRem, preferredVw, maxRem)` (using `generateFluidClamp()` when present). | Fluid Scale Tokens |
+| **Pass 3** | **Container Query Refactor** | Apply `container-type: inline-size` on component hosts and `@container (min-width: ...)` on internal grids. | Component Adaptability |
+| **Pass 4** | **Touch Target Fortification** | Enforce `min-h-[44px] min-w-[44px]` or centered pseudo-element hit areas on touch controls and safe-area insets for sticky bottom bars. | Ergonomic Hit Targets |
+| **Pass 5** | **Subgrid & Wrapping** | Apply `subgrid` row tracks, `flex-wrap` tag clusters, and `overflow-x: auto` wrappers around wide tables. | Aligned Presentation |
 
----
+## Technical Architecture & Responsive Recipes
 
-## 🛠️ Technical Architecture & Responsive Recipes
+### 1. Fluid Typography Math & Container Query Card
 
-### 1. Fluid Typography Math & Implementation
+Verify `src/design_intelligence/spatial_layout_engine.js` exists before calling `generateFluidClamp`; otherwise compute linear slope `(max - min) / (maxW - minW)` directly.
 
 ```javascript
 const { generateFluidClamp } = require('../../src/design_intelligence/spatial_layout_engine');
 
-// Generate fluid clamp between 320px (min) and 1280px (max) viewport widths
+// Fluid clamp from 320px (2rem) to 1280px (3.5rem)
 const h1Size = generateFluidClamp(2.0, 3.5, 320, 1280);
 // Result: clamp(2rem, 1.5000rem + 2.5000vw, 3.5rem)
 ```
 
 ```css
-/* Responsive Container & Fluid Scales in CSS */
 .dashboard-card-container {
   container-type: inline-size;
   container-name: card-grid;
@@ -78,10 +78,10 @@ const h1Size = generateFluidClamp(2.0, 3.5, 320, 1280);
   display: grid;
   grid-template-rows: subgrid;
   grid-row: span 3;
-  padding: clamp(1rem, 0.8rem + 1vw, 2rem);
+  padding: clamp(1rem, 0.8rem + 1cqi, 2rem);
 }
 
-@container card-grid (max-width: 480px) {
+@container card-grid (max-width: 30rem) {
   .responsive-card-header {
     flex-direction: column;
     align-items: flex-start;
@@ -90,37 +90,33 @@ const h1Size = generateFluidClamp(2.0, 3.5, 320, 1280);
 }
 ```
 
-### 2. Touch Target Enforcement in Tailwind v4
+### 2. Touch Target Floor in Tailwind v4
 
 ```html
-<!-- Interactive icon button with 44px touch floor -->
 <button
   type="button"
   aria-label="Settings"
-  className="relative p-2 rounded-[6px] hover:bg-[var(--surface-1)] focus-visible:outline-2 active:scale-[0.98] before:absolute before:inset-0 before:m-auto before:h-[44px] before:w-[44px]"
+  className="relative p-2 rounded-[8px] hover:bg-[var(--surface-1)] focus-visible:outline-2 focus-visible:outline-offset-2 active:scale-[0.98] before:absolute before:inset-0 before:m-auto before:h-[44px] before:w-[44px]"
 >
-  <svg
-    className="w-5 h-5 text-[var(--text-primary)]"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="{2}"
-      d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-    />
+  <svg aria-hidden="true" className="w-5 h-5 text-[var(--text-primary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6v6l4 2" />
   </svg>
 </button>
 ```
 
----
+## Capability-Aware Fallbacks & Failure Handling
 
-## 🏛️ Tribunal Verification & Guardrails
+- **Inconsistent media ratios (product catalogs / avatars):** Lock card media slots with explicit CSS `aspect-ratio` (e.g. `aspect-[4/3]` or `aspect-square`) plus `object-fit: cover` (or `object-fit: contain` for uncropped technical/packaged goods) and `width`/`height` attributes to prevent CLS and ragged card heights.
+- **No-JS / progressive enhancement:** Keep core navigation (`<a href>`), disclosures (`<details><summary>`), and forms (`action`/`method`) operable without client JavaScript; layer JS enhancements progressively without blanking SSR/HTML content.
+- **Tailwind v4 vs v3:** Check `package.json` and `references/domains/frontend/tailwind-v4-tokens.md`. Use Tailwind v4 native `@container` / `@sm:` variants when v4 is installed; use explicit CSS `@container` rules on v3.
+- **Sticky element breaks:** If `position: sticky` stops sticking after an overflow fix, replace `overflow-x: hidden` with `overflow-x: clip`.
+- **No browser:** Verify CSS `min-w-0`, `clamp()`, logical properties (`padding-inline`, `margin-inline`), and touch target sizing statically; report actual rendered `scrollWidth <= innerWidth` checks as `UNVERIFIED_NO_BROWSER`.
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+## Tribunal Verification & Guardrails
 
-1. Verify component markup renders without horizontal overflow at 320px viewport width.
-2. Confirm all button and input elements meet minimum $44 \times 44\text{px}$ touch target requirement.
-3. Validate typography utilizes `clamp()` formulas for headline and display text.
+### Verification-Before-Completion (VBC)
+
+1. Confirm zero unintended horizontal overflow at `320px` CSS width (and scoped `overflow-x: auto` on wide tables/code).
+2. Confirm interactive controls meet `>= 44x44px` touch floor on coarse pointers and `>= 24x24px` WCAG 2.5.8 minimum everywhere.
+3. Confirm headings/spacing `clamp()` formulas keep `rem` scaling for 200% zoom and reusable widgets use `@container` where parent widths vary.
+4. Run `.agent/scripts/lint_runner.js` / `.agent/scripts/verify_all.js` and report concrete output without fabricating browser checks.

@@ -1,333 +1,121 @@
 ---
 name: vue-expert
-description: 'Use when building, styling, optimizing, and auditing vue expert components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Builds and audits Vue 3.4/3.5+ and Nuxt 3/4 applications using <script setup lang="ts">, defineModel(), useId(), Composition API reactivity (ref, computed, watch), Pinia setup stores with storeToRefs(), Vue Router 4, and SSR hydration-safe patterns.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
-  - baseline-ui
-  - better-ui
-  - 60fps-animation
+  - ui-accessibility-engineer
+  - ui-component-state-engineer
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
 inputs:
-  task: 'string'
-  target_file: 'string'
+  target_files: 'array'
+  vue_version: 'string'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  component_code: 'string'
+  architecture_notes: 'string'
+  verification_status: 'string'
 trigger:
-  - 'vue'
-  - 'expert'
+  - 'vue-expert'
+  - 'vue 3'
+  - 'script setup'
+  - 'pinia'
+  - 'nuxt'
+  - 'composable'
 ---
 
-# Vue 3.5+ & Nuxt 4 — Dense Reference
+# Vue 3.5+ & Nuxt — Composition API Engineering
+
+Author idiomatic, type-safe Vue 3 and Nuxt components using `<script setup lang="ts">`, clean Composition API reactivity boundaries, Pinia setup stores, and SSR-safe data loading. Strictly distinct from React/Next.js—never introduce React hooks, JSX assumptions (unless explicitly using Vue JSX), or Next.js `'use server'`/`'use client'` directives into Vue codebases.
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before reading, generating, or refactoring code in the `vue-expert` domain, inspect these 5 critical parameters:
+1. **Exact Vue & Nuxt Versions**: Read `package.json` (`vue`, `nuxt`, `pinia`, `vue-router`, `vue-tsc`) — remember `defineModel()` requires Vue 3.4+ and `useId()` / `useTemplateRef()` require Vue 3.5+.
+2. **UI & Styling Stack**: Check `package.json` for Reka UI / Radix Vue, PrimeVue, Vuetify, Tailwind CSS, or scoped `<style scoped>` CSS Modules.
+3. **Auto-Imports (`nuxt.config.ts` / `unplugin-auto-import`)**: Check whether `ref`, `computed`, `useFetch`, and `composables/*` are auto-imported or require explicit imports.
+4. **SSR vs SPA Mode**: Verify `ssr: false` vs SSR enabled in Nuxt/Vite so browser-only APIs (`window`, `localStorage`) stay safely inside `onMounted` or `<ClientOnly>`.
+5. **Testing & Typecheck Tools**: Check for `vue-tsc`, `vitest`, `@vue/test-utils`, and `eslint-plugin-vue`.
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+## Activation & Non-Activation Boundaries
 
-## Activation Boundaries
+- **Activate when**: Writing or reviewing `.vue` Single File Components, Vue composables, Pinia stores, Vue Router 4 navigation guards, or Nuxt `useFetch`/`useAsyncData`/server routes.
+- **Do NOT activate when**:
+  - Working in **React or Next.js** (`react-specialist`, `nextjs-react-expert`).
+  - Writing vanilla static HTML/JS with no Vue dependency.
+  - Modifying backend Python/Go/SQL services unrelated to Nuxt Nitro routes.
 
-- **Activate when:** Use when building, styling, optimizing, and auditing vue expert components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `vue-expert` domain or is managed by a different dedicated specialist agent.
+## Precedence (T1–T7)
 
-## 🔁 Multi-Pass Execution Protocol
+Reactivity correctness, prop immutability, SSR hydration safety, and accessible native semantics (**T1–T2**) outrank syntactic shortcuts (**T5**). Follow existing project conventions (**T3**) if a legacy codebase uses Options API in existing modules unless refactoring was requested.
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+## Core Vue 3.5+ & Nuxt Patterns
 
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
-## Hallucination Traps (Read First)
-
-- ❌ Options API (`data()`, `methods:`, `computed:`) → ✅ `<script setup lang="ts">`
-- ❌ `defineComponent()` with `<script setup>` → ✅ redundant, skip it
-- ❌ `defineModel` in Vue < 3.4 → ✅ added in 3.4+
-- ❌ `ref.value` in template → ✅ auto-unwrapped in template (no `.value`)
-- ❌ `reactive()` for primitives → ✅ use `ref()` — `reactive()` breaks on reassign
-- ❌ `watch(state.count, ...)` (primitive) → ✅ `watch(() => state.count, ...)`
-- ❌ `onBeforeMount` for data fetch → ✅ use `await` directly in `<script setup>` + `<Suspense>`
-- ❌ Pinia `this.$store` → ✅ `useStore()` from `pinia`
-- ❌ `useRoute()` / `useRouter()` outside setup → ✅ only works inside `<script setup>` or composables
-
----
-
-## `<script setup>` — The Only Way
+### 1. `<script setup lang="ts">` Component Contract
 
 ```vue
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { computed, useId } from 'vue';
 
-// Props
-const props = defineProps<{ title: string; count?: number }>();
-// With defaults:
-const props = withDefaults(defineProps<{ variant?: 'primary' | 'secondary' }>(), {
-  variant: 'primary',
-});
+interface Props {
+  label: string;
+  disabled?: boolean;
+}
 
-// Emits
-const emit = defineEmits<{ update: [value: string]; delete: [id: number] }>();
-
-// v-model (Vue 3.4+)
-const modelValue = defineModel<string>(); // default model
-const count = defineModel<number>('count'); // named model
-
-// Expose to parent ref
-defineExpose({ reset: () => {}, focus: () => {} });
+const { label, disabled = false } = defineProps<Props>(); // Reactive Props Destructure (Vue 3.5+)
+const model = defineModel<string>({ default: '' });        // Vue 3.4+ two-way v-model
+const emit = defineEmits<{ submit: [value: string] }>();
+const inputId = useId();                                   // SSR-safe ID (Vue 3.5+)
+const hasValue = computed(() => model.value.trim().length > 0);
 </script>
-```
 
----
-
-## Reactivity
-
-```ts
-// ref — for primitives and objects (access via .value in JS, auto-unwrap in template)
-const count = ref(0);
-count.value++;
-
-// reactive — for objects (loses reactivity on reassign/destructure)
-const state = reactive({ name: 'Alice', age: 25 });
-// ❌ const { name } = state; // loses reactivity
-// ✅ const name = computed(() => state.name);
-
-// computed — cached, re-runs only when deps change
-const doubled = computed(() => count.value * 2);
-const fullName = computed({
-  get: () => `${first.value} ${last.value}`,
-  set: v => {
-    [first.value, last.value] = v.split(' ');
-  },
-});
-
-// watch
-watch(count, (newVal, oldVal) => {}); // immediate: false by default
-watch(() => props.id, fetchUser, { immediate: true });
-watchEffect(() => {
-  console.log(count.value);
-}); // auto-tracks deps
-```
-
----
-
-## Composables (Custom Hooks)
-
-```ts
-// useCounter.ts
-export function useCounter(initial = 0) {
-  const count = ref(initial);
-  const increment = () => count.value++;
-  const reset = () => (count.value = initial);
-  return { count: readonly(count), increment, reset };
-}
-
-// useAsyncData.ts
-export function useAsyncData<T>(fn: () => Promise<T>) {
-  const data = ref<T | null>(null);
-  const error = ref<Error | null>(null);
-  const loading = ref(false);
-  async function execute() {
-    loading.value = true;
-    try {
-      data.value = await fn();
-    } catch (e) {
-      error.value = e as Error;
-    } finally {
-      loading.value = false;
-    }
-  }
-  execute();
-  return { data, error, loading, refresh: execute };
-}
-```
-
----
-
-## Pinia
-
-```ts
-// stores/counter.ts
-import { defineStore } from 'pinia';
-export const useCounterStore = defineStore('counter', () => {
-  const count = ref(0); // Setup Store (preferred)
-  const doubled = computed(() => count.value * 2);
-  function increment() {
-    count.value++;
-  }
-  return { count, doubled, increment };
-});
-
-// Usage in component:
-const store = useCounterStore();
-// ❌ const { count } = store;        // loses reactivity!
-// ✅ const count = storeToRefs(store).count;
-import { storeToRefs } from 'pinia';
-const { count } = storeToRefs(store);
-
-// Persist plugin:
-import { createPinia } from 'pinia';
-import piniaPluginPersistedstate from 'pinia-plugin-persistedstate';
-const pinia = createPinia().use(piniaPluginPersistedstate);
-```
-
----
-
-## Vue Router 4
-
-```ts
-// router/index.ts
-import { createRouter, createWebHistory } from 'vue-router';
-const router = createRouter({
-  history: createWebHistory(),
-  routes: [
-    { path: '/', component: () => import('./views/Home.vue') }, // lazy-loaded
-    { path: '/user/:id', component: UserView, props: true }, // props:true passes params as props
-    { path: '/:pathMatch(.*)*', component: NotFound }, // 404 catch-all
-  ],
-});
-// Route guards
-router.beforeEach(async (to, from) => {
-  if (to.meta.requiresAuth && !isLoggedIn()) return { name: 'Login' };
-});
-
-// In component:
-import { useRouter, useRoute } from 'vue-router';
-const router = useRouter();
-const route = useRoute();
-router.push({ name: 'User', params: { id: 42 } });
-const userId = route.params.id as string;
-```
-
----
-
-## Templates
-
-```vue
 <template>
-  <!-- v-model -->
-  <input v-model="email" />
-  <MyInput v-model:title="title" v-model:count="count" />
-  <!-- named model -->
-
-  <!-- v-for with key (ALWAYS set key) -->
-  <li v-for="item in items" :key="item.id">{{ item.name }}</li>
-
-  <!-- Dynamic components -->
-  <component :is="currentTab" />
-
-  <!-- Teleport — render in a different DOM node -->
-  <Teleport to="body"><Modal v-if="showModal" /></Teleport>
-
-  <!-- Transition -->
-  <Transition name="fade" mode="out-in">
-    <component :is="view" :key="view" />
-  </Transition>
-
-  <!-- Suspense (async components / composables with await) -->
-  <Suspense><AsyncComponent /><template #fallback>Loading...</template></Suspense>
+  <form @submit.prevent="hasValue && emit('submit', model)">
+    <label :for="inputId" class="block text-sm font-medium">{{ label }}</label>
+    <input
+      :id="inputId"
+      v-model="model"
+      :disabled="disabled"
+      class="mt-1 w-full rounded-md border px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+    />
+  </form>
 </template>
-
-<style>
-/* Transition CSS */
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.3s;
-}
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-</style>
 ```
 
----
+*(For Vue 3.3 or earlier, use `withDefaults(defineProps<Props>(), { disabled: false })` and `modelValue` + `update:modelValue`, avoiding `useId()`.)*
 
-## Nuxt 4
+### 2. Reactivity Traps & Performance Discipline
 
-```
-auto-imports:    ref, computed, useRoute, useFetch — no imports needed
-composables/:    auto-imported by filename
-server/api/:     server routes (GET/POST)
-pages/:          file-based routing
-layouts/:        layout components
-middleware/:     route guards
-```
+- Use `ref()` for primitives and reassignable state; reserve `reactive()` for non-reassigned objects and **never destructure `reactive()` or a Pinia store directly** without `toRefs()` / `storeToRefs()` (destructuring drops reactivity!).
+- Watch a specific property via a getter: `watch(() => props.userId, fetchUser, { immediate: true })` — never `watch(props.userId, ...)`.
+- For large immutable/tabular datasets (>1,000 rows), use `shallowRef` or `markRaw` to avoid deep proxy overhead, and `v-memo` on dense static/rarely updated list rows.
+- Never mutate props directly; emit events or bind `defineModel()`.
 
-```ts
-// pages/users/[id].vue
-const { id } = useRoute().params; // auto-imported
-const { data, error, refresh } = await useFetch(`/api/users/${id}`, {
-  lazy: false, // SSR: wait for data before rendering
-  server: true, // fetch on server (default)
-  transform: r => r.user,
-});
-// ❌ TRAP: useFetch in Nuxt ≠ @tanstack/react-query. It's Nuxt-specific.
-// ❌ TRAP: useAsyncData key must be UNIQUE per page/component
-```
+### 3. Pinia Setup Stores & Composables
 
----
+- Prefer Setup Stores (`defineStore('name', () => { ... })`) with `storeToRefs(store)` for state/getters and plain destructuring only for actions.
+- Return `readonly(state)` from shared composables when mutations must go through explicit methods.
+- Clean up event listeners, timers, and `AbortController` inside `onUnmounted` or `onWatcherCleanup` (Vue 3.5+).
 
-## Performance
+### 4. Nuxt Data Fetching & Teleport / Suspense
 
-- ✅ Use `v-memo` for expensive list items that rarely change
-- ✅ `defineAsyncComponent(() => import("./Heavy.vue"))` for code splitting
-- ✅ `:key` on `<component :is>` forces re-mount on route change (prevents stale state)
-- ❌ Avoid deeply nested reactive objects — use `shallowRef`/`shallowReactive` for large data
-- ❌ Never mutate props — emit events instead
+- Pass a **unique deterministic key** to `useAsyncData(key, fn)` (or rely on `useFetch`) so SSR payload hydration matches client navigation without stale cross-route collisions.
+- Ensure `<Teleport to="body">` modals wrap triggers/focus traps cleanly and only mount client-side targets safely during SSR (`defer` in Vue 3.5+ or `<ClientOnly>` when targeting dynamic DOM nodes).
 
-## 🚨 Edge-Case & Failure Mode Matrix
+## Negative Constraints & Legitimate Exceptions
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+- **Never** mix React patterns (`className`, `useEffect`, `useState`, `forwardRef`) into `.vue` files.
+- **Never** use `v-for` without a stable `:key` (avoid array index on reorderable/filterable lists), and **never** pair `v-if` with `v-for` on the same element (`v-if` evaluates first in Vue 3!).
+- **Never** use `v-html` on untrusted user/AI input without strict sanitization (DOMPurify).
+- **Vue 3.4 vs 3.5 exception**: Only use reactive prop destructuring (`const { a = 1 } = defineProps<...>()`), `useId()`, and `useTemplateRef()` when `package.json` confirms `vue >= 3.5.0`.
 
-## 🏛️ Tribunal Verification & Guardrails
+## Failure Handling & Capability-Aware Fallbacks
 
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
+- **Hydration mismatch warnings in Nuxt**: Isolate timestamps (`Intl.DateTimeFormat`), random values, or `window.innerWidth` reads inside `onMounted` or `<ClientOnly>`.
+- **No test runner / browser**: Run `vue-tsc --noEmit` and ESLint (`eslint-plugin-vue`) if available; mark runtime SSR hydration and browser focus behavior as `UNVERIFIED_NO_BROWSER`.
 
-### 🔬 Evidence Standard (Tri-State Verification)
+## Verification-Before-Completion
 
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Confirm `vue-tsc --noEmit` (or `tsc --noEmit`) passes with strict prop/emit/model typing.
+2. Confirm zero `v-if` + `v-for` collisions, zero unguarded `store` destructuring, and zero uncleaned listeners/timers.
+3. Run component tests (`vitest` / `@vue/test-utils`) and report exact pass/fail results.

@@ -3,15 +3,34 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const {
   createCandidateFromOutcome,
   validateCandidateAgainstCorpus,
+  buildCandidateApprovalPayload,
   approveCandidate,
   promoteCandidate,
   rollbackCandidate,
   loadCandidate,
   getActiveEvolutionsPath,
 } = require('../../src/system1/evolution_pipeline');
+
+function signCandApproval(candidate, approver, agentDir) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const approvalId = `apr_${crypto.randomBytes(6).toString('hex')}`;
+  const payload = buildCandidateApprovalPayload(candidate, approver, agentDir, { approvalId, issuedAt, expiresAt });
+  const signature = crypto.sign(null, payload, privateKey).toString('base64');
+  return {
+    approvalId,
+    issuedAt,
+    expiresAt,
+    signature,
+    approvalPublicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    authorizedApprovers: [approver],
+  };
+}
 
 describe('System-1 Capability 4: Controlled Self-Evolution Pipeline', () => {
   let tmpAgentDir;
@@ -137,7 +156,12 @@ describe('System-1 Capability 4: Controlled Self-Evolution Pipeline', () => {
       expect(validCandidate.candidate_score).toBe(1.0);
 
       // 4. Human Gate Approval
-      approveCandidate(validCandidate, 'Lead Architect (Harmit)', tmpAgentDir);
+      approveCandidate(
+        validCandidate,
+        'Lead Architect (Harmit)',
+        tmpAgentDir,
+        signCandApproval(validCandidate, 'Lead Architect (Harmit)', tmpAgentDir),
+      );
       expect(validCandidate.status).toBe('APPROVED');
       expect(validCandidate.approval.approved_by).toBe('Lead Architect (Harmit)');
       expect(validCandidate.approval.human_gate_cleared).toBe(true);

@@ -124,11 +124,14 @@ function listSpecialists(options = {}, repoRoot) {
 function resolveAgent(name, options = {}, repoRoot) {
   if (!name || typeof name !== 'string') return null;
   const normName = name.trim().toLowerCase();
+  if (normName === '__proto__' || normName === 'constructor' || normName === 'prototype') {
+    return null;
+  }
   const reg = getCanonicalRegistry(repoRoot);
   const spec = (reg.specialists || []).find(s => s.name.toLowerCase() === normName);
 
   // 1. Ghost reference handling
-  if (!spec && GHOST_AGENT_REPLACEMENTS[normName]) {
+  if (!spec && Object.prototype.hasOwnProperty.call(GHOST_AGENT_REPLACEMENTS, normName)) {
     const ghost = GHOST_AGENT_REPLACEMENTS[normName];
     const targetSpec = resolveAgent(ghost.target, options, repoRoot);
     if (targetSpec) {

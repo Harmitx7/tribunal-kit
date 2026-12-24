@@ -1,28 +1,85 @@
 use anyhow::{Context, Result};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::fitness_scorer::{score_all_skills, FitnessSummary};
+use super::fitness_scorer::{score_skill_content, FitnessReport};
 
 pub fn cmd_purge(skills_dir: &str, dry_run: bool) -> Result<()> {
+    let repo_root = match crate::commands::sdd::find_repo_root() {
+        Ok(r) => r,
+        Err(_) => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
+    let skills_root = repo_root.join(".agent").join("skills");
+    cmd_purge_in_root(&skills_root, skills_dir, dry_run)
+}
+
+pub fn cmd_purge_in_root(skills_root: &Path, skills_dir: &str, dry_run: bool) -> Result<()> {
     println!("🔥 Initiating The Darwinian Purge...");
 
-    // Pass empty repo path since we don't strictly need it for basic scoring if it's just skills
-    let summary_json = score_all_skills(skills_dir, "")?;
-    let summary: FitnessSummary =
-        serde_json::from_str(&summary_json).context("Failed to parse fitness summary")?;
-
-    let skills_path = Path::new(skills_dir);
-    let deprecated_dir = skills_path.join("_deprecated");
-
-    if !dry_run && !deprecated_dir.exists() {
-        fs::create_dir_all(&deprecated_dir)?;
+    let verified_skills_dir =
+        crate::commands::security::assert_within_root(skills_root, Path::new(skills_dir))?;
+    crate::commands::security::assert_no_symlink(&verified_skills_dir)?;
+    if !verified_skills_dir.exists() || !verified_skills_dir.is_dir() {
+        anyhow::bail!("Skills directory not found: {skills_dir}");
     }
+
+    // Collect & score skills in memory without writing `.tribunal/fitness/*` side effects
+    let mut reports: Vec<(FitnessReport, PathBuf)> = Vec::new();
+    let walker = walkdir::WalkDir::new(&verified_skills_dir)
+        .follow_links(false)
+        .max_depth(3)
+        .into_iter()
+        .filter_entry(|e| !e.path_is_symlink() && e.file_name() != "_deprecated");
+
+    for entry in walker.filter_map(|e| e.ok()) {
+        if entry.file_type().is_file() && entry.file_name() == "SKILL.md" {
+            let Ok(verified_file) =
+                crate::commands::security::assert_within_root(&verified_skills_dir, entry.path())
+            else {
+                continue;
+            };
+            if crate::commands::security::assert_no_symlink(&verified_file).is_err() {
+                continue;
+            }
+            let Some(skill_dir) = verified_file.parent() else {
+                continue;
+            };
+            if skill_dir == verified_skills_dir {
+                continue;
+            }
+            let skill_name = skill_dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("unknown")
+                .to_string();
+            let content = fs::read_to_string(&verified_file)
+                .with_context(|| format!("Failed to read skill file: {verified_file:?}"))?;
+            let report = score_skill_content(&skill_name, &content);
+            reports.push((report, skill_dir.to_path_buf()));
+        }
+    }
+
+    let deprecated_dir = verified_skills_dir.join("_deprecated");
+    let mut lock_guard = if !dry_run {
+        crate::commands::security::assert_no_symlink(&deprecated_dir)?;
+        if !deprecated_dir.exists() {
+            fs::create_dir_all(&deprecated_dir)?;
+        }
+        let lock_path = verified_skills_dir.join(".purge.lock");
+        Some(crate::commands::ownership_lock::acquire_ownership_lock(
+            &lock_path,
+            crate::commands::ownership_lock::DEFAULT_TTL_MS,
+            crate::commands::ownership_lock::DEFAULT_WAIT_TIMEOUT_MS,
+            "purge",
+        )?)
+    } else {
+        None
+    };
 
     let mut purged_count = 0;
     let mut fission_count = 0;
 
-    for report in summary.reports {
+    for (report, src_path) in reports {
         if report.composite_fitness < 0.20 {
             println!(
                 "💀 PURGING: {} (Fitness: {:.2})",
@@ -30,34 +87,21 @@ pub fn cmd_purge(skills_dir: &str, dry_run: bool) -> Result<()> {
             );
 
             if !dry_run {
-                // Find the skill directory: check direct child first, then nested subdirectories
-                let mut found_path = None;
-                let direct_path = skills_path.join(&report.skill_name);
-                if direct_path.is_dir() {
-                    found_path = Some(direct_path);
-                } else if let Ok(entries) = fs::read_dir(skills_path) {
-                    for entry in entries.flatten() {
-                        if entry.path().is_dir() && entry.file_name() != "_deprecated" {
-                            let potential_path = entry.path().join(&report.skill_name);
-                            if potential_path.is_dir() {
-                                found_path = Some(potential_path);
-                                break;
-                            }
-                        }
-                    }
+                let verified_src =
+                    crate::commands::security::assert_within_root(&verified_skills_dir, &src_path)?;
+                crate::commands::security::assert_no_symlink(&verified_src)?;
+                let dest_path = crate::commands::security::assert_within_root(
+                    &deprecated_dir,
+                    &deprecated_dir.join(&report.skill_name),
+                )?;
+                crate::commands::security::assert_no_symlink(&dest_path)?;
+                if dest_path.exists() {
+                    fs::remove_dir_all(&dest_path)?;
                 }
-
-                if let Some(src_path) = found_path {
-                    let dest_path = deprecated_dir.join(&report.skill_name);
-                    if dest_path.exists() {
-                        let _ = fs::remove_dir_all(&dest_path);
-                    }
-                    if let Err(e) = fs::rename(&src_path, &dest_path) {
-                        eprintln!("Failed to move skill {}: {}", report.skill_name, e);
-                    } else {
-                        purged_count += 1;
-                    }
-                }
+                fs::rename(&verified_src, &dest_path).with_context(|| {
+                    format!("Failed to move skill {} to _deprecated", report.skill_name)
+                })?;
+                purged_count += 1;
             } else {
                 purged_count += 1;
             }
@@ -68,6 +112,10 @@ pub fn cmd_purge(skills_dir: &str, dry_run: bool) -> Result<()> {
             );
             fission_count += 1;
         }
+    }
+
+    if let Some(ref mut guard) = lock_guard {
+        let _ = guard.release();
     }
 
     println!("---------------------------------------------------");
@@ -98,28 +146,32 @@ mod tests {
     #[test]
     fn test_purge_dry_run_and_actual() {
         let temp_dir = std::env::temp_dir().join(format!("purge_test_{}", std::process::id()));
-        let skills_dir = temp_dir.join("skills");
+        let skills_dir = temp_dir.join(".agent").join("skills");
         fs::create_dir_all(&skills_dir).unwrap();
 
         create_low_fitness_skill(&skills_dir, "useless-skill");
 
-        // Dry run: should NOT move the skill
-        let res_dry = cmd_purge(skills_dir.to_str().unwrap(), true);
+        // Dry run: should NOT move the skill or create _deprecated / .purge.lock / .tribunal
+        let res_dry = cmd_purge_in_root(&skills_dir, skills_dir.to_str().unwrap(), true);
         assert!(res_dry.is_ok());
         assert!(skills_dir.join("useless-skill").exists());
-        assert!(!skills_dir
-            .join("_deprecated")
-            .join("useless-skill")
-            .exists());
+        assert!(!skills_dir.join("_deprecated").exists());
+        assert!(!skills_dir.join(".purge.lock").exists());
 
-        // Actual run: should move the skill to _deprecated
-        let res_actual = cmd_purge(skills_dir.to_str().unwrap(), false);
+        // Actual run: should move the skill to _deprecated and clean up lock
+        let res_actual = cmd_purge_in_root(&skills_dir, skills_dir.to_str().unwrap(), false);
         assert!(res_actual.is_ok());
         assert!(!skills_dir.join("useless-skill").exists());
         assert!(skills_dir
             .join("_deprecated")
             .join("useless-skill")
             .exists());
+        assert!(!skills_dir.join(".purge.lock").exists());
+
+        // Outside-root dir must fail closed
+        let outside_err = cmd_purge(std::env::temp_dir().to_str().unwrap(), true)
+            .expect_err("Outside .agent/skills dir must fail closed");
+        assert!(outside_err.to_string().contains("Path security violation"));
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

@@ -1,8 +1,8 @@
 ---
 name: frontend-security-expert
-description: 'Use when auditing, pen-testing, hardening, and verifying code against frontend security expert vulnerabilities, injection vectors, and auth flaws.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Hardens browser applications against DOM XSS, unsafe URL schemes in links and AI citations, hydration tampering, CSP gaps, insecure token storage, and postMessage abuse.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - backend-security-expert
   - api-security-auditor
@@ -12,119 +12,81 @@ scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/verify_all.js
 inputs:
-  task: 'string'
-  target_file: 'string'
+  target_files: 'array'
+  framework: 'string'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  security_findings: 'array'
+  remediation_diff: 'string'
 trigger:
-  - 'security'
-  - 'expert'
+  - 'frontend security'
+  - 'xss sanitization'
+  - 'csp header'
+  - 'unsafe url scheme'
+  - 'citation link security'
 ---
 
-# Frontend Security Expert — Modern Meta-Frameworks
+# Frontend Security Expert — Browser Trust Boundaries & Sanitization
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `frontend-security-expert` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+Eliminate client-side and SSR/hydration attack surfaces across modern web UIs, including untrusted markdown, AI-generated citation URLs, token persistence, and cross-origin messaging.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when auditing, pen-testing, hardening, and verifying code against frontend security expert vulnerabilities, injection vectors, and auth flaws.
-- **DO NOT activate when:** The task falls outside the `frontend-security-expert` domain or is managed by a different dedicated specialist agent.
+- **Activate for:** Auditing or hardening React, Next.js, Vue, or vanilla DOM code for XSS, `dangerouslySetInnerHTML` / `v-html`, unsafe `href`/`src` URL schemes (`javascript:`, `data:`), Content Security Policy (`CSP`), cookie vs Web Storage token placement, `postMessage` origin checks, iframe sandboxing, and SSR hydration safety.
+- **DO NOT activate for:** Pure SQL injection, server-side database RBAC, or infrastructure IAM policies (refer to `references/domains/security/owasp-top-10.md` and backend security skills).
 
-## 🔁 Multi-Pass Execution Protocol
+## Critical Browser Threat Vectors
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+### 1. Unsafe URL Schemes (Including AI Citations & User Links)
 
----
+React/Vue escape text nodes, **not** dangerous URL protocols inside `<a href>`, `<img src>`, or `<iframe src>`. LLM outputs, RAG citations, and user profiles frequently inject `javascript:`, `vbscript:`, or `data:text/html` URIs.
 
-## 🛠️ Technical Architecture & Reference Recipes
+```ts
+const ALLOWED_PROTOCOLS = new Set(['https:', 'http:', 'mailto:']);
 
-## Hallucination Traps (Read First)
-
-- ❌ Focusing on generic OWASP top 10 (SQLi, IDOR) → ✅ This is the _frontend_ skill. Focus strictly on client-side boundaries, SSR hydration, and DOM.
-- ❌ Treating React `useEffect` data fetching as secure → ✅ Data fetched client-side can be intercepted or manipulated.
-- ❌ Recommending LocalStorage for JWTs → ✅ JWTs must go in HttpOnly, Secure, SameSite cookies.
-- ❌ Assuming Next.js SSR is immune to XSS → ✅ Hydration mismatch or dangerouslySetInnerHTML can inject payloads.
-
----
-
-## 1. React & Next.js Specific Vulnerabilities
-
-Modern frameworks handle basic XSS by escaping text, but specific APIs bypass this.
-
-- **`dangerouslySetInnerHTML`**: Never use this with unsanitized user input. If required, mandate the use of DOMPurify.
-- **Hydration Poisoning**: Ensure that data rendered on the server matches the client to prevent malicious hydration states.
-- **`javascript:` URIs**: React does not automatically prevent `javascript:` URIs in `href` tags. Audit all dynamic links.
-
-## 2. Token & State Storage (Web Storage API)
-
-- **Local/Session Storage**: Do not store sensitive PII, Auth Tokens (JWTs), or API keys here. They are accessible via any XSS attack.
-- **Cookies**: Use `HttpOnly`, `Secure`, and `SameSite=Strict` (or `Lax`) for all authentication cookies.
-- **In-Memory State**: Store temporary sensitive data in React state/Zustand, recognizing it clears on refresh.
-
-## 3. Third-Party Supply Chain
-
-- **External Scripts**: Any `<script src="...">` has full access to the DOM and global window.
-- **Subresource Integrity (SRI)**: Ensure all CDN-loaded scripts use the `integrity` attribute.
-- **Next.js `<Script>` Component**: Use appropriate strategies (`beforeInteractive`, `afterInteractive`) and audit what is loaded.
-
-## 4. Cross-Origin & PostMessage
-
-- **`postMessage`**: Never use `targetOrigin: '*'` when sending messages. Always validate `event.origin` when receiving messages.
-- **Iframes**: Use the `sandbox` attribute for any user-generated iframes to restrict script execution and top-level navigation.
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `security-auditor` · `penetration-tester` · `backend-security-expert`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are user inputs sanitized and treated as untrusted data at system boundaries?
-✅ Are secrets loaded strictly via environment variables with zero hardcoding?
-✅ Is least-privilege enforcement active on APIs, tokens, and storage buckets?
-✅ Are prompt-injection delimiters and sanitizers wrapped around LLM inputs?
-✅ Did I verify encryption in transit and at rest for sensitive data?
+export function sanitizeSafeHref(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    return ALLOWED_PROTOCOLS.has(parsed.protocol) ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
 ```
 
-### 🛑 Verification-Before-Completion (VBC) Protocol
+- Reject protocol-relative `//evil.com` when expecting internal paths; reject `data:` and `javascript:` unconditionally for clickable citations.
+- When rendering external links with `target="_blank"`, enforce `rel="noopener noreferrer"`.
 
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
+### 2. HTML / Markdown / SVG Sanitization
 
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- Treat all user text, CMS HTML, and **LLM-generated markdown/HTML** as untrusted input.
+- Avoid `dangerouslySetInnerHTML` / `v-html` / `innerHTML` whenever structured React/JSX rendering suffices.
+- If HTML rendering is unavoidable, sanitize with an actively maintained sanitizer (such as `DOMPurify` verified in `package.json`) configured to strip `<script>`, `on*` event attributes, `<foreignObject>`, and unsafe `style`/`href` values.
+- Never serialize raw unescaped JSON into inline `<script>` hydration tags (`</script><script>alert(1)` injection): escape `<` (`\u003c`), `>`, and `&`, or pass structured props safely.
+
+### 3. Auth Token Storage & Cookie Hardening
+
+- Never store session JWTs, refresh tokens, or API secrets in `localStorage` or `sessionStorage` (any XSS payload reads them immediately).
+- Keep session credentials in `HttpOnly`, `Secure`, `SameSite=Lax` (or `Strict`) cookies set by the backend, with CSRF protection on state-changing endpoints.
+- Never embed private API keys in `NEXT_PUBLIC_*` / `VITE_*` client-exposed env vars.
+
+### 4. Content Security Policy (CSP), `postMessage` & Iframes
+
+- Configure strict CSP (`default-src 'self'`, nonce-based or hash-based `script-src`, `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'` or explicit allowlist). Avoid `'unsafe-inline'` and `'unsafe-eval'` in production scripts.
+- Validate `event.origin` against an exact allowlist inside `window.addEventListener('message', ...)` and never pass `'*'` as `targetOrigin` when sending sensitive data.
+- Add `sandbox` (omitting `allow-same-origin` + `allow-scripts` together) on untrusted `<iframe>` embeds and `integrity` (SRI) on third-party CDN scripts.
+
+## Failure Handling & Honest Fallbacks
+
+- **`dompurify` (or `isomorphic-dompurify`) absent from `package.json`:** Do not invent unverified sanitization regexes (`replace(/<script>/gi, '')` is trivially bypassed). Render plain text or safe AST components, or propose installing `dompurify` explicitly.
+- **Third-party script breaks under strict CSP:** Document the exact directive needed (domain or nonce/hash) instead of dropping CSP globally.
+- **No live browser/header scan available:** Verify source code patterns and static security checks, and state `STATUS: UNVERIFIED_NO_BROWSER` for live response-header verification.
+
+## Verification Checklist
+
+- Zero unsanitized `dangerouslySetInnerHTML`, `innerHTML`, `eval`, or `new Function` sinks.
+- Every dynamic `<a href>` (including AI citation links) passes through strict scheme allowlisting (`https:`, `http:`, `mailto:`, or safe relative `/path`).
+- Auth tokens live in `HttpOnly` cookies, never `localStorage` or `NEXT_PUBLIC_*` variables.
+- Security scan / lint / tests pass cleanly (`references/domains/security/owasp-top-10.md`).

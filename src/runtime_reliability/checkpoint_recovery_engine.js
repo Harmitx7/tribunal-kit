@@ -21,6 +21,22 @@ const {
   SUPPORTED_SCHEMA_VERSIONS,
 } = require('./execution_state_schemas');
 
+function canonicalizeCheckpointValue(value) {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(item => canonicalizeCheckpointValue(item));
+  }
+  const sorted = {};
+  for (const key of Object.keys(value).sort()) {
+    if (value[key] !== undefined) {
+      sorted[key] = canonicalizeCheckpointValue(value[key]);
+    }
+  }
+  return sorted;
+}
+
 /**
  * Computes canonical SHA-256 integrity hash for a checkpoint payload.
  */
@@ -33,6 +49,7 @@ function computeCheckpointHash(data) {
     codeRevision: data.codeRevision,
     completedTasks: [...(data.completedTasks || [])].sort(),
     pendingTasks: [...(data.pendingTasks || [])].sort(),
+    partialResults: canonicalizeCheckpointValue(data.partialResults || {}),
     idempotencyKeys: [...(data.idempotencyKeys || [])].sort(),
     timestamp: data.timestamp,
   };
@@ -42,7 +59,7 @@ function computeCheckpointHash(data) {
 class CheckpointRecoveryEngine {
   constructor(options = {}) {
     this.storageDir = options.storageDir || path.resolve(process.cwd(), '.agent/checkpoints');
-    this.currentCodeRevision = options.codeRevision || '9.5.0';
+    this.currentCodeRevision = options.codeRevision || '9.5.1';
   }
 
   /**
@@ -182,7 +199,7 @@ class CheckpointRecoveryEngine {
   saveCheckpoint(checkpoint) {
     fs.mkdirSync(this.storageDir, { recursive: true });
     const filePath = path.join(this.storageDir, `${checkpoint.checkpointId}.json`);
-    const tempPath = `${filePath}.tmp.${Date.now()}`;
+    const tempPath = `${filePath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
 
     fs.writeFileSync(tempPath, JSON.stringify(checkpoint, null, 2), 'utf8');
     fs.renameSync(tempPath, filePath);

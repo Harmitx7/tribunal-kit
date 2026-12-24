@@ -16,6 +16,7 @@ const ROOT = path.resolve(__dirname, '..');
 const PKG_PATH = path.join(ROOT, 'package.json');
 const PKG = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8'));
 const VERSION = PKG.version;
+const { PLATFORMS } = require('./package-cores');
 
 function readText(relativePath) {
   return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
@@ -56,6 +57,20 @@ const COUNTS = {
     '.agent/scripts',
     entry => entry.isFile() && /\.(?:js|py)$/.test(entry.name),
   ),
+  references: (() => {
+    const refsDir = path.join(ROOT, '.agent', 'references');
+    if (!fs.existsSync(refsDir)) return 0;
+    let total = 0;
+    const walk = dir => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.md')) total++;
+      }
+    };
+    walk(refsDir);
+    return total;
+  })(),
 };
 
 const failures = [];
@@ -65,16 +80,28 @@ function fail(message) {
 }
 
 function checkVersionMetadata() {
+  // Note: optionalDependencies intentionally retain `^${VERSION}` to match package-lock.json and
+  // test/unit/production_readiness_evidence.test.js; release.yml Steps 8-10 prevent version skew
+  // by publishing and verifying all 6 @tribunal-kit/core-* packages before root tribunal-kit.
   const expectedOptionalVersion = `^${VERSION}`;
+  const expectedCorePackages = PLATFORMS.map(p => `@tribunal-kit/core-${p.platform}-${p.arch}`);
   const coreDependencies = Object.entries(PKG.optionalDependencies || {}).filter(([name]) =>
     name.startsWith('@tribunal-kit/core-'),
   );
-  if (coreDependencies.length !== 6) {
+  if (coreDependencies.length !== expectedCorePackages.length) {
     fail(
-      `package.json declares ${coreDependencies.length} @tribunal-kit/core-* packages, expected 6`,
+      `package.json declares ${coreDependencies.length} @tribunal-kit/core-* packages, expected ${expectedCorePackages.length}`,
     );
   }
+  for (const expectedName of expectedCorePackages) {
+    if (!Object.prototype.hasOwnProperty.call(PKG.optionalDependencies || {}, expectedName)) {
+      fail(`package.json optionalDependencies is missing mapped target ${expectedName}`);
+    }
+  }
   for (const [name, declaredVersion] of coreDependencies) {
+    if (!expectedCorePackages.includes(name)) {
+      fail(`package.json optionalDependencies contains unmapped core package ${name}`);
+    }
     if (declaredVersion !== expectedOptionalVersion) {
       fail(
         `package.json optional dependency ${name} is ${declaredVersion}, expected ${expectedOptionalVersion}`,
@@ -145,12 +172,24 @@ function checkVersionMetadata() {
 
   const versionTargets = [
     ['plugins/core-plugin.json', readJson('plugins/core-plugin.json').version],
+    ['plugins/claude/plugin.json', readJson('plugins/claude/plugin.json').version],
+    ['plugins/codex/plugin.json', readJson('plugins/codex/plugin.json').version],
+    ['plugins/cursor/plugin.json', readJson('plugins/cursor/plugin.json').version],
+    ['plugins/devin/plugin.json', readJson('plugins/devin/plugin.json').version],
+    ['plugins/kimi/plugin.json', readJson('plugins/kimi/plugin.json').version],
     ['plugins/gemini/extension.json', readJson('plugins/gemini/extension.json').version],
+    ['.agent/config/plugin.json', readJson('.agent/config/plugin.json').version],
+    ['.agent/config/claude.json', readJson('.agent/config/claude.json').version],
     ['npm/core-template/package.json', readJson('npm/core-template/package.json').version],
   ];
   for (const [target, actual] of versionTargets) {
     if (actual !== VERSION)
       fail(`${target} version is ${actual || 'missing'}, expected ${VERSION}`);
+  }
+  const hermesYaml = readText('plugins/hermes/plugin.yaml');
+  const hermesVersion = hermesYaml.match(/^version:\s*([^\s]+)/m)?.[1];
+  if (hermesVersion !== VERSION) {
+    fail(`plugins/hermes/plugin.yaml version is ${hermesVersion || 'missing'}, expected ${VERSION}`);
   }
   const adapter = readText('bin/adapter-install.js');
   if (!adapter.includes(`v${VERSION}`) && !adapter.includes(`'${VERSION}'`)) {
@@ -158,6 +197,53 @@ function checkVersionMetadata() {
   }
   if (!readText('src/tui/banner.js').includes(`version = '${VERSION}'`)) {
     fail(`src/tui/banner.js default version does not match ${VERSION}`);
+  }
+
+  const routingIndex = readJson('.agent/routing_index.json');
+  if (routingIndex.version !== VERSION) {
+    fail(`.agent/routing_index.json version is ${routingIndex.version || 'missing'}, expected ${VERSION}`);
+  }
+
+  const skillsInventory = readJson('.agent/skills_inventory.json');
+  if (skillsInventory.stats?.total !== COUNTS.skills) {
+    fail(
+      `.agent/skills_inventory.json stats.total is ${skillsInventory.stats?.total}, expected ${COUNTS.skills}`,
+    );
+  }
+
+  const docVersionChecks = [
+    ['docs/API_REFERENCE.md', `**Package Version:** \`${VERSION}\``],
+    ['docs/DECISION_LOG.md', `**Version:** \`${VERSION}\``],
+    ['docs/KNOWN_LIMITATIONS.md', `**Version:** \`${VERSION}\``],
+  ];
+  for (const [docPath, expectedMarker] of docVersionChecks) {
+    if (!readText(docPath).includes(expectedMarker)) {
+      fail(`${docPath} version header does not match ${VERSION}`);
+    }
+  }
+
+  const buildWorkflow = readText('.github/workflows/build-binaries.yml');
+  if (buildWorkflow.includes('x86_64-unknown-linux-musl')) {
+    fail('.github/workflows/build-binaries.yml still references unmapped x86_64-unknown-linux-musl');
+  }
+  for (const target of PLATFORMS) {
+    if (!buildWorkflow.includes(target.rustTarget)) {
+      fail(`.github/workflows/build-binaries.yml is missing mapped Rust target ${target.rustTarget}`);
+    }
+  }
+
+  const actualDeps = Object.keys(PKG.dependencies || {}).sort();
+  if (actualDeps.join(',') !== 'ws,zod') {
+    fail(`package.json runtime dependencies changed unexpectedly: [${actualDeps.join(', ')}]`);
+  }
+  if (!readme.includes('Exactly 2 vetted production runtime dependencies')) {
+    fail('README.md does not document the 2 vetted production runtime dependencies (zod, ws)');
+  }
+  if (!readText('SECURITY.md').includes('Exactly 2 production runtime dependencies')) {
+    fail('SECURITY.md does not document the 2 production runtime dependencies (zod, ws)');
+  }
+  if (!readText('docs/GETTING_STARTED.md').includes('exactly 2 production dependencies (`zod` and `ws`)')) {
+    fail('docs/GETTING_STARTED.md does not document the 2 production dependencies (zod, ws)');
   }
 }
 
@@ -168,6 +254,7 @@ const DOCUMENTS = [
   '.agent/rules/kernel.md',
   '.agent/config/system-prompt.md',
   'CONTRIBUTING.md',
+  'docs/GETTING_STARTED.md',
 ];
 
 const CLAIM_PATTERNS = [
@@ -182,6 +269,10 @@ const CLAIM_PATTERNS = [
   },
   { entity: 'workflows', regex: /(\d+)\s*(?:slash\s+)?workflows?\b/gi },
   { entity: 'scripts', regex: /(\d+)\s*(?:JS\s+)?(?:automation\s+)?scripts?\b/gi },
+  {
+    entity: 'references',
+    regex: /(\d+)\s*(?:Technical\s+Domain\s+References|compact,\s+zero-hallucination\s+reference\s+specifications|zero-hallucination\s+domain\s+specifications)\b/gi,
+  },
 ];
 
 function checkDocumentCounts() {
@@ -208,6 +299,7 @@ console.log(`  Agents:    ${COUNTS.agents} (${COUNTS.reviewers} reviewers)`);
 console.log(`  Skills:    ${COUNTS.skills}`);
 console.log(`  Workflows: ${COUNTS.workflows}`);
 console.log(`  Scripts:   ${COUNTS.scripts}`);
+console.log(`  Refs:      ${COUNTS.references}`);
 
 checkVersionMetadata();
 checkDocumentCounts();

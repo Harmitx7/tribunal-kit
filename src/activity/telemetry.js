@@ -654,15 +654,15 @@ class ParallelProgressAggregator {
       return;
     }
 
-    // Guard: Terminal state cannot be undone by non-terminal transition
+    // Guard: Once a child reaches ANY terminal state (COMPLETED/FAILED/CANCELLED/INTERRUPTED),
+    // it is strictly immutable and cannot be overwritten by later events.
     const isTerminalState =
       state === PROGRESS_STATES.COMPLETED ||
       state === PROGRESS_STATES.FAILED ||
       state === PROGRESS_STATES.CANCELLED ||
       state === PROGRESS_STATES.INTERRUPTED;
 
-    if (child.isTerminal && !isTerminalState) {
-      // Discard resurrection attempt
+    if (child.isTerminal) {
       return;
     }
 

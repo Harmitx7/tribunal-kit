@@ -194,9 +194,9 @@ function createFinding(id, skill_id, dimension, severity, metric, obs, exp, src,
   };
 }
 
-function evaluateAllSkills() {
-  const agentDir = path.join(__dirname, '..');
-  const skills = loadSkills(agentDir);
+function evaluateAllSkills(agentDirOverride = null, options = {}) {
+  const agentDir = agentDirOverride ? path.resolve(agentDirOverride) : path.join(__dirname, '..');
+  const skills = loadSkills(agentDir, options);
   const ontology = loadOntology();
   const profiles = {};
 
@@ -216,7 +216,7 @@ function evaluateAllSkills() {
     generated_at: new Date().toISOString(),
     skill_count: skills.length,
     distribution: distro,
-    average_score: totalScore / skills.length,
+    average_score: skills.length > 0 ? totalScore / skills.length : 0,
     critical_findings: criticalCount,
     skills: profiles,
   };

@@ -148,10 +148,10 @@ export async function runBackfill(options: BackfillOptions) {
 
 ```bash
 # Run dry-run first
-node scripts/backfill_users.js --dry-run
+node ./tools/backfill_users.js --dry-run
 
 # Run live batched backfill
-node scripts/backfill_users.js --batch=1000 --sleep=50
+node ./tools/backfill_users.js --batch=1000 --sleep=50
 ```
 
 ---

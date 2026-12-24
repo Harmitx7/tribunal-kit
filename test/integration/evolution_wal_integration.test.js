@@ -11,16 +11,35 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const {
   createCandidateFromOutcome,
   validateCandidateAgainstCorpus,
+  buildCandidateApprovalPayload,
   approveCandidate,
   promoteCandidate,
   rollbackCandidate,
   saveCandidate,
   getActiveEvolutionsPath,
 } = require('../../src/system1/evolution_pipeline');
-const { WalTransactionManager } = require('../../src/evolution/wal_transaction_manager');
+
+function makeSignedCandOpts(candidate, approver, agentDir) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const approvalId = `apr_${crypto.randomBytes(6).toString('hex')}`;
+  const payload = buildCandidateApprovalPayload(candidate, approver, agentDir, { approvalId, issuedAt, expiresAt });
+  const signature = crypto.sign(null, payload, privateKey).toString('base64');
+  return {
+    approvalId,
+    issuedAt,
+    expiresAt,
+    signature,
+    approvalPublicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    authorizedApprovers: [approver],
+  };
+}
+const TransactionManager = require('../../src/execution/transaction_manager');
 
 describe('Evolution Pipeline + WAL Transaction Integration', () => {
   let tmpDir;
@@ -57,7 +76,12 @@ describe('Evolution Pipeline + WAL Transaction Integration', () => {
     expect(validation.valid).toBe(true);
 
     // 3. Human Gate approval
-    const approved = approveCandidate(candidate, 'Lead Architect', tmpDir);
+    const approved = approveCandidate(
+      candidate,
+      'Lead Architect',
+      tmpDir,
+      makeSignedCandOpts(candidate, 'Lead Architect', tmpDir),
+    );
     expect(approved.status).toBe('APPROVED');
     expect(approved.proof_certificate).toBeDefined();
 
@@ -73,7 +97,7 @@ describe('Evolution Pipeline + WAL Transaction Integration', () => {
     expect(active['reviewer-routing'].candidate_id).toBe('CAND_INT_001');
 
     // Verify WAL transaction is in COMMIT state
-    const wal = new WalTransactionManager({ agentDir: tmpDir });
+    const wal = new TransactionManager({ agentDir: tmpDir });
     const journal = wal.getTransaction(promotion.wal_tx_id);
     expect(journal.state).toBe('COMMIT');
 

@@ -7,10 +7,23 @@
 const { KernelScheduler } = require('../../src/execution/kernel_scheduler');
 const { AgentRuntime } = require('../../src/execution/agent_runtime');
 const { ProviderAdapter } = require('../../src/execution/provider_adapter');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 describe('Stage 2.1: Dual Token Budget Governance & Accounting', () => {
   const repoRoot = path.resolve(__dirname, '../../');
+  let tmpWorkspace;
+
+  beforeEach(() => {
+    tmpWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-tok-budget-'));
+  });
+
+  afterEach(() => {
+    try {
+      fs.rmSync(tmpWorkspace, { recursive: true, force: true });
+    } catch (_) {}
+  });
 
   describe('Per-Task Budget Enforcement', () => {
     test('enforces per-task token limit using measured provider tokens', async () => {
@@ -52,7 +65,7 @@ describe('Stage 2.1: Dual Token Budget Governance & Accounting', () => {
         }),
       });
 
-      const runtime = new AgentRuntime({ repoRoot, provider });
+      const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace, provider });
       const result = await runtime.executeTask({
         taskId: 't_runtime_budget',
         agentId: 'backend-specialist',

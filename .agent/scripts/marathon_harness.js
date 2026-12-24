@@ -24,7 +24,14 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { findAgentDir } = require('./_utils');
+const { findAgentDir, assertWithinRoot } = require('./_utils');
+
+let ownershipLockLib = null;
+try {
+  ownershipLockLib = require('../../src/utils/ownership_lock');
+} catch {
+  ownershipLockLib = null;
+}
 
 const {
   GREEN,
@@ -47,10 +54,15 @@ function getMarathonDir(startDir = process.cwd()) {
   return path.join(findAgentDir(startDir), 'history', 'marathon');
 }
 
-const MARATHON_DIR = getMarathonDir();
-const FEATURE_LIST_FILE = path.join(MARATHON_DIR, 'feature_list.json');
-const PROGRESS_FILE = path.join(MARATHON_DIR, 'progress.json');
-const ARCHIVE_DIR = path.join(MARATHON_DIR, 'archive');
+function getMarathonPaths(startDir = process.cwd()) {
+  const marathonDir = getMarathonDir(startDir);
+  return {
+    MARATHON_DIR: marathonDir,
+    FEATURE_LIST_FILE: path.join(marathonDir, 'feature_list.json'),
+    PROGRESS_FILE: path.join(marathonDir, 'progress.json'),
+    ARCHIVE_DIR: path.join(marathonDir, 'archive'),
+  };
+}
 
 const VALID_COMMANDS = new Set([
   'init',
@@ -119,23 +131,77 @@ function readJSON(filePath) {
  * @param {string} filePath
  * @param {object} data
  */
-function writeJSON(filePath, data) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+function writeJSON(filePath, data, lockHandle = null) {
+  const dir = path.dirname(path.resolve(filePath));
+  assertWithinRoot(dir, path.resolve(filePath));
+  fs.mkdirSync(dir, { recursive: true });
+  const payload = JSON.stringify(data, null, 2);
+
+  if (ownershipLockLib && typeof ownershipLockLib.writeFileAtomic === 'function') {
+    if (lockHandle) {
+      ownershipLockLib.writeFileAtomic(filePath, payload, {
+        encoding: 'utf8',
+        lockHandle,
+        containmentRoot: dir,
+      });
+      return;
+    }
+    const lockPath = `${filePath}.lock`;
+    const handle = ownershipLockLib.acquireOwnershipLock(lockPath, {
+      ttlMs: 10000,
+      waitTimeoutMs: 5000,
+      runtime: 'node',
+      operation: 'marathon-json-write',
+      containmentRoot: dir,
+    });
+    try {
+      ownershipLockLib.writeFileAtomic(filePath, payload, {
+        encoding: 'utf8',
+        lockHandle: handle,
+        containmentRoot: dir,
+      });
+    } finally {
+      ownershipLockLib.releaseOwnershipLock(handle);
+    }
+    return;
+  }
+
+  fs.writeFileSync(filePath, payload, 'utf8');
+}
+
+function _withMarathonLock(lockTargetPath, fn) {
+  const dir = path.dirname(path.resolve(lockTargetPath));
+  fs.mkdirSync(dir, { recursive: true });
+  if (ownershipLockLib && typeof ownershipLockLib.acquireOwnershipLock === 'function') {
+    const handle = ownershipLockLib.acquireOwnershipLock(`${lockTargetPath}.lock`, {
+      ttlMs: 10000,
+      waitTimeoutMs: 5000,
+      runtime: 'node',
+      operation: 'marathon-state-tx',
+      containmentRoot: dir,
+    });
+    try {
+      return fn(handle);
+    } finally {
+      ownershipLockLib.releaseOwnershipLock(handle);
+    }
+  }
+  return fn(null);
 }
 
 /**
  * Ensure the marathon directory exists.
  */
-function ensureDir() {
-  fs.mkdirSync(MARATHON_DIR, { recursive: true });
+function ensureDir(startDir = process.cwd()) {
+  fs.mkdirSync(getMarathonPaths(startDir).MARATHON_DIR, { recursive: true });
 }
 
 /**
  * Check if a marathon is currently active.
  * @returns {boolean}
  */
-function isActive() {
+function isActive(startDir = process.cwd()) {
+  const { FEATURE_LIST_FILE, PROGRESS_FILE } = getMarathonPaths(startDir);
   return fs.existsSync(FEATURE_LIST_FILE) && fs.existsSync(PROGRESS_FILE);
 }
 
@@ -251,8 +317,8 @@ function progressBar(current, total, width = 30) {
  * Initialize a new marathon.
  * @param {string} spec
  */
-function cmdInit(spec) {
-  if (isActive()) {
+function cmdInit(spec, startDir = process.cwd()) {
+  if (isActive(startDir)) {
     console.error(`${RED}❌ A marathon is already active.${RESET}`);
     console.error(
       `   Use ${CYAN}reset${RESET} to archive it first, or ${CYAN}status${RESET} to view progress.`,
@@ -260,14 +326,15 @@ function cmdInit(spec) {
     process.exit(1);
   }
 
-  if (!spec) {
+  if (!spec || spec.trim().length === 0) {
     console.error(
       `${RED}❌ Spec required. Usage: marathon_harness.js init "Build a todo app"${RESET}`,
     );
     process.exit(1);
   }
 
-  ensureDir();
+  const { MARATHON_DIR, FEATURE_LIST_FILE, PROGRESS_FILE } = getMarathonPaths(startDir);
+  ensureDir(startDir);
 
   const featureList = createFeatureList(spec);
   const progress = createProgress(spec);
@@ -300,8 +367,8 @@ function cmdInit(spec) {
  * @param {string[]} steps
  * @param {number[]} deps
  */
-function cmdAddFeature(category, description, steps, deps = []) {
-  if (!isActive()) {
+function cmdAddFeature(category, description, steps, deps = [], startDir = process.cwd()) {
+  if (!isActive(startDir)) {
     console.error(`${RED}❌ No active marathon. Run ${CYAN}init${RED} first.${RESET}`);
     process.exit(1);
   }
@@ -313,45 +380,50 @@ function cmdAddFeature(category, description, steps, deps = []) {
     process.exit(1);
   }
 
-  const featureList = readJSON(FEATURE_LIST_FILE);
-  if (!featureList) process.exit(1);
+  const { FEATURE_LIST_FILE } = getMarathonPaths(startDir);
+  return _withMarathonLock(FEATURE_LIST_FILE, lockHandle => {
+    const featureList = readJSON(FEATURE_LIST_FILE);
+    if (!featureList) process.exit(1);
 
-  const newId =
-    featureList.features.length > 0 ? Math.max(...featureList.features.map(f => f.id)) + 1 : 1;
+    const newId =
+      featureList.features.length > 0 ? Math.max(...featureList.features.map(f => f.id)) + 1 : 1;
 
-  const feature = {
-    id: newId,
-    category: category.toLowerCase(),
-    description,
-    steps: steps.length > 0 ? steps : ['Implement and verify'],
-    dependencies: deps,
-    attempts: 0,
-    failureReasons: [],
-    passes: false,
-    sessionCompleted: null,
-  };
+    const feature = {
+      id: newId,
+      category: category.toLowerCase(),
+      description,
+      steps: steps.length > 0 ? steps : ['Implement and verify'],
+      dependencies: deps,
+      attempts: 0,
+      failureReasons: [],
+      passes: false,
+      sessionCompleted: null,
+    };
 
-  featureList.features.push(feature);
-  featureList.totalFeatures = featureList.features.length;
+    featureList.features.push(feature);
+    featureList.totalFeatures = featureList.features.length;
 
-  writeJSON(FEATURE_LIST_FILE, featureList);
+    writeJSON(FEATURE_LIST_FILE, featureList, lockHandle);
 
-  console.log(
-    `  ${GREEN}+${RESET} Feature ${BOLD}#${newId}${RESET} [${MAGENTA}${category}${RESET}]: ${description}`,
-  );
+    console.log(
+      `  ${GREEN}+${RESET} Feature ${BOLD}#${newId}${RESET} [${MAGENTA}${category}${RESET}]: ${description}`,
+    );
+    return feature;
+  });
 }
 
 /**
  * Show the marathon status dashboard.
  */
-function cmdStatus() {
-  if (!isActive()) {
+function cmdStatus(startDir = process.cwd()) {
+  if (!isActive(startDir)) {
     console.log(
       `${YELLOW}No active marathon.${RESET} Start one with: ${CYAN}marathon_harness.js init "spec"${RESET}`,
     );
     return;
   }
 
+  const { FEATURE_LIST_FILE, PROGRESS_FILE } = getMarathonPaths(startDir);
   const featureList = readJSON(FEATURE_LIST_FILE);
   const progress = readJSON(PROGRESS_FILE);
   if (!featureList || !progress) return;
@@ -445,12 +517,13 @@ function cmdStatus() {
 /**
  * Show the next unfinished feature.
  */
-function cmdNext() {
-  if (!isActive()) {
+function cmdNext(startDir = process.cwd()) {
+  if (!isActive(startDir)) {
     console.error(`${RED}❌ No active marathon.${RESET}`);
     process.exit(1);
   }
 
+  const { FEATURE_LIST_FILE } = getMarathonPaths(startDir);
   const featureList = readJSON(FEATURE_LIST_FILE);
   if (!featureList) process.exit(1);
 
@@ -509,67 +582,109 @@ function cmdNext() {
  * @param {string} verdict - 'pass' or 'fail'
  * @param {string} [reason] - Reason for failure
  */
-function cmdMark(id, verdict, reason) {
-  if (!isActive()) {
-    console.error(`${RED}❌ No active marathon.${RESET}`);
+function cmdMark(id, verdict, reason, options = {}) {
+  const startDir = options.startDir || process.cwd();
+  const allowRegression = Boolean(options.allowRegression);
+  const throwOnError = Boolean(options.throwOnError);
+  const failErr = msg => {
+    if (throwOnError) throw new Error(msg);
+    console.error(`${RED}❌ ${msg}${RESET}`);
     process.exit(1);
+  };
+
+  if (!isActive(startDir)) {
+    failErr('No active marathon.');
   }
 
   const validVerdicts = ['pass', 'fail'];
   if (!validVerdicts.includes(verdict)) {
-    console.error(`${RED}❌ Invalid verdict "${verdict}". Use: pass | fail${RESET}`);
-    process.exit(1);
+    failErr(`Invalid verdict "${verdict}". Use: pass | fail`);
   }
 
-  const featureList = readJSON(FEATURE_LIST_FILE);
-  if (!featureList) process.exit(1);
+  const { FEATURE_LIST_FILE, PROGRESS_FILE } = getMarathonPaths(startDir);
+  return _withMarathonLock(FEATURE_LIST_FILE, lockHandle => {
+    const featureList = readJSON(FEATURE_LIST_FILE);
+    if (!featureList) failErr('Missing or corrupt feature_list.json.');
 
-  const feature = featureList.features.find(f => f.id === id);
-  if (!feature) {
-    console.error(
-      `${RED}❌ Feature #${id} not found. Valid IDs: 1-${featureList.features.length}${RESET}`,
-    );
-    process.exit(1);
-  }
-
-  const newPasses = verdict === 'pass';
-  const oldPasses = feature.passes;
-
-  // Guard: don't allow editing description or steps
-  feature.passes = newPasses;
-  feature.sessionCompleted = newPasses ? new Date().toISOString() : null;
-
-  if (!newPasses) {
-    feature.attempts = (feature.attempts || 0) + 1;
-    if (reason) {
-      if (!feature.failureReasons) feature.failureReasons = [];
-      feature.failureReasons.push(`Attempt ${feature.attempts}: ${reason}`);
+    const feature = featureList.features.find(f => f.id === id);
+    if (!feature) {
+      failErr(`Feature #${id} not found. Valid IDs: 1-${featureList.features.length}`);
     }
-  }
 
-  writeJSON(FEATURE_LIST_FILE, featureList);
+    const newPasses = verdict === 'pass';
+    const oldPasses = feature.passes;
 
-  const { total, passing } = countFeatures(featureList);
+    if (oldPasses && !newPasses) {
+      if (!allowRegression || !reason || !String(reason).trim()) {
+        failErr(
+          `Monotonic Invariant Violation: Feature #${id} already passes. Pass --allow-regression --reason "<audit rationale>" to enter REGRESSION_FLAGGED.`,
+        );
+      }
+      feature.status = 'REGRESSION_FLAGGED';
+      feature.regressionFlaggedAt = new Date().toISOString();
+    } else if (newPasses) {
+      feature.status = 'PASSED';
+    } else if (!feature.status) {
+      feature.status = 'FAILING';
+    }
 
-  if (newPasses && !oldPasses) {
-    ok(`Feature #${id} marked as ${GREEN}PASSING${RESET}`);
-  } else if (!newPasses && oldPasses) {
-    warn(`Feature #${id} marked as ${RED}FAILING${RESET}`);
-  } else {
-    info(`Feature #${id} unchanged (already ${newPasses ? 'passing' : 'failing'})`);
-  }
+    // Guard: don't allow editing description or steps
+    feature.passes = newPasses;
+    feature.sessionCompleted = newPasses ? new Date().toISOString() : null;
 
-  console.log(`  ${DIM}${feature.description}${RESET}`);
-  console.log(`  ${progressBar(passing, total)}  ${GREEN}${passing}${RESET}/${total}`);
-  console.log();
+    if (!newPasses) {
+      feature.attempts = (feature.attempts || 0) + 1;
+      if (reason) {
+        if (!feature.failureReasons) feature.failureReasons = [];
+        feature.failureReasons.push(`Attempt ${feature.attempts}: ${reason}`);
+      }
+    }
+
+    writeJSON(FEATURE_LIST_FILE, featureList, lockHandle);
+
+    if (oldPasses && !newPasses) {
+      _withMarathonLock(PROGRESS_FILE, progLock => {
+        const progress = readJSON(PROGRESS_FILE) || createProgress(featureList.spec || '');
+        if (!Array.isArray(progress.log)) progress.log = [];
+        if (!Array.isArray(progress.regressions)) progress.regressions = [];
+        const auditEntry = {
+          timestamp: new Date().toISOString(),
+          featureId: id,
+          state: 'REGRESSION_FLAGGED',
+          reason: String(reason).trim(),
+        };
+        progress.regressions.push(auditEntry);
+        progress.log.push({
+          timestamp: auditEntry.timestamp,
+          message: `REGRESSION_FLAGGED Feature #${id}: ${auditEntry.reason}`,
+        });
+        writeJSON(PROGRESS_FILE, progress, progLock);
+      });
+    }
+
+    const { total, passing } = countFeatures(featureList);
+
+    if (newPasses && !oldPasses) {
+      ok(`Feature #${id} marked as ${GREEN}PASSING${RESET}`);
+    } else if (!newPasses && oldPasses) {
+      warn(`Feature #${id} flagged as ${RED}REGRESSION_FLAGGED${RESET}`);
+    } else {
+      info(`Feature #${id} unchanged (already ${newPasses ? 'passing' : 'failing'})`);
+    }
+
+    console.log(`  ${DIM}${feature.description}${RESET}`);
+    console.log(`  ${progressBar(passing, total)}  ${GREEN}${passing}${RESET}/${total}`);
+    console.log();
+    return feature;
+  });
 }
 
 /**
  * Add a timestamped log entry.
  * @param {string} message
  */
-function cmdLog(message) {
-  if (!isActive()) {
+function cmdLog(message, startDir = process.cwd()) {
+  if (!isActive(startDir)) {
     console.error(`${RED}❌ No active marathon.${RESET}`);
     process.exit(1);
   }
@@ -579,16 +694,19 @@ function cmdLog(message) {
     process.exit(1);
   }
 
-  const progress = readJSON(PROGRESS_FILE);
-  if (!progress) process.exit(1);
+  const { PROGRESS_FILE } = getMarathonPaths(startDir);
+  _withMarathonLock(PROGRESS_FILE, lockHandle => {
+    const progress = readJSON(PROGRESS_FILE);
+    if (!progress) process.exit(1);
 
-  if (!progress.log) progress.log = [];
-  progress.log.push({
-    timestamp: new Date().toISOString(),
-    message,
+    if (!progress.log) progress.log = [];
+    progress.log.push({
+      timestamp: new Date().toISOString(),
+      message,
+    });
+
+    writeJSON(PROGRESS_FILE, progress, lockHandle);
   });
-
-  writeJSON(PROGRESS_FILE, progress);
   ok(`Logged: ${message}`);
 }
 
@@ -596,8 +714,8 @@ function cmdLog(message) {
  * Distill a lesson learned into memory context.
  * @param {string} lesson
  */
-function cmdDistill(lesson) {
-  if (!isActive()) {
+function cmdDistill(lesson, startDir = process.cwd()) {
+  if (!isActive(startDir)) {
     console.error(`${RED}❌ No active marathon.${RESET}`);
     process.exit(1);
   }
@@ -607,7 +725,8 @@ function cmdDistill(lesson) {
     process.exit(1);
   }
 
-  ensureDir();
+  ensureDir(startDir);
+  const { MARATHON_DIR } = getMarathonPaths(startDir);
   const DISTILL_FILE = path.join(MARATHON_DIR, 'distilled_context.md');
   const timestamp = new Date().toISOString().slice(0, 16);
   const entry = `- [${timestamp}] ${lesson}\n`;
@@ -619,12 +738,13 @@ function cmdDistill(lesson) {
 /**
  * Start a new session — reads state, shows bearings.
  */
-function cmdSessionStart() {
-  if (!isActive()) {
+function cmdSessionStart(startDir = process.cwd()) {
+  if (!isActive(startDir)) {
     console.error(`${RED}❌ No active marathon.${RESET}`);
     process.exit(1);
   }
 
+  const { FEATURE_LIST_FILE, PROGRESS_FILE } = getMarathonPaths(startDir);
   const featureList = readJSON(FEATURE_LIST_FILE);
   const progress = readJSON(PROGRESS_FILE);
   if (!featureList || !progress) process.exit(1);
@@ -732,12 +852,13 @@ function cmdSessionStart() {
  * End the current session — records summary.
  * @param {string} summary
  */
-function cmdSessionEnd(summary) {
-  if (!isActive()) {
+function cmdSessionEnd(summary, startDir = process.cwd()) {
+  if (!isActive(startDir)) {
     console.error(`${RED}❌ No active marathon.${RESET}`);
     process.exit(1);
   }
 
+  const { FEATURE_LIST_FILE, PROGRESS_FILE } = getMarathonPaths(startDir);
   const featureList = readJSON(FEATURE_LIST_FILE);
   const progress = readJSON(PROGRESS_FILE);
   if (!featureList || !progress) process.exit(1);
@@ -831,12 +952,13 @@ function cmdSessionEnd(summary) {
 /**
  * Archive the current marathon and reset.
  */
-function cmdReset() {
-  if (!isActive()) {
+function cmdReset(startDir = process.cwd()) {
+  if (!isActive(startDir)) {
     console.log(`${YELLOW}No active marathon to reset.${RESET}`);
     return;
   }
 
+  const { FEATURE_LIST_FILE, PROGRESS_FILE, ARCHIVE_DIR } = getMarathonPaths(startDir);
   const featureList = readJSON(FEATURE_LIST_FILE);
   const { total, passing } = featureList ? countFeatures(featureList) : { total: 0, passing: 0 };
 
@@ -922,12 +1044,29 @@ function main() {
     case 'mark': {
       const id = parseInt(args[1], 10);
       const verdict = (args[2] || '').toLowerCase();
-      const reason = args.slice(3).join(' ').trim();
+      const rest = args.slice(3);
+      const allowRegression = rest.includes('--allow-regression');
+      let explicitReason = '';
+      const filteredReasonParts = [];
+      for (let i = 0; i < rest.length; i++) {
+        if (rest[i] === '--allow-regression') continue;
+        if (rest[i] === '--reason' && i + 1 < rest.length) {
+          explicitReason = rest[i + 1];
+          i++;
+          continue;
+        }
+        if (rest[i].startsWith('--reason=')) {
+          explicitReason = rest[i].slice('--reason='.length);
+          continue;
+        }
+        filteredReasonParts.push(rest[i]);
+      }
+      const reason = explicitReason || filteredReasonParts.join(' ').trim();
       if (isNaN(id)) {
-        console.error(`${RED}❌ Feature ID required. Usage: mark <id> pass|fail "reason"${RESET}`);
+        console.error(`${RED}❌ Feature ID required. Usage: mark <id> pass|fail [--allow-regression --reason "reason"]${RESET}`);
         process.exit(1);
       }
-      cmdMark(id, verdict, reason);
+      cmdMark(id, verdict, reason, { allowRegression });
       break;
     }
     case 'log': {
@@ -979,6 +1118,13 @@ function main() {
 
 module.exports = {
   getMarathonDir,
+  getMarathonPaths,
+  writeJSON,
+  readJSON,
+  cmdInit,
+  cmdAddFeature,
+  cmdMark,
+  cmdLog,
 };
 
 if (require.main === module) {

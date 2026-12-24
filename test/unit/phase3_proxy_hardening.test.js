@@ -1,6 +1,8 @@
 'use strict';
 
 const http = require('http');
+const path = require('path');
+const globalStore = require('../../bin/global-store');
 const { startProxyServer, stopProxyServer } = require('../../bin/proxy-server');
 const { parseProxyArgs } = require('../../bin/tk-proxy');
 
@@ -10,6 +12,9 @@ describe('Phase 3: Proxy UTF-8 Byte Guard & Upstream Configuration (#4 & #10)', 
   let receivedRequests = [];
 
   beforeEach(done => {
+    jest
+      .spyOn(globalStore, 'getGlobalAgentPath')
+      .mockReturnValue(path.resolve(__dirname, '../../.agent'));
     receivedRequests = [];
     mockUpstreamServer = http.createServer((req, res) => {
       let reqBody = '';
@@ -35,6 +40,7 @@ describe('Phase 3: Proxy UTF-8 Byte Guard & Upstream Configuration (#4 & #10)', 
   });
 
   afterEach(done => {
+    jest.restoreAllMocks();
     stopProxyServer();
     if (mockUpstreamServer) {
       mockUpstreamServer.close(done);

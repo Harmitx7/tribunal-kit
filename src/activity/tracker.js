@@ -23,6 +23,11 @@ const { renderTerminal } = require('./renderers/terminal');
 const { renderPlainText } = require('./renderers/plaintext');
 const { renderJson } = require('./renderers/structured');
 const { SkillAgentResolver } = require('./resolver');
+const {
+  assertValidTransition,
+  isTerminalState,
+  IllegalStateTransitionError,
+} = require('./lifecycle');
 const { defaultRegistry } = require('./registry');
 const { defaultAnnouncementIntelligence } = require('./announcement');
 const { ProgressCoalescer, StallDetector, ParallelProgressAggregator } = require('./telemetry');
@@ -149,8 +154,12 @@ class ActivityTracker {
     }
 
     // Evaluate announcement decision via AnnouncementIntelligence
+    const evalOptions =
+      eventPayload.sequenceNum !== undefined && options.sequenceNum === undefined
+        ? { ...options, sequenceNum: eventPayload.sequenceNum }
+        : options;
     const decision = this.announcementIntelligence
-      ? this.announcementIntelligence.evaluate(event, options)
+      ? this.announcementIntelligence.evaluate(event, evalOptions)
       : { shouldAnnounce: true };
 
     const signature = this._computeSignature(event);
@@ -159,40 +168,36 @@ class ActivityTracker {
       this.events.push(event);
       return { event, formatted: null, isDuplicate: true, suppressedReason: decision.reason };
     }
-    this.lastEventSignature = signature;
 
-    // Synchronize event with OperationRecord in registry
+    // Enforce lifecycle transitions BEFORE mutating operation events or deduplication signature
     if (this.operation) {
-      this.operation.addEvent(event);
-
-      // State transitions based on event type
       switch (event.eventType) {
         case ACTIVITY_STATES.OPERATION_STARTED:
-          if (this.operation.status === LIFECYCLE_STATES.PENDING) {
-            this.operation.transitionTo(LIFECYCLE_STATES.RUNNING);
-          }
+          this.operation.transitionTo(LIFECYCLE_STATES.RUNNING);
           break;
         case ACTIVITY_STATES.APPROVAL_REQUIRED:
         case ACTIVITY_STATES.HUMAN_APPROVAL_REQUIRED:
         case ACTIVITY_STATES.OPERATION_BLOCKED:
-          if (this.operation.status === LIFECYCLE_STATES.RUNNING) {
+          if (
+            this.operation.status === LIFECYCLE_STATES.RUNNING ||
+            this.operation.status === LIFECYCLE_STATES.WAITING
+          ) {
             this.operation.transitionTo(LIFECYCLE_STATES.BLOCKED, { reason: event.summary });
           }
           break;
         case ACTIVITY_STATES.OPERATION_COMPLETED:
-          if (this.operation.status !== LIFECYCLE_STATES.COMPLETED) {
-            this.operation.transitionTo(LIFECYCLE_STATES.COMPLETED);
-          }
+          this.operation.transitionTo(LIFECYCLE_STATES.COMPLETED);
           break;
         case ACTIVITY_STATES.OPERATION_CANCELLED:
-          if (this.operation.status !== LIFECYCLE_STATES.CANCELLED) {
-            this.operation.transitionTo(LIFECYCLE_STATES.CANCELLED);
-          }
+          this.operation.transitionTo(LIFECYCLE_STATES.CANCELLED);
           break;
         default:
           break;
       }
+      this.operation.addEvent(event);
     }
+
+    this.lastEventSignature = signature;
 
     if (event.progress) {
       this.latestProgress = event.progress;
@@ -210,8 +215,8 @@ class ActivityTracker {
       this._eventsTruncated = (this._eventsTruncated || 0) + 1;
     }
 
-    // Notify stall detector of activity
-    if (this.stallDetector) {
+    // Notify stall detector of real activity (STALL_SUSPECTED must never reset silence timers)
+    if (this.stallDetector && event.eventType !== EVENT_TYPES.STALL_SUSPECTED) {
       this.stallDetector.recordActivity(this.operationId, event);
     }
 
@@ -279,6 +284,9 @@ class ActivityTracker {
   // ── High-Level Operational State Transitions ────────────────────────────────
 
   start(title, summary, options = {}) {
+    if (this.operation) {
+      assertValidTransition(this.operation.status, LIFECYCLE_STATES.RUNNING, this.operationId);
+    }
     if (title) {
       this.title = title;
       if (this.operation) this.operation.title = title;
@@ -333,7 +341,7 @@ class ActivityTracker {
     });
   }
 
-  runningTests(target, progress = null, nextAction = null) {
+  runningTests(target, progress = null, nextAction = null, options = {}) {
     if (progress && this.operation) {
       this.operation.setProgress(progress);
     }
@@ -342,6 +350,7 @@ class ActivityTracker {
       title: `Running Tests: ${target}`,
       progress: progress || (this.operation ? this.operation.progress : null),
       nextAction,
+      ...options,
     });
   }
 
@@ -449,15 +458,34 @@ class ActivityTracker {
   }
 
   failed(title, error, nextAction = null, options = {}) {
-    if (this.operation && error) {
-      this.operation.error = {
-        message: error.message || String(error),
-        code: error.code || null,
-        suggestion: error.suggestion || null,
-      };
-      if (options.terminal && this.operation.status === LIFECYCLE_STATES.RUNNING) {
-        this.operation.transitionTo(LIFECYCLE_STATES.FAILED, { error: this.operation.error });
+    if (this.operation) {
+      if (isTerminalState(this.operation.status)) {
+        throw new IllegalStateTransitionError(
+          this.operationId,
+          this.operation.status,
+          LIFECYCLE_STATES.FAILED,
+          'Cannot emit failure on a terminal operation',
+        );
       }
+      if (options.terminal) {
+        assertValidTransition(this.operation.status, LIFECYCLE_STATES.FAILED, this.operationId);
+      }
+    }
+
+    const formattedError =
+      error && this.operation
+        ? {
+            message: error.message || String(error),
+            code: error.code || null,
+            suggestion: error.suggestion || null,
+          }
+        : null;
+
+    if (this.operation && options.terminal) {
+      this.operation.transitionTo(LIFECYCLE_STATES.FAILED, { error: formattedError });
+    }
+    if (this.operation && formattedError) {
+      this.operation.error = formattedError;
     }
     if (options.terminal) {
       this.completedAt = Date.now();
@@ -522,19 +550,23 @@ class ActivityTracker {
   }
 
   complete(summary, evidence = null, reportReferences = [], nextAction = null) {
-    this.completedAt = Date.now();
+    if (this.operation) {
+      if (this.operation.status === LIFECYCLE_STATES.COMPLETED) {
+        const lastEvent = this.events.length > 0 ? this.events[this.events.length - 1] : null;
+        return {
+          event: lastEvent,
+          formatted: null,
+          isDuplicate: true,
+          suppressedReason: 'already_completed',
+        };
+      }
+      assertValidTransition(this.operation.status, LIFECYCLE_STATES.COMPLETED, this.operationId);
+    }
     this.flushCoalesced();
     if (this.stallDetector) {
       this.stallDetector.stopMonitoring(this.operationId);
     }
-    if (this.operation && evidence) {
-      const ref =
-        typeof evidence === 'string'
-          ? evidence
-          : evidence.ref || evidence.path || 'completion_evidence';
-      this.operation.recordEvidence({ ref, verified: true, description: summary });
-    }
-    return this._dispatch({
+    const res = this._dispatch({
       eventType: ACTIVITY_STATES.OPERATION_COMPLETED,
       title: this.title,
       summary,
@@ -542,23 +574,50 @@ class ActivityTracker {
       reportReferences,
       nextAction,
     });
+    if (this.operation && evidence) {
+      const ref =
+        typeof evidence === 'string'
+          ? evidence
+          : evidence.ref || evidence.path || 'completion_evidence';
+      this.operation.recordEvidence({ ref, verified: true, description: summary });
+    }
+    this.completedAt = Date.now();
+    return res;
   }
 
   cancel(reason, options = {}) {
-    this.completedAt = Date.now();
+    if (this.operation) {
+      if (this.operation.status === LIFECYCLE_STATES.CANCELLED) {
+        const lastEvent = this.events.length > 0 ? this.events[this.events.length - 1] : null;
+        return {
+          event: lastEvent,
+          formatted: null,
+          isDuplicate: true,
+          suppressedReason: 'already_cancelled',
+        };
+      }
+      assertValidTransition(this.operation.status, LIFECYCLE_STATES.CANCELLED, this.operationId);
+    }
     this.flushCoalesced();
     if (this.stallDetector) {
       this.stallDetector.stopMonitoring(this.operationId);
     }
-    if (this.operation) {
-      this.operation.recordCancellation(reason);
-    }
-    return this._dispatch({
+    const cancelledAt = new Date().toISOString();
+    const res = this._dispatch({
       eventType: ACTIVITY_STATES.OPERATION_CANCELLED,
       title: this.title,
       summary: `Cancelled: ${reason}`,
       ...options,
     });
+    if (this.operation) {
+      this.operation.cancellation = {
+        reason: reason || 'Operation aborted by user',
+        cancelledAt,
+        metadata: {},
+      };
+    }
+    this.completedAt = Date.now();
+    return res;
   }
 
   /**
@@ -571,6 +630,12 @@ class ActivityTracker {
     }
     if (this.stallDetector) {
       this.stallDetector.stopMonitoring(this.operationId);
+    }
+    if (
+      this.announcementIntelligence &&
+      typeof this.announcementIntelligence.cleanup === 'function'
+    ) {
+      this.announcementIntelligence.cleanup(this.operationId);
     }
   }
 

@@ -58,6 +58,7 @@ class KernelScheduler {
     this.totalTokensConsumed = 0;
     this.measuredTokensConsumed = 0;
     this.estimatedTokensConsumed = 0;
+    this.reservedTokens = 0;
     this.completedCount = 0;
     this.failedCount = 0;
     this.totalAgingBoosts = 0;
@@ -68,8 +69,24 @@ class KernelScheduler {
     this.queue = [];
   }
 
+  _computeAgingBoost(item, now = Date.now()) {
+    if (!this.agingEnabled) {
+      return 0;
+    }
+
+    const bypassBoost =
+      this.agingBypassThreshold > 0 ? Math.floor(item.bypasses / this.agingBypassThreshold) : 0;
+
+    const timeBoost =
+      this.agingIntervalMs > 0
+        ? Math.floor(Math.max(0, now - item.enqueuedAt) / this.agingIntervalMs)
+        : 0;
+
+    return bypassBoost + timeBoost;
+  }
+
   /**
-   * Computes the dynamic effective priority weight of an item, taking aging into account.
+   * Computes the dynamic effective priority weight of an item purely, without side effects.
    * Lower effective weight = higher priority (0 is CRITICAL).
    *
    * @param {Object} item
@@ -81,20 +98,15 @@ class KernelScheduler {
       return item.priorityWeight;
     }
 
-    const bypassBoost =
-      this.agingBypassThreshold > 0 ? Math.floor(item.bypasses / this.agingBypassThreshold) : 0;
-
-    const timeBoost =
-      this.agingIntervalMs > 0
-        ? Math.floor(Math.max(0, now - item.enqueuedAt) / this.agingIntervalMs)
-        : 0;
-
-    const totalBoost = bypassBoost + timeBoost;
-    if (totalBoost > 0) {
-      this.totalAgingBoosts++;
-    }
-
+    const totalBoost = this._computeAgingBoost(item, now);
     return Math.max(0, item.priorityWeight - totalBoost);
+  }
+
+  _releaseReservation(item) {
+    if (!item || !item.reservedTokens) return;
+    const amount = item.reservedTokens;
+    item.reservedTokens = 0;
+    this.reservedTokens = Math.max(0, this.reservedTokens - amount);
   }
 
   /**
@@ -162,17 +174,18 @@ class KernelScheduler {
       return Promise.reject(err);
     }
 
-    // Pre-execution estimated budget check if provided
+    // Pre-execution estimated + reserved budget check
     if (
       this.maxTotalTokens &&
       estimatedTokens > 0 &&
-      this.totalTokensConsumed + estimatedTokens > this.maxTotalTokens
+      this.totalTokensConsumed + this.reservedTokens + estimatedTokens > this.maxTotalTokens
     ) {
       const err = new Error(
-        `TOKEN_BUDGET_EXCEEDED: Dispatching task ${taskId} with estimated ${estimatedTokens} tokens would breach session budget of ${this.maxTotalTokens} (consumed: ${this.totalTokensConsumed}).`,
+        `TOKEN_BUDGET_EXCEEDED: Dispatching task ${taskId} with estimated ${estimatedTokens} tokens would breach session budget of ${this.maxTotalTokens} (consumed: ${this.totalTokensConsumed}, reserved: ${this.reservedTokens}).`,
       );
       err.code = 'TOKEN_BUDGET_EXCEEDED';
       err.totalConsumed = this.totalTokensConsumed;
+      err.reservedTokens = this.reservedTokens;
       err.ceiling = this.maxTotalTokens;
       return Promise.reject(err);
     }
@@ -181,6 +194,10 @@ class KernelScheduler {
       const err = new Error('TASK_ABORTED: Task was cancelled before dispatch.');
       err.code = 'TASK_ABORTED';
       return Promise.reject(err);
+    }
+
+    if (estimatedTokens > 0) {
+      this.reservedTokens += estimatedTokens;
     }
 
     return new Promise((resolve, reject) => {
@@ -194,6 +211,8 @@ class KernelScheduler {
         sequenceId,
         bypasses: 0,
         taskTokenBudget,
+        estimatedTokens,
+        reservedTokens: estimatedTokens > 0 ? estimatedTokens : 0,
         promptLength,
         taskFn,
         timeoutMs,
@@ -203,6 +222,7 @@ class KernelScheduler {
           resolve(val);
         },
         reject: err => {
+          this._releaseReservation(queueItem);
           if (signal && onAbort) signal.removeEventListener('abort', onAbort);
           reject(err);
         },
@@ -234,6 +254,19 @@ class KernelScheduler {
   _drainQueue() {
     if (this.queue.length === 0) return;
     const now = Date.now();
+
+    // O(N) pass to record starvation aging boosts before pure sort
+    if (this.agingEnabled) {
+      for (let i = 0; i < this.queue.length; i++) {
+        const queued = this.queue[i];
+        const boost = this._computeAgingBoost(queued, now);
+        const prevBoost = queued._recordedAgingBoost || 0;
+        if (boost > prevBoost) {
+          this.totalAgingBoosts += boost - prevBoost;
+          queued._recordedAgingBoost = boost;
+        }
+      }
+    }
 
     // Dynamically sort queue by effective priority weight ASC (lowest weight = highest effective priority),
     // breaking ties with enqueuedAt ASC (FIFO within identical effective priority).
@@ -302,6 +335,7 @@ class KernelScheduler {
     this.providerActive.set(provider, currentProviderRunning + 1);
 
     let timeoutTimer = null;
+    let onExecAbort = null;
 
     try {
       const executionPromise = Promise.resolve().then(() => taskFn());
@@ -320,15 +354,12 @@ class KernelScheduler {
       let abortPromise = null;
       if (signal) {
         abortPromise = new Promise((_, rej) => {
-          signal.addEventListener(
-            'abort',
-            () => {
-              const err = new Error(`TASK_ABORTED: Task ${taskId} was cancelled.`);
-              err.code = 'TASK_ABORTED';
-              rej(err);
-            },
-            { once: true },
-          );
+          onExecAbort = () => {
+            const err = new Error(`TASK_ABORTED: Task ${taskId} was cancelled.`);
+            err.code = 'TASK_ABORTED';
+            rej(err);
+          };
+          signal.addEventListener('abort', onExecAbort, { once: true });
         });
       }
 
@@ -361,6 +392,7 @@ class KernelScheduler {
         isEstimated = true;
       }
 
+      this._releaseReservation(item);
       this.totalTokensConsumed += tokenCount;
       if (isEstimated) {
         this.estimatedTokensConsumed += tokenCount;
@@ -385,10 +417,15 @@ class KernelScheduler {
       this.completedCount++;
       resolve(result);
     } catch (err) {
+      this._releaseReservation(item);
       this.failedCount++;
       reject(err);
     } finally {
+      this._releaseReservation(item);
       if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (signal && onExecAbort) {
+        signal.removeEventListener('abort', onExecAbort);
+      }
 
       // Guaranteed slot release
       this.activeTasks = Math.max(0, this.activeTasks - 1);
@@ -412,6 +449,7 @@ class KernelScheduler {
       totalTokensConsumed: this.totalTokensConsumed,
       measuredTokensConsumed: this.measuredTokensConsumed,
       estimatedTokensConsumed: this.estimatedTokensConsumed,
+      reservedTokens: this.reservedTokens,
       sessionTokenBudget: this.maxTotalTokens,
       isSessionBudgetBreached: this.maxTotalTokens
         ? this.totalTokensConsumed >= this.maxTotalTokens
@@ -435,6 +473,7 @@ class KernelScheduler {
     this.totalTokensConsumed = 0;
     this.measuredTokensConsumed = 0;
     this.estimatedTokensConsumed = 0;
+    this.reservedTokens = 0;
     this.completedCount = 0;
     this.failedCount = 0;
     this.totalAgingBoosts = 0;

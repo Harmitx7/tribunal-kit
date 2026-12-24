@@ -1,12 +1,9 @@
 ---
 name: typeset
-description: 'Use when building, styling, optimizing, and auditing typeset components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
-skills:
-  - swiss-design
-  - better-ui
-  - baseline-ui
+description: 'Configures typographic hierarchy, modular scale ratios, logarithmic optical letter-spacing curves, balanced heading wraps, and tabular/lining OpenType figure styling for web content and data interfaces.'
+version: 1.0.0
+last-updated: 2026-12-21
+skills: []
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
@@ -19,123 +16,76 @@ outputs:
   verification_status: 'boolean'
 trigger:
   - 'typeset'
+  - 'optical-tracking'
+  - 'typographic-cadence'
+  - 'opentype-figures'
 ---
 
-# Typeset — Professional Web Typography System
+# Typeset — Optical Tracking, Cadence & Editorial Polish
 
-## Mandatory Pre-Flight Context Inspection
+Use `typeset` to tune typographic proportions—pairing size steps with inverse line-height, logarithmic tracking, measure limits, and OpenType figure rules so text looks intentionally set rather than browser-default.
 
-Before reading, generating, or refactoring code in the `typeset` domain, inspect these 5 critical parameters:
+## Scope & Non-Activation
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Use for:** Setting modular typographic scales, display-to-caption tracking adjustments, `text-wrap: balance` / `pretty`, OpenType `font-variant-numeric` (`tabular-nums`, `lining-nums`, `oldstyle-nums`), and editorial/UI font pairing.
+- **Do NOT use for:** Complex font-loading/subsetting pipelines (`better-typography`), RTL/CJK/Arabic/Hebrew script shaping (`ui-multilingual-typography`), or native SwiftUI typography (`swiftui-expert`).
 
-## Activation Boundaries
+## Precedence (T1–T7)
 
-- **Activate when:** Use when building, styling, optimizing, and auditing typeset components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `typeset` domain or is managed by a different dedicated specialist agent.
+**T1** Safety > **T2** WCAG 2.2 AA (1.4.4 200% resize, 1.4.12 text-spacing overrides, readable size & contrast) > **T3** Explicit brand/user font families > **T4** Domain density (editorial prose vs compact financial grid) > **T5** Design system tokens (`@theme static`) > **T6** Aesthetic pairing defaults > **T7** Generic defaults.
 
-## 🔁 Multi-Pass Execution Protocol
+## 1. Inverse Line-Height & Optical Tracking
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+As font size rises, inter-letter gaps and line boxes feel looser; tighten both progressively on large headings and open them slightly on small uppercase/caption text:
 
----
+| Role | Size Range | Line-Height | Tracking | Wrap Policy |
+| :--- | :--- | :--- | :--- | :--- |
+| Display / Hero | `2.5rem–4rem` | `1.05–1.12` | `-0.03em` to `-0.025em` | `text-wrap: balance` |
+| Section H1–H2 | `1.5rem–2.25rem` | `1.15–1.22` | `-0.02em` | `text-wrap: balance` |
+| Card / Subhead H3–H4 | `1.125rem–1.375rem` | `1.25–1.35` | `-0.01em` to `0` | `text-wrap: balance` |
+| Body Prose | `1rem` (`16px`) | `1.50–1.65` | `0` | `text-wrap: pretty`, `max-w: 65ch` |
+| UI Control / Compact Table | `0.8125rem–0.875rem` | `1.35–1.45` | `0` | Truncate only with full accessible label |
+| Micro Label / Eyebrow Caps | `0.75rem` (`12px`) | `1.35–1.4` | `+0.04em` to `+0.06em` (caps) | Avoid cramped wrapping |
 
-## 🛠️ Technical Architecture & Reference Recipes
+- **Never apply negative tracking to:** Body paragraphs, monospace code, or cursive/connected scripts (Arabic, Devanagari, etc.—route script shaping to `ui-multilingual-typography`).
 
----
+## 2. Measure & Orphan Control
 
-## 4 Typography Rules
+- Constrain continuous reading columns to `45ch–75ch` (`60ch–68ch` sweet spot); wide `100%` text blocks force eye-tracking errors when jumping between lines.
+- Use `text-wrap: balance` on headings (`<= ~6 lines`; browsers skip longer blocks) and `text-wrap: pretty` on paragraphs to eliminate dangling single-word last lines without manual `&nbsp;` hacks.
 
-### 1. Typographic Scale & Line-Height Cadence
-
-Use a modular scale (e.g. Major Third 1.25 or Perfect Fourth 1.333):
-
-- **Display 1**: `3.5rem` / Line-height `1.1` / Tracking `-0.03em`
-- **H1**: `2.25rem` / Line-height `1.15` / Tracking `-0.025em`
-- **H2**: `1.75rem` / Line-height `1.2` / Tracking `-0.02em`
-- **Body**: `1rem` / Line-height `1.5` / Tracking `0`
-- **Caption**: `0.75rem` / Line-height `1.4` / Tracking `+0.01em`
-
-### 2. Optical Tracking Formula
-
-Larger font sizes require tighter negative letter-spacing; smaller caption sizes require positive letter-spacing:
-$$\text{Tracking}(\text{px}) \propto -\log(\text{FontSize})$$
-
-### 3. Modern Text Wrapping
-
-- Headings: `text-wrap: balance` (prevents visual orphans).
-- Body Paragraphs: `text-wrap: pretty` (prevents trailing single-word last lines).
-- Max Width: Limit body paragraphs to `65ch` for comfortable reading lines.
-
-### 4. Tabular & OpenType Features
-
-- Enable tabular figures for numbers in statistics, prices, and tables:
+## 3. OpenType Numerical & Punctuation Precision
 
 ```css
-.numeric-data {
+/* Tables, tickers, timers, pricing columns, KPI badges */
+.numeric-tabular {
   font-variant-numeric: tabular-nums lining-nums;
-  font-feature-settings:
-    'tnum' 1,
-    'lnum' 1;
+}
+
+/* Optional explicit OpenType fallback for older font CSS engines */
+.numeric-slashed-zero {
+  font-variant-numeric: tabular-nums lining-nums slashed-zero;
 }
 ```
 
-## 🚨 Edge-Case & Failure Mode Matrix
+- Use **lining + tabular** numerals in UI tables, dashboards, countdowns, and pricing comparisons so columns align cleanly and digits do not shift horizontally during updates.
+- Reserve **proportional + oldstyle** (`proportional-nums oldstyle-nums`) strictly for long-form literary prose where numerals blend into lowercase text.
+- Note: Prefer standard `font-variant-numeric` over raw `font-feature-settings` overrides so inheriting elements do not unintentionally wipe other OpenType features.
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+## 4. Font Pairing Discipline
 
-## 🤖 LLM-Specific Traps Table
+- Match **x-height and stroke contrast** when pairing a display face with a body face. Avoid mixing two ornate display faces or near-identical neo-grotesques that merely look mismatched.
+- When no brand font is specified (T3), establish clear voice contrast (e.g., editorial serif display + clean sans body, or crisp geometric grotesk + monospace metadata) using verified fonts in the repo.
 
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
+## Capability-Aware Fallbacks & Failure Handling
 
-## 🏛️ Tribunal Verification & Guardrails
+- **Multilingual / RTL / CJK content:** Do not guess CJK line-height or Arabic glyph spacing with Latin tracking rules; defer to `ui-multilingual-typography` and `references/domains/frontend/typography-multilingual-deep.md`.
+- **Fallback font check:** Verify `max-width: 65ch` and `line-height` remain comfortable even if a custom webfont fails to load and falls back to `system-ui` / `Georgia`.
+- **No browser:** Static audit confirms scale tokens, `text-wrap`, `max-width` ch bounds, and `font-variant-numeric`; visual kerning and orphan checks remain `UNVERIFIED_NO_BROWSER`.
 
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
+## Verification Criteria
 
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Headings apply `text-wrap: balance` and inverse line-height (`1.05–1.25`); body prose stays within `45ch–75ch` with `1.5+` line-height.
+2. Small uppercase labels get slight positive tracking; body text never uses tight negative tracking.
+3. All counters, prices, timestamps, and table columns apply `tabular-nums`.
+4. Containers tolerate WCAG 1.4.12 text-spacing overrides without clipping.

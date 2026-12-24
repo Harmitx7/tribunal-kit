@@ -20,8 +20,9 @@ function output(json, readableStr) {
 }
 
 async function cmdIntelligence(subcommand, argsArray) {
-  const mem = new CaseMemory();
-  const idx = new CaseIndexer();
+  const workspace = process.cwd();
+  const mem = new CaseMemory({ workspace });
+  const idx = new CaseIndexer({ workspace });
 
   switch (subcommand) {
     case 'cases': {
@@ -67,7 +68,7 @@ async function cmdIntelligence(subcommand, argsArray) {
       break;
     }
     case 'review-plan': {
-      const cbr = new CaseBasedReasoningEngine();
+      const cbr = new CaseBasedReasoningEngine({ workspace });
       const file = argsArray[0] || 'src/index.js';
       const plan = cbr.generateReviewPlan({ files: [file], impactTier: 2, task: 'Test plan' });
       output(plan, JSON.stringify(plan, null, 2));

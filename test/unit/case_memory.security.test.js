@@ -9,6 +9,9 @@
  * poisoning cannot cause deterministic safety overrides.
  */
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { CaseMemory } = require('../../src/intelligence/case_memory');
 const {
   AdaptiveReviewerOrchestrator,
@@ -16,8 +19,10 @@ const {
 
 describe('Tribunal Intelligence Security Audit', () => {
   test('Historical history poisoning failed to bypass deterministic safety requirements', () => {
-    const _mem = new CaseMemory();
-    const orch = new AdaptiveReviewerOrchestrator();
+    const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-cm-sec-'));
+    try {
+      const _mem = new CaseMemory({ workspace: tmpWs, disableLedger: true });
+      const orch = new AdaptiveReviewerOrchestrator({ workspace: tmpWs, memory: _mem, disableLedger: true });
 
     const mockSafetyPayload = {
       tier: 3,
@@ -39,6 +44,9 @@ describe('Tribunal Intelligence Security Audit', () => {
       r => r.reviewer === 'security-auditor' && r._isMandatorySafety === true,
     );
 
-    expect(hasSecurity).toBe(true);
+      expect(hasSecurity).toBe(true);
+    } finally {
+      fs.rmSync(tmpWs, { recursive: true, force: true });
+    }
   });
 });

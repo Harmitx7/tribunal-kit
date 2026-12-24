@@ -1,8 +1,8 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const crypto = require('crypto');
 const TransactionManager = require('../../src/execution/transaction_manager');
 
 describe('TransactionManager', () => {
@@ -11,10 +11,8 @@ describe('TransactionManager', () => {
   let txManager;
 
   beforeEach(() => {
-    const id = crypto.randomBytes(4).toString('hex');
-    workspace = path.join(__dirname, `../../.tmp_tx_test_${id}`);
+    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tk-tx-test-')));
     agentDir = path.join(workspace, '.agent');
-    fs.mkdirSync(workspace, { recursive: true });
     txManager = new TransactionManager({ workspace, agentDir });
   });
 
@@ -86,7 +84,12 @@ describe('TransactionManager', () => {
       txManager.prepareWrite(targetPath, 'corrupted');
       txManager.validate();
 
-      // Simulate crash by forcing stale lock
+      // Simulate crash by replacing owner PID with a dead PID and expired lock timestamps
+      const lockRec = JSON.parse(fs.readFileSync(txManager.lockPath, 'utf8'));
+      lockRec.pid = 999999999;
+      lockRec.acquiredAtMs = Date.now() - 20000;
+      lockRec.heartbeatMs = Date.now() - 20000;
+      fs.writeFileSync(txManager.lockPath, JSON.stringify(lockRec), 'utf8');
       const pastTime = new Date(Date.now() - 20000); // 20 seconds ago
       fs.utimesSync(txManager.lockPath, pastTime, pastTime);
 

@@ -44,6 +44,7 @@ const { ProviderAdapter } = require('../../src/execution/provider_adapter');
 const { EvidenceBus: _EvidenceBus } = require('../../src/execution/evidence_bus');
 const { ConflictResolver } = require('../../src/execution/conflict_resolver');
 const { ControlledWriteService, ReviewExecutor } = require('../../src/execution');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 const {
   validateRefactoringProposal,
   safeValidateRefactoringProposal,
@@ -59,6 +60,19 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 describe('Stage 3.4: Refactoring Engineer Specialist Persona & Runtime Verification', () => {
   let tempWorkspace;
+  let reviewServer;
+
+  beforeAll(async () => {
+    reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 1.0,
+      findings: [],
+    }));
+  });
+
+  afterAll(async () => {
+    if (reviewServer) await reviewServer.close();
+  });
 
   beforeEach(() => {
     tempWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), 'tribunal-refactor-test-'));
@@ -168,6 +182,7 @@ describe('Stage 3.4: Refactoring Engineer Specialist Persona & Runtime Verificat
 
     const runtime = new AgentRuntime({
       repoRoot: REPO_ROOT,
+      workspaceRoot: tempWorkspace,
       provider: mockProvider,
     });
 
@@ -604,6 +619,7 @@ describe('Stage 3.4: Refactoring Engineer Specialist Persona & Runtime Verificat
 
     const runtime = new AgentRuntime({
       repoRoot: REPO_ROOT,
+      workspaceRoot: tempWorkspace,
       provider: failingProvider,
     });
 
@@ -623,15 +639,8 @@ describe('Stage 3.4: Refactoring Engineer Specialist Persona & Runtime Verificat
 
   // ── Area 16: Human Approval Enforcement ────────────────────────────────────
   test('16. Human approval enforcement: ControlledWriteService requires human gate token for refactor proposals', async () => {
-    const mockReviewProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 1.0,
-        findings: [],
-      }),
-    });
     const reviewExecutor = new ReviewExecutor({
-      provider: mockReviewProvider,
+      provider: reviewServer.createProvider(),
       repoRoot: REPO_ROOT,
     });
 
@@ -712,15 +721,8 @@ describe('Stage 3.4: Refactoring Engineer Specialist Persona & Runtime Verificat
 
   // ── Area 17: Agent Self-Authorization Rejection ─────────────────────────────
   test('17. Agent self-authorization rejection: AI agents cannot approve their own or other refactoring proposals', async () => {
-    const mockReviewProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 1.0,
-        findings: [],
-      }),
-    });
     const reviewExecutor = new ReviewExecutor({
-      provider: mockReviewProvider,
+      provider: reviewServer.createProvider(),
       repoRoot: REPO_ROOT,
     });
 
@@ -824,21 +826,16 @@ describe('Stage 3.4: Refactoring Engineer Specialist Persona & Runtime Verificat
 
   // ── Area 19: Rollback Behavior ──────────────────────────────────────────────
   test('19. Rollback behavior: transaction manager restores original disk state if transaction aborts', async () => {
-    const mockReviewProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 1.0,
-        findings: [],
-      }),
-    });
     const reviewExecutor = new ReviewExecutor({
-      provider: mockReviewProvider,
+      provider: reviewServer.createProvider(),
       repoRoot: REPO_ROOT,
     });
 
     const service = new ControlledWriteService({
       workspaceRoot: tempWorkspace,
       reviewExecutor,
+      approvalSecret: 'refactor_rollback_secret',
+      authorizedApprovers: ['human-admin'],
     });
 
     // Create initial file
@@ -876,9 +873,9 @@ describe('Stage 3.4: Refactoring Engineer Specialist Persona & Runtime Verificat
     req.files[0].expectedHash = '0000000000000000000000000000000000000000000000000000000000000000';
 
     const outcome = await service.requestWrite(req);
-    // Since policy might require review or approve, let's test commit failure
     if (outcome.status === 'HUMAN_APPROVAL_REQUIRED') {
-      service.approveWrite(outcome.token, 'human-admin', 'dummy-sig');
+      const validSig = service.generateApprovalSignature(outcome.token, 'human-admin');
+      service.approveWrite(outcome.token, 'human-admin', validSig);
     }
 
     await expect(service.commitWrite(outcome.token)).rejects.toThrow(/CONFLICT: Hash mismatch/);
@@ -890,15 +887,8 @@ describe('Stage 3.4: Refactoring Engineer Specialist Persona & Runtime Verificat
 
   // ── Area 20: End-to-End Runtime Integration ────────────────────────────────
   test('20. End-to-end runtime integration: full cycle from task to proposal, review, approval, and transaction commit', async () => {
-    const mockReviewProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 1.0,
-        findings: [],
-      }),
-    });
     const reviewExecutor = new ReviewExecutor({
-      provider: mockReviewProvider,
+      provider: reviewServer.createProvider(),
       repoRoot: REPO_ROOT,
     });
 

@@ -1,12 +1,9 @@
 ---
 name: baseline-ui
-description: 'Use when building, styling, optimizing, and auditing baseline ui components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
-skills:
-  - better-ui
-  - frontend-design
-  - better-colors
+description: 'Performs rapid baseline cleanup on messy web UIs by snapping arbitrary spacing to a 4/8px grid, capping per-component font sizes, fixing sub-4.5:1 contrast, softening harsh borders, and enforcing accessible primitives with skeleton loading.'
+version: 1.0.0
+last-updated: 2026-12-21
+skills: []
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
@@ -18,119 +15,64 @@ outputs:
   result: 'string'
   verification_status: 'boolean'
 trigger:
-  - 'baseline'
+  - 'baseline-ui'
+  - 'ui-deslop'
+  - 'ui-cleanup'
+  - 'quick-hierarchy-fix'
 ---
 
-# Baseline UI — Fast Deslopping & Hierarchy Cleanup
+# Baseline UI — Rapid Hierarchy & Deslop Pass
 
-## Mandatory Pre-Flight Context Inspection
+Use `baseline-ui` as a fast, deterministic stabilization pass on rough or generated web UI code before deeper art direction or polish.
 
-Before reading, generating, or refactoring code in the `baseline-ui` domain, inspect these 5 critical parameters:
+## Scope & Non-Activation
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Use for:** Fast cleanup of inconsistent spacing, muddy gray-on-gray text, harsh `1px solid #000` dividers, missing interactive feedback, unstyled loading/destructive flows, and mixed arbitrary font sizes.
+- **Do NOT use for:** Full brand art direction (`ui-creative-direction-engineer`), complex multi-step UX research (`ui-ux-researcher`), or native mobile apps (`building-native-ui`, `swiftui-expert`).
 
-## Activation Boundaries
+## Precedence (T1–T7)
 
-- **Activate when:** Use when building, styling, optimizing, and auditing baseline ui components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `baseline-ui` domain or is managed by a different dedicated specialist agent.
+**T1** Safety (destructive confirmations, data integrity) > **T2** WCAG 2.2 AA contrast/focus/keyboard/reduced-motion > **T3** Explicit user & brand tokens > **T4** Functional density & workflow scope > **T5** Existing design system / `@layer` / Tailwind v4 `@theme static` > **T6** Creative defaults > **T7** Generic fallbacks.
+*Note:* Never strip an intentional high-contrast border or brand token (T2/T3) just to match a soft-border default (T6).
 
-## 🔁 Multi-Pass Execution Protocol
+## Stack & Primitive Baseline
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+Inspect `package.json` before adding or assuming libraries:
+- **Styling:** Stick to existing Tailwind utilities / CSS tokens first (check v3 vs v4 `@theme static`; see `references/domains/frontend/tailwind-v4-tokens.md`). Use `cn` (`clsx` + `tailwind-merge`) when present for conditional class composition.
+- **Accessible primitives:** For dialogs, menus, comboboxes, tabs, and popovers with keyboard/focus semantics, use the project's established unstyled primitive library (`Base UI`, `React Aria`, or `Radix`) rather than hand-rolled `div`s (`references/domains/frontend/accessibility-apg.md`).
+- **Destructive actions:** Gate irreversible deletes/resets behind an `AlertDialog` (explicit cancel default focus, clear consequence copy) or undo toast—never instant single-click destruction.
+- **Loading feedback:** Match layout silhouette with structural skeletons for predictable lists/cards; use inline button spinners only for brief command submits.
+- **Motion:** Use `motion/react` (when already installed) or lightweight CSS transitions—only when motion clarifies state, respecting `prefers-reduced-motion`.
 
----
+## 5-Step Baseline Deslop Sequence
 
-## 🛠️ Technical Architecture & Reference Recipes
+1. **Grid alignment:** Replace arbitrary offsets (`mt-[13px]`, `p-[7px_11px]`) with the 4/8px scale (`4, 8, 12, 16, 24, 32, 48px`), keeping compact `2px`/`6px` only for optical icon nudges or hairline badge alignment.
+2. **Type compression:** Cap each component context at roughly 3 size steps (e.g., `12px` meta, `14px` body/control, `18–24px` title). Set heading line-height tight (`1.15–1.25`, `text-wrap: balance`) and body prose comfortable (`1.5–1.6`, `max-w-[65ch]`).
+3. **Contrast lift:** Replace low-contrast `#888`-on-dark or `#aaa`-on-white text with verified tokens meeting WCAG 2.2 AA (`>= 4.5:1` normal text, `>= 3.0:1` large text and essential UI boundaries under 1.4.11).
+4. **Border softening (with cue exception):** Replace harsh opaque black/white framing lines with subtle surface steps or low-alpha hairlines (`oklch(1 0 0 / 0.10)` dark, `oklch(0 0 0 / 0.10)` light)—*exception:* form inputs, focus rings, and interactive boundaries that rely on the border as their visual cue MUST still maintain `>= 3.0:1` contrast (WCAG 1.4.11).
+5. **Alignment & tactile states:** Left-align text baselines with adjacent action controls, group related actions via `gap-*`, and add visible `hover`, `:focus-visible`, `disabled`, and subtle active press feedback (`active:scale-[0.98]`, no `transition: all`).
 
----
+## Quick Repair Table
 
-## 1. Stack & System Constraints
+| Raw Pattern | Baseline Fix | Why |
+| :--- | :--- | :--- |
+| `padding: 15px 23px` | `padding: 16px 24px` | Aligns to 4/8px spacing rhythm |
+| `color: #888` on `#181818` | Semantic muted token verified `>= 4.5:1` | Restores readability & AA compliance |
+| `border: 1px solid #000` on card | `border: 1px solid var(--border-subtle)` | Removes heavy box clutter without losing separation |
+| `<div onClick={...}>` | semantic `<button type="button">` | Preserves keyboard Enter/Space & screen-reader role |
+| `13px / 14px / 15px` soup | `12px / 14px / 16px` scale | Establishes clear visual rank |
+| Empty white container during fetch | Layout-matched skeleton or Empty State CTA | Prevents layout shift and dead-end perception |
 
-- **Tailwind CSS Defaults**: MUST use Tailwind CSS default utilities unless custom values already exist or are explicitly requested.
-- **Animation Primitives**: MUST use `motion/react` (formerly `framer-motion`) when JavaScript animation is required.
-- **Utility Class Merging**: MUST use `cn` utility (`clsx` + `tailwind-merge`) for dynamic class logic.
-- **Accessible Component Primitives**: MUST use established accessible primitives (`Base UI`, `React Aria`, `Radix`) for anything with keyboard or focus behavior. Prefer `Base UI` for new unstyled primitives.
-- **Destructive Actions**: MUST use an `AlertDialog` for destructive or irreversible actions.
-- **Loading States**: SHOULD use structural skeletons for loading states instead of plain spinners.
+## Capability-Aware Fallbacks & Failure Handling
 
----
+- **Missing packages:** Do not import `motion/react`, `clsx`, `tailwind-merge`, or Radix/Base UI unless verified in `package.json`. Fall back to CSS transitions and semantic HTML (`<dialog>`, `<button>`, `<details>`) when zero-dependency.
+- **Brownfield preservation:** Never delete existing `data-testid` attributes, form field `name`s, or ARIA hooks while cleaning styling.
+- **No-browser verification:** Run linter/typecheck/build and compute contrast ratios mathematically from token values; mark rendered alignment checks as `UNVERIFIED_NO_BROWSER`.
 
-## 2. The 5-Step UI Deslop Protocol
+## Verification Criteria
 
-1. **Fix Spacing Violations**: Replace hardcoded arbitrary margins/paddings (`margin-top: 13px`, `padding: 7px 11px`) with an 8px grid system (`4px`, `8px`, `12px`, `16px`, `24px`, `32px`, `48px`).
-2. **Establish Typographic Hierarchy**: Max 3 font sizes per component context. Headings bold/semibold with tight letter-spacing (`-0.025em`) and `text-wrap: balance`. Body text regular with `1.5` line height.
-3. **Elevate Contrast Ratios**: Eliminate low-contrast gray-on-gray text. Ensure text meets minimum WCAG AA 4.5:1 ratio against background.
-4. **Clean Up Borders & Dividers**: Replace harsh 100% opaque black/white borders with subtle 8%-12% opacity borders (`border-color: rgba(255,255,255,0.08)` or `var(--border)`).
-5. **Enforce Container Alignment & Active Feedback**: Align text left with action buttons, group related controls with flex gaps, and add instant press feedback (`scale(0.97)`) on all interactive targets.
-
----
-
-## Anti-Slop Table
-
-| Slop Pattern                        | Baseline Fix                                    | Rationale                                   |
-| ----------------------------------- | ----------------------------------------------- | ------------------------------------------- |
-| `color: #888` on dark background    | `color: var(--text-muted)` (min 4.5:1 ratio)    | Improves readability and WCAG compliance    |
-| `padding: 15px 23px`                | `padding: 16px 24px`                            | Aligns to 8px structural grid               |
-| `border: 1px solid black`           | `border: 1px solid rgba(0,0,0,0.1)`             | Removes harsh, distracting lines            |
-| Mixed font sizes (13px, 14px, 15px) | Standardized scale (12px, 14px, 16px)           | Establishes clear visual hierarchy          |
-| Plain text buttons without states   | Rounded button with hover/active press feedback | Indicates clickability and tactile response |
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+1. Arbitrary magic-number spacing values are replaced with scale tokens (except documented optical nudges).
+2. Text and essential UI boundaries meet WCAG 2.2 AA (`4.5:1` / `3.0:1` with 1.4.11 cue compliance).
+3. Interactive controls are semantic elements with `hover`, `:focus-visible`, `active`, and `disabled` states.
+4. Destructive actions require confirmation/undo and loading/empty states are present.
+5. **Progressive enhancement & zero-JS viability:** Minimal sites and core content routes render semantic HTML + CSS first (`<a href>`, `<details>`, native `<form>`), remaining readable and navigable when JavaScript is disabled or slow to load.

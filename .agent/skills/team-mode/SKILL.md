@@ -1,7 +1,7 @@
 ---
 name: team-mode
 description: 'Enable dynamic multi-agent task execution, DAG routing, and parallel reviews.'
-version: 1.0.0
+version: 1.1.0
 ---
 
 # TEAM MODE (DAG ORCHESTRATION)
@@ -12,7 +12,7 @@ version: 1.0.0
 
 ## Behavior
 
-Activates the `swarm_dispatcher.js` using the `--mode dag` flag to execute highly complex, multi-domain tasks.
+Activates `swarm_dispatcher.js` via `node .agent/scripts/swarm_dispatcher.js --file <payload.json>` (or MCP `dispatch_swarm` with `mode: "dag"`) to execute complex, multi-domain DAG tasks.
 
 1. **Decomposition**: The Orchestrator agent splits the `task_prompt` into a Topological DAG.
 2. **Delegation**: Specialized agents (e.g., `frontend-specialist`, `database-architect`) are assigned specific nodes in the graph.

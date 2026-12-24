@@ -1,7 +1,7 @@
 {
   "name": "tribunal-kit",
-  "description": "Enterprise-grade governance layer and anti-hallucination engine for AI coding agents: 58 specialists, 28 parallel reviewers, Rust core, Subagent-Driven Development (SDD), and strict TDD workflows.",
-  "version": "9.5.0",
+  "description": "Enterprise-grade governance layer and anti-hallucination engine for AI coding agents: 64 specialists, 28 parallel reviewers, Rust core, Subagent-Driven Development (SDD), and strict TDD workflows.",
+  "version": "9.5.1",
   "author": {
     "name": "Harmitx7",
     "email": "harmitkalal7@gmail.com"
@@ -21,6 +21,6 @@
     "rust-core",
     "mcp"
   ],
-  "skills": "./skills/",
+  "skills": "./.agent/skills/",
   "hooks": "./hooks/hooks.json"
 }

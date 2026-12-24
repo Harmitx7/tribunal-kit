@@ -95,7 +95,30 @@ const MAX_GOAL_LENGTH = 200;
 const MAX_CONTEXT_LENGTH = 800;
 const _MAX_WORKERS_PER_SWARM = 10;
 
-function getBinaryPath() {
+function getBinaryPath(command = 'validate') {
+  try {
+    const wrapperPath = path.resolve(__dirname, '..', '..', 'bin', 'wrapper.js');
+    let wrapper = null;
+    if (fs.existsSync(wrapperPath)) {
+      wrapper = require(wrapperPath);
+    } else {
+      try {
+        wrapper = require('tribunal-kit/bin/wrapper.js');
+      } catch (_) {}
+    }
+    if (
+      wrapper &&
+      ((typeof wrapper.isCommandQuarantined === 'function' &&
+        wrapper.isCommandQuarantined(command)) ||
+        (wrapper.QUARANTINED_NATIVE_COMMANDS &&
+          wrapper.QUARANTINED_NATIVE_COMMANDS.has(command)) ||
+        (wrapper.RUST_COMMANDS && !wrapper.RUST_COMMANDS.has(command)))
+    ) {
+      return null;
+    }
+  } catch {
+    // Standalone .agent/ installation without bin/wrapper.js
+  }
   try {
     const { getBinaryPath: resolvedGetBinaryPath } = require('./_utils');
     return resolvedGetBinaryPath();
@@ -105,7 +128,7 @@ function getBinaryPath() {
 }
 
 function nativeValidate(file, schemaType) {
-  const bin = getBinaryPath();
+  const bin = getBinaryPath('validate');
   if (!bin || !file || !fs.existsSync(file)) return null;
   try {
     const { spawnSync } = require('child_process');
@@ -321,8 +344,23 @@ const TRIBUNAL_WAVES = {
 };
 
 class SwarmOrchestrator {
-  constructor(dashboard = null) {
-    this.dashboard = dashboard;
+  constructor(dashboard = null, options = {}) {
+    if (
+      dashboard &&
+      typeof dashboard === 'object' &&
+      typeof dashboard.start !== 'function' &&
+      typeof dashboard.updateStatus !== 'function' &&
+      ('workspaceRoot' in dashboard || 'dashboard' in dashboard)
+    ) {
+      this.dashboard = dashboard.dashboard || null;
+      this.workspaceRoot = dashboard.workspaceRoot
+        ? path.resolve(dashboard.workspaceRoot)
+        : undefined;
+    } else {
+      this.dashboard = dashboard;
+      this.workspaceRoot =
+        options && options.workspaceRoot ? path.resolve(options.workspaceRoot) : undefined;
+    }
     this.workers = [];
     this.results = [];
   }
@@ -433,9 +471,10 @@ class SwarmOrchestrator {
           throw new Error(`Unauthorized or unregistered agent: "${agentName}"`);
         }
       }
+      const dagRoot = this.workspaceRoot || process.cwd();
       const files = [...(t.files || []), ...(t.files_attached || [])];
       for (const f of files) {
-        assertWithinRoot(process.cwd(), f);
+        assertWithinRoot(dagRoot, f);
       }
     }
 
@@ -452,46 +491,113 @@ class SwarmOrchestrator {
       this.dashboard.start();
     }
 
-    const completed = new Set();
+    const succeeded = new Set();
+    const failed = new Set();
+    const skipped = new Set();
     const inProgress = new Set();
+    const activePromises = new Map();
+    const MAX_CONCURRENCY = 4;
 
-    while (completed.size < tasks.length) {
-      const availableTasks = tasks.filter(
-        t =>
-          !completed.has(t.id) &&
-          !inProgress.has(t.id) &&
-          (t.deps || []).every(dep => completed.has(dep)),
+    const settledCount = () => succeeded.size + failed.size + skipped.size;
+    const isWorkerSucceeded = result =>
+      Boolean(
+        result &&
+          (result.status === 'success' || result.status === 'SUCCEEDED') &&
+          result.executionClass !== 'EXECUTION_ERROR',
       );
 
-      if (availableTasks.length === 0 && inProgress.size === 0) {
-        if (this.dashboard) this.dashboard.stop();
-        throw new Error('DAG deadlock detected.');
+    const cascadeSkippedTasks = () => {
+      let marked;
+      do {
+        marked = false;
+        for (const t of tasks) {
+          if (succeeded.has(t.id) || failed.has(t.id) || skipped.has(t.id) || inProgress.has(t.id)) {
+            continue;
+          }
+          const failedDep = (t.deps || []).find(dep => failed.has(dep) || skipped.has(dep));
+          if (failedDep) {
+            skipped.add(t.id);
+            this.results.push({
+              id: t.id,
+              taskId: t.id,
+              agent: t.agent || t.target_agent || 'Unknown',
+              status: 'SKIPPED_UPSTREAM_FAILED',
+              authoritative: false,
+              reason: `Upstream dependency "${failedDep}" failed or skipped`,
+            });
+            marked = true;
+          }
+        }
+      } while (marked);
+    };
+
+    while (settledCount() < tasks.length) {
+      cascadeSkippedTasks();
+      if (settledCount() >= tasks.length) {
+        break;
       }
 
-      if (availableTasks.length === 0) {
-        await new Promise(r => setTimeout(r, 100));
-        continue;
-      }
+      const availableTasks = tasks.filter(
+        t =>
+          !succeeded.has(t.id) &&
+          !failed.has(t.id) &&
+          !skipped.has(t.id) &&
+          !inProgress.has(t.id) &&
+          (t.deps || []).every(dep => succeeded.has(dep)),
+      );
 
-      const MAX_CONCURRENCY = 4;
       const capacity = Math.max(0, MAX_CONCURRENCY - inProgress.size);
-      if (capacity === 0) {
-        await new Promise(r => setTimeout(r, 50));
-        continue;
-      }
       const tasksToRun = availableTasks.slice(0, capacity);
-      tasksToRun.forEach(t => inProgress.add(t.id));
 
-      tasksToRun.forEach(t => {
-        this.executeWorker(t, 60000).then(result => {
-          inProgress.delete(t.id);
-          completed.add(t.id);
-          this.results.push(result);
-          return result;
-        });
-      });
+      for (const t of tasksToRun) {
+        inProgress.add(t.id);
+        const promise = Promise.resolve()
+          .then(() => this.executeWorker(t, 60000))
+          .then(
+            result => {
+              const normalized =
+                result && typeof result === 'object'
+                  ? result
+                  : { status: 'failure', executionClass: 'EXECUTION_ERROR', error: 'Invalid worker result' };
+              if (isWorkerSucceeded(normalized)) {
+                succeeded.add(t.id);
+              } else {
+                failed.add(t.id);
+              }
+              this.results.push(normalized);
+              return normalized;
+            },
+            err => {
+              failed.add(t.id);
+              const errResult = {
+                id: t.id,
+                taskId: t.id,
+                agent: t.agent || t.target_agent || 'Unknown',
+                status: 'failure',
+                executionClass: 'EXECUTION_ERROR',
+                authoritative: false,
+                error: err && err.message ? err.message : String(err),
+              };
+              this.results.push(errResult);
+              return errResult;
+            },
+          )
+          .finally(() => {
+            inProgress.delete(t.id);
+            activePromises.delete(t.id);
+          });
+        activePromises.set(t.id, promise);
+      }
 
-      await new Promise(r => setTimeout(r, 50));
+      if (activePromises.size === 0) {
+        if (settledCount() < tasks.length) {
+          if (this.dashboard) this.dashboard.stop();
+          throw new Error('DAG deadlock detected.');
+        }
+        break;
+      }
+
+      await Promise.race(activePromises.values());
     }
 
     if (this.dashboard) this.dashboard.stop();
@@ -507,20 +613,39 @@ class SwarmOrchestrator {
     const agentName = worker.agent || worker.target_agent || 'Unknown';
 
     try {
-      const result = await executeWithRetry(
+      const structured = await executeWithRetry(
         async () => {
           return this.invokeReviewer(worker, timeout);
         },
         { agentName },
       );
 
+      const normalized =
+        structured && typeof structured === 'object' && !Array.isArray(structured)
+          ? structured
+          : {
+              status: 'success',
+              executionClass: 'DETERMINISTIC_LOCAL',
+              authoritative: true,
+              output: String(structured || ''),
+            };
+
+      const workerStatus = normalized.status || 'success';
       if (this.dashboard && workerIndex !== -1) {
-        this.dashboard.updateStatus(workerIndex, '✔ Success', '\x1b[32m'); // Green
+        this.dashboard.updateStatus(
+          workerIndex,
+          workerStatus === 'success' ? '✔ Success' : `✖ ${workerStatus}`,
+          workerStatus === 'success' ? '\x1b[32m' : '\x1b[31m',
+        );
       }
+
       return {
         agent: agentName,
-        status: 'success',
-        output: result,
+        status: workerStatus,
+        executionClass: normalized.executionClass || 'DETERMINISTIC_LOCAL',
+        authoritative: normalized.authoritative === true,
+        output: normalized.output || '',
+        ...(normalized.error ? { error: normalized.error } : {}),
       };
     } catch (error) {
       if (this.dashboard && workerIndex !== -1) {
@@ -529,6 +654,8 @@ class SwarmOrchestrator {
       return {
         agent: agentName,
         status: 'failure',
+        executionClass: 'EXECUTION_ERROR',
+        authoritative: false,
         error: error.message,
       };
     }
@@ -536,6 +663,7 @@ class SwarmOrchestrator {
 
   /**
    * Deterministic reviewer execution mapping domain specialists to real static validators.
+   * Never converts errors or traversal violations into clean/passing summaries.
    */
   async invokeReviewer(worker, _timeout) {
     const agentName = worker.agent || worker.target_agent || 'general-reviewer';
@@ -551,13 +679,40 @@ class SwarmOrchestrator {
       );
     }
 
+    // Strict containment validation across every attached file path BEFORE any branch executes
+    const containedFiles = [];
+    try {
+      for (const f of files) {
+        containedFiles.push(assertWithinRoot(cwd, f));
+      }
+    } catch (err) {
+      return {
+        status: 'EXECUTION_ERROR',
+        executionClass: 'EXECUTION_ERROR',
+        authoritative: false,
+        error: err.message,
+        output: `Path containment error for ${agentName}: ${err.message}`,
+      };
+    }
+
     if (worker.syscall) {
       const { executeSyscall } = require('./syscall_registry.js');
       const res = executeSyscall(worker.syscall, worker.args || []);
       if (res.exitCode !== 0) {
-        throw new Error(`Syscall ${worker.syscall} failed: ${res.stderr || res.stdout}`);
+        return {
+          status: 'EXECUTION_ERROR',
+          executionClass: 'EXECUTION_ERROR',
+          authoritative: false,
+          error: `Syscall ${worker.syscall} failed: ${res.stderr || res.stdout}`,
+          output: `Syscall ${worker.syscall} failed with exitCode=${res.exitCode}`,
+        };
       }
-      return res.stdout || `Syscall ${worker.syscall} completed for ${agentName}`;
+      return {
+        status: 'success',
+        executionClass: 'DETERMINISTIC_LOCAL',
+        authoritative: true,
+        output: res.stdout || `Syscall ${worker.syscall} completed for ${agentName}`,
+      };
     }
 
     // 2. Security Auditor & Penetration Tester
@@ -566,23 +721,45 @@ class SwarmOrchestrator {
       agentLower.includes('penetration') ||
       agentLower.includes('vuln')
     ) {
+      if (containedFiles.length === 0) {
+        return {
+          status: 'SKIPPED',
+          executionClass: 'SKIPPED',
+          authoritative: false,
+          error: 'No target files supplied for deterministic security scan.',
+          output: `Security audit skipped for ${agentName}: no files supplied.`,
+        };
+      }
       try {
         const secScan = require('./security_scan.js');
-        if (files.length > 0 && Array.isArray(secScan.PATTERNS)) {
-          let issuesFound = 0;
-          for (const f of files) {
-            const abs = assertWithinRoot(cwd, f);
-            if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-              const content = fs.readFileSync(abs, 'utf8');
-              for (const [regex] of secScan.PATTERNS) {
-                if (regex.test(content)) issuesFound++;
-              }
-            }
-          }
-          return `Security audit completed across ${files.length} attached file(s) (${issuesFound} vulnerability heuristic warnings).`;
+        if (!Array.isArray(secScan.PATTERNS)) {
+          throw new Error('security_scan.js PATTERNS registry unavailable');
         }
-      } catch (_) {}
-      return `Security audit completed for ${agentName}. Zero critical vulnerabilities detected.`;
+        let issuesFound = 0;
+        for (const abs of containedFiles) {
+          if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+            throw new Error(`Target file not readable or missing: ${path.relative(cwd, abs)}`);
+          }
+          const content = fs.readFileSync(abs, 'utf8');
+          for (const [regex] of secScan.PATTERNS) {
+            if (regex.test(content)) issuesFound++;
+          }
+        }
+        return {
+          status: 'success',
+          executionClass: 'DETERMINISTIC_LOCAL',
+          authoritative: true,
+          output: `Security audit completed across ${containedFiles.length} attached file(s) (${issuesFound} vulnerability heuristic warnings).`,
+        };
+      } catch (err) {
+        return {
+          status: 'EXECUTION_ERROR',
+          executionClass: 'EXECUTION_ERROR',
+          authoritative: false,
+          error: err.message,
+          output: `Security audit execution error for ${agentName}: ${err.message}`,
+        };
+      }
     }
 
     // 3. Schema Reviewer & Database Architect
@@ -593,24 +770,62 @@ class SwarmOrchestrator {
     ) {
       try {
         const schemaVal = require('./schema_validator.js');
-        if (typeof schemaVal.validateSchemas === 'function') {
-          const res = schemaVal.validateSchemas(cwd);
-          return `Schema validation completed: ${res && res.passed !== false ? 'All schemas valid' : 'Advisories flagged'}.`;
+        if (typeof schemaVal.validateSchemas !== 'function') {
+          return {
+            status: 'UNSUPPORTED',
+            executionClass: 'UNSUPPORTED_AGENT',
+            authoritative: false,
+            error: 'Deterministic validateSchemas entrypoint unavailable.',
+            output: `Schema validator unavailable for ${agentName}.`,
+          };
         }
-      } catch (_) {}
-      return `Database schema and relational contracts verified for ${agentName}.`;
+        const res = schemaVal.validateSchemas(cwd);
+        return {
+          status: res && res.passed !== false ? 'success' : 'failure',
+          executionClass: 'DETERMINISTIC_LOCAL',
+          authoritative: true,
+          output: `Schema validation completed: ${res && res.passed !== false ? 'All schemas valid' : 'Advisories flagged'}.`,
+        };
+      } catch (err) {
+        return {
+          status: 'EXECUTION_ERROR',
+          executionClass: 'EXECUTION_ERROR',
+          authoritative: false,
+          error: err.message,
+          output: `Schema validation error for ${agentName}: ${err.message}`,
+        };
+      }
     }
 
     // 4. Dependency Reviewer
     if (agentLower.includes('dependency')) {
       try {
         const depAnalyzer = require('./dependency_analyzer.js');
-        if (typeof depAnalyzer.analyzeDependencies === 'function') {
-          const res = depAnalyzer.analyzeDependencies(cwd);
-          return `Dependency audit completed: ${res && res.passed !== false ? 'clean' : 'advisory warnings'}.`;
+        if (typeof depAnalyzer.analyzeDependencies !== 'function') {
+          return {
+            status: 'UNSUPPORTED',
+            executionClass: 'UNSUPPORTED_AGENT',
+            authoritative: false,
+            error: 'Deterministic analyzeDependencies entrypoint unavailable.',
+            output: `Dependency analyzer unavailable for ${agentName}.`,
+          };
         }
-      } catch (_) {}
-      return `Dependency manifest analysis clean for ${agentName}.`;
+        const res = depAnalyzer.analyzeDependencies(cwd);
+        return {
+          status: res && res.passed !== false ? 'success' : 'failure',
+          executionClass: 'DETERMINISTIC_LOCAL',
+          authoritative: true,
+          output: `Dependency audit completed: ${res && res.passed !== false ? 'clean' : 'advisory warnings'}.`,
+        };
+      } catch (err) {
+        return {
+          status: 'EXECUTION_ERROR',
+          executionClass: 'EXECUTION_ERROR',
+          authoritative: false,
+          error: err.message,
+          output: `Dependency audit error for ${agentName}: ${err.message}`,
+        };
+      }
     }
 
     // 5. Lint Runner & Type Safety
@@ -621,35 +836,77 @@ class SwarmOrchestrator {
     ) {
       try {
         const lintRunner = require('./lint_runner.js');
-        if (typeof lintRunner.runLint === 'function') {
-          const res = lintRunner.runLint(cwd);
-          return `Code quality lint completed: ${res && res.passed !== false ? 'passed' : 'warnings'}.`;
+        if (typeof lintRunner.runLint !== 'function') {
+          return {
+            status: 'UNSUPPORTED',
+            executionClass: 'UNSUPPORTED_AGENT',
+            authoritative: false,
+            error: 'Deterministic runLint entrypoint unavailable.',
+            output: `Lint runner unavailable for ${agentName}.`,
+          };
         }
-      } catch (_) {}
-      return `Lint and type-safety rules verified for ${agentName}.`;
-    }
-
-    // 6. Logic, Frontend, Backend, Resilience & General Reviewers
-    if (files.length > 0) {
-      let warnings = 0;
-      for (const f of files) {
-        const abs = path.resolve(cwd, f);
-        if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-          const text = fs.readFileSync(abs, 'utf8');
-          if (text.includes('// VERIFY') || text.includes('TODO:') || text.includes('FIXME:')) {
-            warnings++;
-          }
-        }
+        const res = lintRunner.runLint(cwd);
+        return {
+          status: res && res.passed !== false ? 'success' : 'failure',
+          executionClass: 'DETERMINISTIC_LOCAL',
+          authoritative: true,
+          output: `Code quality lint completed: ${res && res.passed !== false ? 'passed' : 'warnings'}.`,
+        };
+      } catch (err) {
+        return {
+          status: 'EXECUTION_ERROR',
+          executionClass: 'EXECUTION_ERROR',
+          authoritative: false,
+          error: err.message,
+          output: `Lint execution error for ${agentName}: ${err.message}`,
+        };
       }
-      return `Static review completed for ${agentName}: analyzed ${files.length} file(s) (${warnings} advisory items).`;
     }
 
-    return `Completed processing for ${agentName}`;
+    // 6. Explicitly mark non-deterministic / LLM-required agents as UNSUPPORTED (unless explicit non-auth mock mode)
+    if (worker.allowMock === true || this.allowMock === true) {
+      return {
+        status: 'MOCK_SIMULATED',
+        executionClass: 'MOCK_SIMULATED',
+        authoritative: false,
+        output: `[NON-AUTHORITATIVE MOCK] Simulated inspection for ${agentName} (${containedFiles.length} file(s)).`,
+      };
+    }
+
+    return {
+      status: 'UNSUPPORTED',
+      executionClass: 'UNSUPPORTED_AGENT',
+      authoritative: false,
+      error: `Agent "${agentName}" requires live LLM/provider execution and has no deterministic local analyzer.`,
+      output: `UNSUPPORTED: "${agentName}" cannot be evaluated deterministically without a live provider.`,
+    };
   }
 
-  // Legacy simulation helper preserved for backward compatibility
+  static evaluateTribunalQuorum(results = []) {
+    const items = Array.isArray(results) ? results : [];
+    if (items.length === 0) {
+      return { passed: false, reason: 'No worker results executed.' };
+    }
+    const invalid = items.filter(
+      r =>
+        !r ||
+        r.status !== 'success' ||
+        r.authoritative !== true ||
+        r.executionClass !== 'DETERMINISTIC_LOCAL',
+    );
+    if (invalid.length > 0) {
+      return {
+        passed: false,
+        reason: `Quorum failed: ${invalid.map(r => `${r?.agent || 'unknown'}(${r?.executionClass || r?.status})`).join(', ')}`,
+        failedWorkers: invalid,
+      };
+    }
+    return { passed: true, reason: 'All workers verified deterministically.' };
+  }
+
+  // Legacy simulation helper (explicitly non-authoritative mock marker)
   async invokeReviewerMock(worker, timeout) {
-    return this.invokeReviewer(worker, timeout);
+    return this.invokeReviewer({ ...worker, allowMock: true }, timeout);
   }
 }
 // ─────────────────────────────────────────────────────────────────────────────
@@ -937,10 +1194,15 @@ function main() {
             console.log('--- ENRICHED SWARM PAYLOAD ---');
             console.log(JSON.stringify(payloadData, null, 2));
           }
-          console.log('--- EXECUTION PLAN (MOCK RESULTS) ---');
+          console.log('--- EXECUTION TELEMETRY ---');
           console.log(JSON.stringify(results, null, 2));
         } else {
           console.log('\n\x1b[32m✔ Swarm orchestration complete.\x1b[0m\n');
+        }
+        const quorum = SwarmOrchestrator.evaluateTribunalQuorum(results);
+        if (!quorum.passed) {
+          console.error(`ERROR: ${quorum.reason}`);
+          process.exit(1);
         }
       })
       .catch(err => {
@@ -961,11 +1223,16 @@ function main() {
       .executeDAG(payloadData)
       .then(results => {
         if (!useTui) {
-          console.log('INFO: DAG orchestration successful.');
-          console.log('--- EXECUTION PLAN (MOCK RESULTS) ---');
+          console.log('INFO: DAG orchestration complete.');
+          console.log('--- EXECUTION TELEMETRY ---');
           console.log(JSON.stringify(results, null, 2));
         } else {
           console.log('\n\x1b[32m✔ DAG orchestration complete.\x1b[0m\n');
+        }
+        const quorum = SwarmOrchestrator.evaluateTribunalQuorum(results);
+        if (!quorum.passed) {
+          console.error(`ERROR: ${quorum.reason}`);
+          process.exit(1);
         }
       })
       .catch(err => {

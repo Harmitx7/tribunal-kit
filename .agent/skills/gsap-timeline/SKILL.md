@@ -1,204 +1,98 @@
 ---
 name: gsap-timeline
-description: 'Use when implementing, optimizing, and timing 60fps/120fps gsap timeline animations, transitions, gesture physics, and reduced-motion fallbacks.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Orchestrates multi-step GSAP v3 timelines using position parameters (<, >, +=, -=), named labels, shared defaults, nested master timelines, tweenFromTo(), and reduced-motion completion.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
-  - motion-engineering
-  - gsap-react
-  - 60fps-animation
-tools: Read, Grep, Glob, Bash, Edit, Write
-scripts-binding:
-  - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
-inputs:
-  task: 'string'
-  target_file: 'string'
-outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  - gsap-core
 trigger:
-  - 'gsap'
-  - 'timeline'
+  - 'gsap.timeline'
+  - 'gsap timeline'
+  - 'position parameter'
+  - 'addLabel'
+  - 'tweenFromTo'
+references:
+  - references/domains/motion/gsap-v3-lifecycle.md
+  - references/domains/motion/motion-performance.md
 ---
 
-# GSAP Timeline — Multi-Step Animation Choreography
+# GSAP Timeline Choreography
 
-## Mandatory Pre-Flight Context Inspection
+Sequencing architecture for coordinating multi-element entrances, transitions, and interactive state machines with `gsap.timeline()`.
 
-Before reading, generating, or refactoring code in the `gsap-timeline` domain, inspect these 5 critical parameters:
+## Scope & Activation Boundaries
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Activate when:** `gsap` is installed or explicitly chosen and two or more tweens must stay synchronized, overlap cleanly, pause/reverse/seek together, or compose into nested master timelines.
+- **Do NOT activate when:** A single standalone tween suffices (`gsap-core`), or the project uses CSS keyframes / Motion variants without GSAP requested.
 
-## Activation Boundaries
+## Core Timeline Pattern & Defaults
 
-- **Activate when:** Use when implementing, optimizing, and timing 60fps/120fps gsap timeline animations, transitions, gesture physics, and reduced-motion fallbacks.
-- **DO NOT activate when:** The task falls outside the `gsap-timeline` domain or is managed by a different dedicated specialist agent.
+Define shared `duration` and `ease` in `defaults` rather than repeating them on every child tween:
 
-## 🔁 Multi-Pass Execution Protocol
+```js
+const tl = gsap.timeline({
+  paused: true,
+  defaults: { duration: 0.35, ease: 'power2.out' },
+  onComplete: () => emitReady(),
+});
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
-
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
-## When to Use This Skill
-
-Apply when building multi-step animations, coordinating several tweens in sequence or parallel, or when the user asks about timelines, sequencing, or keyframe-style animation in GSAP.
-
-**Related skills:** For single tweens and eases use **gsap-core**; for scroll-driven timelines use **gsap-scrolltrigger**; for React use **gsap-react**.
-
-## Creating a Timeline
-
-```javascript
-const tl = gsap.timeline();
-tl.to('.a', { x: 100, duration: 1 })
-  .to('.b', { y: 50, duration: 0.5 })
-  .to('.c', { opacity: 0, duration: 0.3 });
+tl.addLabel('frame', 0)
+  .from('.sheet', { autoAlpha: 0, y: 16 }, 'frame')
+  .addLabel('content', '-=0.18')
+  .from('.title', { autoAlpha: 0, y: 12 }, 'content')
+  .from('.cta', { autoAlpha: 0, scale: 0.96 }, '<0.08');
 ```
 
-By default, tweens are **appended** one after another. Use the **position parameter** to place tweens at specific times or relative to other tweens.
+Constructor options:
+- `paused: true` — build before playing (essential for modals, drawers, and ScrollTrigger-free reveal controls).
+- `repeat` / `yoyo` — applies across the full timeline span (use finite counts unless intentionally ambient and visibility-gated).
+- `defaults` — merged into every child tween created on that timeline.
+- `onStart`, `onUpdate`, `onComplete`, `onReverseComplete` — timeline-level lifecycle hooks.
+- Note: Do **not** pass `duration` expecting to stretch the whole timeline; a timeline's duration derives from its children. Use `tl.totalDuration(seconds)` or `tl.timeScale(factor)` to retime uniformly.
 
-## Position Parameter
+## Position Parameter Cheatsheet
 
-Third argument (or position property in vars) controls placement:
+| Token | Meaning | Typical Use |
+| :--- | :--- | :--- |
+| `0` / `1.2` | Absolute timestamp (seconds) | Hard sync to timeline origin or audio cue |
+| `'+=0.3'` | 0.3s gap after previous child end | Deliberate breathing beat |
+| `'-=0.2'` | Overlap 0.2s before previous child end | Smooth overlapping entrances |
+| `'<'` | Same start time as most recently added child | Simultaneous paired transitions |
+| `'>'` | End of most recently added child (default) | Strict sequential step |
+| `'<0.1'` / `'<-0.1'` | Offset relative to start of previous child | Tight choreography regardless of prior duration |
+| `'intro'` / `'intro+=0.2'` | At named label (plus optional offset) | Maintainable multi-stage sequences |
 
-- **Absolute**: `1` — start at 1 second.
-- **Relative (default)**: `"+=0.5"` — 0.5s after end; `"-=0.2"` — 0.2s before end.
-- **Label**: `"labelName"` — at that label; `"labelName+=0.3"` — 0.3s after label.
-- **Placement**: `"<"` — start when recently-added animation starts; `">"` — start when recently-added animation ends (default); `"<0.2"` — 0.2s after recently-added animation start.
+## Labels, Sub-Timelines & Scrubbing Segments
 
-Examples:
+- **Named labels:** `tl.addLabel('step2', '+=0.15')` keeps timing resilient when upstream durations change. Play from any milestone with `tl.play('step2')`.
+- **Segment playback:** `tl.tweenFromTo('intro', 'outro')` pauses the timeline and returns a linear tween sweeping the playhead between two labels — useful for multi-state onboarding steps or tab wizards.
+- **Nested composition:** Extract reusable section builders returning child timelines, then attach via `master.add(buildHeader(), 0).add(buildBody(), '-=0.25')`. Keep sub-timelines clean — never put `scrollTrigger` inside a nested child timeline or child tween.
 
-```javascript
-tl.to('.a', { x: 100 }, 0); // at 0
-tl.to('.b', { y: 50 }, '+=0.5'); // 0.5s after last end
-tl.to('.c', { opacity: 0 }, '<'); // same start as previous
-tl.to('.d', { scale: 2 }, '<0.2'); // 0.2s after previous start
-```
+## Playback Control & Interruptibility
 
-## Timeline Defaults
+Store the timeline reference for deterministic control:
+- `tl.play()` / `tl.pause()` / `tl.reverse()` / `tl.restart()`
+- `tl.time(seconds)` / `tl.progress(0.5)`
+- `tl.timeScale(1.4)` — useful for making exit reversals snappier than entrances (e.g., faster dismiss than open).
+- `tl.kill()` — kills timeline and child tweens cleanly.
 
-Pass defaults into the timeline so all child tweens inherit:
+## Reduced Motion & Cleanup
 
-```javascript
-const tl = gsap.timeline({ defaults: { duration: 0.5, ease: 'power2.out' } });
-tl.to('.a', { x: 100 }).to('.b', { y: 50 }); // both use 0.5s and power2.out
-```
+Inside `gsap.matchMedia()`, when `(prefers-reduced-motion: reduce)` matches, skip constructing staggered motion and snap directly to the end state (e.g. `gsap.set(['.sheet', '.title', '.cta'], { autoAlpha: 1, y: 0, scale: 1 })`) — or call `tl.progress(1, true)` if immediate callbacks/state must settle. Avoid leaving `onComplete`-gated interactivity locked when motion is reduced.
 
-## Timeline Options (constructor)
+Always revert timelines created in components via `gsap.context()` / `useGSAP()` / `mm.revert()` so inline styles reset and callbacks cannot fire on unmounted nodes.
 
-- **paused: true** — create paused; call `.play()` to start.
-- **repeat**, **yoyo** — same as tweens; apply to whole timeline.
-- **onComplete**, **onStart**, **onUpdate** — timeline-level callbacks.
-- **defaults** — vars merged into every child tween.
+## Failure Handling & Capability Fallbacks
 
-## Labels
+- **Overlapping `from()` clobbering:** If two `from()`/`fromTo()` children target the same element property at different times, pass `immediateRender: false` on the later child so it does not overwrite the earlier child's initial state at creation time.
+- **Callbacks skipped on fast scrub/seek:** `tl.progress(1, true)` suppresses callbacks; pass `false` when downstream state transitions depend on `onComplete`, or decouple critical app state from animation callbacks altogether.
+- **Repeated open/close race:** Do not reconstruct a fresh timeline on every click; reuse one paused timeline and call `.play()` / `.reverse()`, or kill/revert the prior timeline before creating a replacement.
+- **Empty selector children:** Confirm targets exist before appending tweens so timelines do not reserve dead empty durations.
 
-Add and use labels for readable, maintainable sequencing:
+## Verification Checklist
 
-```javascript
-tl.addLabel('intro', 0);
-tl.to('.a', { x: 100 }, 'intro');
-tl.addLabel('outro', '+=0.5');
-tl.to('.b', { opacity: 0 }, 'outro');
-tl.play('outro'); // start from "outro"
-tl.tweenFromTo('intro', 'outro'); // pauses the timeline and returns a new Tween that animates the timeline's playhead from intro to outro with no ease.
-```
-
-## Nesting Timelines
-
-Timelines can contain other timelines.
-
-```javascript
-const master = gsap.timeline();
-const child = gsap.timeline();
-child.to('.a', { x: 100 }).to('.b', { y: 50 });
-master.add(child, 0);
-master.to('.c', { opacity: 0 }, '+=0.2');
-```
-
-## Controlling Playback
-
-- **tl.play()** / **tl.pause()**
-- **tl.reverse()** / **tl.progress(1)** then **tl.reverse()**
-- **tl.restart()** — from start.
-- **tl.time(2)** — seek to 2 seconds.
-- **tl.progress(0.5)** — seek to 50%.
-- **tl.kill()** — kill timeline and (by default) its children.
-
-## Official GSAP Best practices
-
-- ✅ Prefer timelines for sequencing
-- ✅ Use the **position parameter** (third argument) to place tweens at specific times or relative to labels.
-- ✅ Add **labels** with `addLabel()` for readable, maintainable sequencing.
-- ✅ Pass **defaults** into the timeline constructor so child tweens inherit duration, ease, etc.
-- ✅ Put ScrollTrigger on the timeline (or top-level tween), not on tweens inside a timeline.
-
-## Do Not
-
-- ❌ Chain animations with **delay** when a **timeline** can sequence them; prefer `gsap.timeline()` and the position parameter for multi-step animation.
-- ❌ Forget to pass **defaults** (e.g. `defaults: { duration: 0.5, ease: "power2.out" }`) when many child tweens share the same duration or ease.
-- ❌ Forget that **duration** on the timeline constructor is not the same as tween duration; timeline “duration” is determined by its children.
-- ❌ Nest animations that contain a ScrollTrigger; ScrollTriggers should only be on top-level Tweens/Timelines.
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern             | What AI Commonly Does Wrong                                           | What Is Actually Correct                                            |
-| :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------ |
-| **The Instant Pop Trap** | Conditionally unmounting elements without animated interpolation      | Use AnimatePresence or coordinate morphs with continuous geometry   |
-| **Layout Thrashing**     | Animating width, height, top, or left inside animation loops          | Animate composite-only transform (translate3d, scale) and opacity   |
-| **Sluggish Duration**    | Setting micro-interaction transitions to 600ms+ causing interface lag | Cap interactive feedback at 160ms–240ms with snappy ease-out curves |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `motion-reviewer` · `ui-ux-auditor`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Does animation maintain 60fps/120fps using transform (translate3d, scale) and opacity?
-✅ Is optical mass conserved across state interpolations without volume collapse?
-✅ Is duration capped within micro-interaction budgets (150ms–280ms)?
-✅ Is prefers-reduced-motion respected with graceful instant fallbacks?
-✅ Did I prevent layout thrashing and continuous geometry mutations?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- Multi-step choreography uses `gsap.timeline()` with `defaults` and position parameters rather than manual `delay` arithmetic.
+- Zero `scrollTrigger` blocks placed on child tweens or nested sub-timelines.
+- Subsequent `from()`/`fromTo()` children targeting the same property set `immediateRender: false`.
+- Interactive state/navigation never permanently locks if reduced motion skips playback or a timeline is killed mid-flight.
+- Timeline instances are reverted/killed on component unmount or route switch.

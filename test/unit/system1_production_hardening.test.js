@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 
 const {
   collectAndRankEvidence,
@@ -22,12 +23,35 @@ const {
   extractBoundedSnippet,
   evaluateDecision,
   createCandidateFromOutcome,
+  buildCandidateApprovalPayload,
+  approveCandidate,
   saveCandidate,
   promoteCandidate,
   rollbackCandidate,
   acquireEvolutionLock,
   releaseEvolutionLock,
 } = require('../../src/system1');
+
+function signHardeningApproval(candidate, approver, agentDir) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const approvalId = `apr_${crypto.randomBytes(6).toString('hex')}`;
+  const payload = buildCandidateApprovalPayload(candidate, approver, agentDir, {
+    approvalId,
+    issuedAt,
+    expiresAt,
+  });
+  const signature = crypto.sign(null, payload, privateKey).toString('base64');
+  return {
+    approvalId,
+    issuedAt,
+    expiresAt,
+    signature,
+    approvalPublicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    authorizedApprovers: [approver],
+  };
+}
 
 describe('System-1 Production Hardening Protocol Verification', () => {
   let tempDir;
@@ -79,15 +103,17 @@ describe('System-1 Production Hardening Protocol Verification', () => {
         evidence_type: 'VERIFIED_TEST_RESULT',
       };
 
-      const candA = createCandidateFromOutcome(outcomeA, 'EVO-concurrent-A');
-      candA.status = 'APPROVED';
-      candA.approval = { approved_by: 'Gate A', approved_at: new Date().toISOString() };
+      let candA = createCandidateFromOutcome(outcomeA, 'EVO-concurrent-A');
+      candA.status = 'VALIDATED';
+      candA.validation_results = { valid: true, pass_rate: 1 };
       saveCandidate(candA, tempDir);
+      candA = approveCandidate(candA, 'Gate A', tempDir, signHardeningApproval(candA, 'Gate A', tempDir));
 
-      const candB = createCandidateFromOutcome(outcomeB, 'EVO-concurrent-B');
-      candB.status = 'APPROVED';
-      candB.approval = { approved_by: 'Gate B', approved_at: new Date().toISOString() };
+      let candB = createCandidateFromOutcome(outcomeB, 'EVO-concurrent-B');
+      candB.status = 'VALIDATED';
+      candB.validation_results = { valid: true, pass_rate: 1 };
       saveCandidate(candB, tempDir);
+      candB = approveCandidate(candB, 'Gate B', tempDir, signHardeningApproval(candB, 'Gate B', tempDir));
 
       // Promote both
       promoteCandidate(candA, tempDir);

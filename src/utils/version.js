@@ -6,7 +6,11 @@ Object.defineProperty(exports, '__esModule', { value: true });
 exports.compareSemver = compareSemver;
 exports.fetchLatestVersion = fetchLatestVersion;
 exports.autoUpdateCheck = autoUpdateCheck;
+exports.readCache = readCache;
+exports.writeCache = writeCache;
+exports.getCachePath = getCachePath;
 const https_1 = __importDefault(require('https'));
+const crypto_1 = __importDefault(require('crypto'));
 const _child_process_1 = require('child_process');
 const fs_1 = __importDefault(require('fs'));
 const path_1 = __importDefault(require('path'));
@@ -43,18 +47,35 @@ function readCache() {
  * Write version check result to cache.
  */
 function writeCache(version) {
+  let tmpPath = null;
   try {
     const cachePath = getCachePath();
+    if (fs_1.default.existsSync(cachePath) && fs_1.default.lstatSync(cachePath).isSymbolicLink()) {
+      return;
+    }
+    const dir = path_1.default.dirname(cachePath);
+    fs_1.default.mkdirSync(dir, { recursive: true });
+    tmpPath = path_1.default.join(
+      dir,
+      `.tribunal-kit-update-cache.json.tmp.${process.pid}.${crypto_1.default.randomBytes(4).toString('hex')}`,
+    );
     fs_1.default.writeFileSync(
-      cachePath,
+      tmpPath,
       JSON.stringify({
         version,
         timestamp: Date.now(),
       }),
-      'utf8',
+      { encoding: 'utf8', flag: 'wx' },
     );
+    fs_1.default.renameSync(tmpPath, cachePath);
+    tmpPath = null;
   } catch {
-    // Cache write failure is non-critical — silently ignore
+    // Cache write failure is non-critical — safely clean temp file if left behind
+    if (tmpPath) {
+      try {
+        if (fs_1.default.existsSync(tmpPath)) fs_1.default.unlinkSync(tmpPath);
+      } catch {}
+    }
   }
 }
 

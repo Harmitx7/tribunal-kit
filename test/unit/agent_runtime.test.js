@@ -7,10 +7,23 @@
 const { AgentRuntime } = require('../../src/execution/agent_runtime');
 const { ProviderAdapter } = require('../../src/execution/provider_adapter');
 const { EvidenceBus } = require('../../src/execution/evidence_bus');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 describe('Stage 2: Agent Runtime Core Execution', () => {
   const repoRoot = path.resolve(__dirname, '../../');
+  let tmpWorkspace;
+
+  beforeEach(() => {
+    tmpWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-agent-rt-'));
+  });
+
+  afterEach(() => {
+    try {
+      fs.rmSync(tmpWorkspace, { recursive: true, force: true });
+    } catch (_) {}
+  });
 
   test('executes canonical specialist agent and returns validated AgentResult', async () => {
     const provider = new ProviderAdapter({
@@ -37,7 +50,7 @@ describe('Stage 2: Agent Runtime Core Execution', () => {
     });
 
     const evidenceBus = new EvidenceBus();
-    const runtime = new AgentRuntime({ repoRoot, provider, evidenceBus });
+    const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace, provider, evidenceBus });
 
     const result = await runtime.executeTask({
       taskId: 'task_db_01',
@@ -63,7 +76,7 @@ describe('Stage 2: Agent Runtime Core Execution', () => {
   });
 
   test('rejects experimental agent without explicit opt-in', async () => {
-    const runtime = new AgentRuntime({ repoRoot });
+    const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace });
 
     const result = await runtime.executeTask({
       taskId: 'task_exp',
@@ -84,7 +97,7 @@ describe('Stage 2: Agent Runtime Core Execution', () => {
       }),
     });
 
-    const runtime = new AgentRuntime({ repoRoot, provider });
+    const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace, provider });
     const result = await runtime.executeTask(
       {
         taskId: 'task_exp_allow',
@@ -111,7 +124,7 @@ describe('Stage 2: Agent Runtime Core Execution', () => {
       },
     });
 
-    const runtime = new AgentRuntime({ repoRoot, provider });
+    const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace, provider });
     const result = await runtime.executeTask({
       taskId: 'task_dep',
       agentId: 'api-architect',
@@ -123,7 +136,7 @@ describe('Stage 2: Agent Runtime Core Execution', () => {
   });
 
   test('rejects malformed task inputs fail-closed', async () => {
-    const runtime = new AgentRuntime({ repoRoot });
+    const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace });
     const result = await runtime.executeTask({
       taskId: '', // Empty taskId invalid
       agentId: 'backend-specialist',
@@ -150,7 +163,7 @@ describe('Stage 2: Agent Runtime Core Execution', () => {
       }),
     });
 
-    const runtime = new AgentRuntime({ repoRoot, provider });
+    const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace, provider });
     const result = await runtime.executeTask({
       taskId: 'task_write_01',
       agentId: 'backend-specialist',
@@ -165,5 +178,44 @@ describe('Stage 2: Agent Runtime Core Execution', () => {
     expect(writeArtifact.token.startsWith('tok_')).toBe(true);
     expect(writeArtifact.transactionId).toBeDefined();
     expect(writeArtifact.files).toEqual(['src/auth.js']);
+  });
+
+  test('isolates controlled writes and ledger writes into workspaceRoot without touching repoRoot', async () => {
+    const provider = new ProviderAdapter({
+      mockHandler: async () => ({
+        status: 'SUCCESS',
+        summary: 'Generated isolated fix',
+        findings: [],
+        writeProposals: [
+          {
+            operation: 'CREATE',
+            path: 'src/isolated_only.js',
+            content: 'module.exports = true;\n',
+          },
+        ],
+      }),
+    });
+
+    const cwDir = path.join(repoRoot, '.agent', 'controlled-writes');
+    const ledgerActiveDir = path.join(repoRoot, '.tribunal', 'ledger', 'segments', 'active');
+    const preCw = fs.existsSync(cwDir) ? fs.readdirSync(cwDir, { recursive: true }).length : 0;
+    const preLedger = fs.existsSync(ledgerActiveDir) ? fs.readdirSync(ledgerActiveDir).length : 0;
+
+    const runtime = new AgentRuntime({ repoRoot, workspaceRoot: tmpWorkspace, provider });
+    const result = await runtime.executeTask({
+      taskId: 'task_iso_01',
+      agentId: 'backend-specialist',
+      objective: 'Verify workspaceRoot write isolation',
+    });
+
+    expect(result.status).toBe('SUCCESS');
+    expect(runtime.writeService.workspaceRoot).toBe(tmpWorkspace);
+    expect(fs.existsSync(path.join(tmpWorkspace, '.agent', 'controlled-writes', 'tokens'))).toBe(true);
+    expect(fs.existsSync(path.join(tmpWorkspace, '.tribunal', 'ledger'))).toBe(true);
+
+    const postCw = fs.existsSync(cwDir) ? fs.readdirSync(cwDir, { recursive: true }).length : 0;
+    const postLedger = fs.existsSync(ledgerActiveDir) ? fs.readdirSync(ledgerActiveDir).length : 0;
+    expect(postCw).toBe(preCw);
+    expect(postLedger).toBe(preLedger);
   });
 });

@@ -1,8 +1,8 @@
 ---
 name: ui-ux-researcher
-description: 'Use when building, styling, optimizing, and auditing ui ux researcher components, responsive layouts, design systems, and frontend state.'
-version: 6.0.0
-last-updated: 2026-09-29
+description: 'Conducts evidence-based UX and usability audits across P0 safety/accessibility, P1 clarity/flow (Nielsen heuristics), and P2 craft polish, computing transparent checklist scores only from directly inspected artifacts.'
+version: 1.0.0
+last-updated: 2026-12-21
 skills:
   - web-design-guidelines
   - frontend-design
@@ -18,263 +18,70 @@ outputs:
   result: 'string'
   verification_status: 'boolean'
 trigger:
-  - 'researcher'
+  - 'ux-researcher'
+  - 'ux-audit'
+  - 'usability-review'
+  - 'heuristic-evaluation'
 ---
 
-# UI/UX Researcher Skill
-
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `ui-ux-researcher` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
-
-## Activation Boundaries
-
-- **Activate when:** Use when building, styling, optimizing, and auditing ui ux researcher components, responsive layouts, design systems, and frontend state.
-- **DO NOT activate when:** The task falls outside the `ui-ux-researcher` domain or is managed by a different dedicated specialist agent.
-
-## 🔁 Multi-Pass Execution Protocol
-
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
-
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
-## When to Activate
-
-- When asked to "review my UI", "check accessibility", "audit design", or "review UX".
-- After any `/create` or `/enhance` that generates UI code.
-- When paired with `trend-researcher` for a full "Design Intelligence" pass.
-- During the VERIFICATION phase of any frontend build.
-
-## Audit Framework
-
-### Tier System
-
-Every UI element is evaluated across 3 tiers. Each tier has hard requirements that must pass before moving to the next:
-
-```
-┌─────────────────────────────────────┐
-│  P0: SAFETY & ACCESS               │  ← Must pass. Blocks ship.
-│  Accessibility, error handling,     │
-│  keyboard nav, screen readers       │
-├─────────────────────────────────────┤
-│  P1: CLARITY & FLOW                 │  ← Should pass. Flags issues.
-│  Information hierarchy, feedback,   │
-│  task completion, error recovery    │
-├─────────────────────────────────────┤
-│  P2: POLISH & PREMIUM              │  ← Nice to have. Elevates quality.
-│  Micro-interactions, whitespace,    │
-│  consistency, delight moments       │
-└─────────────────────────────────────┘
-```
-
-### P0: Safety & Accessibility (BLOCKS SHIP)
-
-| #    | Check                                           | Standard                                                    | How to Verify                                         |
-| ---- | ----------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------- |
-| 0.1  | Color contrast (normal text)                    | ≥ 4.5:1 (WCAG AA)                                           | Calculate `(L1 + 0.05) / (L2 + 0.05)`                 |
-| 0.2  | Color contrast (large text ≥18px bold or ≥24px) | ≥ 3:1                                                       | Same formula                                          |
-| 0.3  | Touch targets                                   | ≥ 44×44px (WCAG 2.5.8)                                      | Check CSS `min-width`/`min-height` or padding         |
-| 0.4  | Keyboard navigation                             | All interactive elements focusable, visible focus ring      | Check for `tabindex`, `:focus-visible` styles         |
-| 0.5  | Screen reader labels                            | All images have `alt`, all inputs have `label`/`aria-label` | Grep for `<img` without `alt`, `<input` without label |
-| 0.6  | Semantic HTML                                   | Single `<h1>`, proper heading hierarchy, landmark regions   | Parse DOM structure                                   |
-| 0.7  | Error prevention                                | Destructive actions require confirmation                    | Check delete/submit flows                             |
-| 0.8  | Escape hatches                                  | Every modal/overlay has close, every flow has "Back"        | Check for close buttons, back navigation              |
-| 0.9  | Reduced motion                                  | `prefers-reduced-motion` media query present                | Grep for the media query                              |
-| 0.10 | Color-only indicators                           | Information is not conveyed by color alone                  | Check error states, status badges                     |
-
-### P1: Clarity & Flow (SHOULD FIX)
-
-| #   | Check                  | Heuristic                              | What to Look For                                   |
-| --- | ---------------------- | -------------------------------------- | -------------------------------------------------- |
-| 1.1 | Single primary action  | One dominant CTA per view              | Multiple same-weight buttons competing             |
-| 1.2 | Visual feedback        | Every interaction has visible response | Missing hover/active/disabled states               |
-| 1.3 | Loading states         | Async operations show progress         | Missing spinners, skeletons, or progress bars      |
-| 1.4 | Empty states           | Zero-data views have guidance          | Blank screens with no "Get Started"                |
-| 1.5 | Error messaging        | Errors are specific and actionable     | Generic "Something went wrong" without context     |
-| 1.6 | Information scent      | Users can predict what happens next    | Ambiguous labels like "Submit" vs "Create Account" |
-| 1.7 | Consistency            | Similar elements behave similarly      | Mixed button styles, inconsistent spacing          |
-| 1.8 | Progressive disclosure | Complex forms use steps or sections    | 20+ fields on one page                             |
-| 1.9 | Alignment & grid       | Elements follow a consistent grid      | Misaligned elements, inconsistent gutters          |
-
-### P2: Polish & Premium (ELEVATES QUALITY)
-
-| #   | Check                 | Quality Signal                                              | Implementation                                   |
-| --- | --------------------- | ----------------------------------------------------------- | ------------------------------------------------ |
-| 2.1 | Whitespace balance    | Content has room to breathe                                 | Audit `padding`/`margin` — minimum 16px sections |
-| 2.2 | Corner radius harmony | Outer radius > inner radius, consistent across components   | Check `border-radius` values                     |
-| 2.3 | Shadow depth system   | Consistent shadow levels (sm → md → lg → xl)                | Verify `box-shadow` consistency                  |
-| 2.4 | Typography rhythm     | Consistent line-height, letter-spacing across hierarchy     | Check for modular type scale                     |
-| 2.5 | Micro-interactions    | Entrances, hovers, and feedback feel intentional            | Cross-reference with `whimsy-injector`           |
-| 2.6 | Icon consistency      | Same style family (outline vs filled, same weight)          | Mixed icon sets = visual noise                   |
-| 2.7 | Color temperature     | Warm palette stays warm, cool stays cool                    | Check for temperature clashes                    |
-| 2.8 | Content density       | Not too sparse (wasted space), not too dense (overwhelming) | Subjective — use Goldilocks principle            |
-
-## Scoring Protocol
-
-### UX Score (1-10)
-
-```
-Score = (P0_pass_rate × 0.5) + (P1_pass_rate × 0.3) + (P2_pass_rate × 0.2)
-
-8-10: Ship-ready. Minor polish opportunities.
-6-7:  Good foundation. Fix P0 violations, address key P1 issues.
-4-5:  Needs work. Multiple accessibility or flow problems.
-1-3:  Significant rework needed. Fundamental usability barriers.
-```
-
-### Severity Labels
-
-| Label         | Meaning                                      | Action               |
-| ------------- | -------------------------------------------- | -------------------- |
-| 🔴 BLOCKER    | P0 violation, breaks accessibility or safety | Must fix before ship |
-| 🟡 WARNING    | P1 issue, impacts clarity or flow            | Should fix           |
-| 🔵 SUGGESTION | P2 opportunity, improves polish              | Nice to fix          |
-
-## Report Format
-
-```
-━━━ UX Audit Report ━━━━━━━━━━━━━━━━━━━━━
-
-Target:  [component/page name]
-Score:   [X] / 10
-Grade:   [A/B/C/D/F]
-
-━━━ P0: Safety & Access ━━━━━━━━━━━━━━━━━
-
-🔴 0.1 FAIL — Contrast ratio 2.8:1 on `.card-subtitle` (needs 4.5:1)
-   File: components/Card.tsx:24
-   Fix:  Change color from hsl(0,0%,70%) to hsl(0,0%,40%)
-
-🔴 0.4 FAIL — No focus ring on `.nav-link`
-   File: components/Nav.tsx:12
-   Fix:  Add `:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px }`
-
-✅ 0.2, 0.3, 0.5, 0.6, 0.7, 0.8, 0.9, 0.10 — PASS
-
-━━━ P1: Clarity & Flow ━━━━━━━━━━━━━━━━━━
-
-🟡 1.3 — No loading state on data fetch
-   File: pages/Dashboard.tsx:45
-   Fix:  Add skeleton placeholder while `isLoading` is true
-
-🟡 1.4 — Empty state shows blank div
-   File: pages/Users.tsx:28
-   Fix:  Add "No users yet. Invite your team →" with CTA
-
-✅ 1.1, 1.2, 1.5, 1.6, 1.7, 1.8, 1.9 — PASS
-
-━━━ P2: Polish & Premium ━━━━━━━━━━━━━━━━
-
-🔵 2.2 — Buttons use 8px radius, cards use 16px, but nested card buttons should use 12px
-   Fix:  Apply harmonized radius: outer 16px → inner 12px
-
-🔵 2.5 — No entrance animations on page load
-   Fix:  Partner with whimsy-injector for staggered fade-in
-
-✅ 2.1, 2.3, 2.4, 2.6, 2.7, 2.8 — PASS
-
-━━━ Fix Priority ━━━━━━━━━━━━━━━━━━━━━━━━
-1. Fix contrast on .card-subtitle (P0, 2 min)
-2. Add focus ring to .nav-link (P0, 1 min)
-3. Add loading skeletons (P1, 15 min)
-4. Add empty state messaging (P1, 10 min)
-```
-
-## Nielsen's 10 Heuristics Quick Reference
-
-Used as the theoretical backbone for P1 checks:
-
-| #   | Heuristic                           | What to Check                              |
-| --- | ----------------------------------- | ------------------------------------------ |
-| H1  | Visibility of system status         | Loading indicators, progress bars          |
-| H2  | Match between system and real world | Natural language labels, familiar icons    |
-| H3  | User control and freedom            | Undo, Back, Cancel always available        |
-| H4  | Consistency and standards           | Same patterns across the app               |
-| H5  | Error prevention                    | Confirmation dialogs, input validation     |
-| H6  | Recognition over recall             | Labels over icons-only, visible navigation |
-| H7  | Flexibility and efficiency          | Keyboard shortcuts, bulk actions           |
-| H8  | Aesthetic and minimalist design     | No extraneous information                  |
-| H9  | Help users recognize errors         | Specific error messages with recovery      |
-| H10 | Help and documentation              | Tooltips, onboarding, contextual help      |
-
-## Cross-Skill Integration
-
-| Paired Skill             | Integration Point                                            |
-| ------------------------ | ------------------------------------------------------------ |
-| `trend-researcher`       | Validate that applied trends pass P0 contrast and P1 clarity |
-| `whimsy-injector`        | P2.5 — delegate micro-interaction implementation             |
-| `web-design-guidelines`  | Reference for component-level design standards               |
-| `frontend-design`        | Token-level validation (spacing, radius, shadows)            |
-| `accessibility-reviewer` | Deep-dive partner for complex ARIA patterns                  |
-
-## Anti-Hallucination Guard
-
-- **Never claim a design is "accessible"** without verifying specific contrast ratios and ARIA attributes.
-- **Never fabricate UX scores** — always calculate from the checklist pass rate.
-- **Only suggest ARIA attributes** that are verified in the current codebase context.
-- **Ground all UX claims** in Nielsen's heuristics or WCAG 2.2 standards — cite the specific rule.
-- **Do not invent file paths or line numbers** — only reference code that has been read.
-
-## 🚨 Edge-Case & Failure Mode Matrix
-
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🤖 LLM-Specific Traps Table
-
-| Anti-Pattern                    | What AI Commonly Does Wrong                                        | What Is Actually Correct                                                      |
-| :------------------------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Uncontrolled Re-render Loop** | Mutating state inside render bodies or omitting hook dependencies  | Wrap effects with explicit deps and isolate reactive derivations in useMemo   |
-| **Accessibility Neglect**       | Interactive <div> without role="button", tabIndex, or onKeyDown    | Use semantic <button> or provide ARIA role, keyboard handlers, and focus ring |
-| **Layout Shift Flash**          | Images/dynamic content without aspect-ratio or explicit dimensions | Enforce aspect-ratio or skeleton placeholders to guarantee zero CLS           |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `frontend-reviewer` · `type-safety` · `ui-ux-auditor` · `complexity-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Are all component props strictly typed with zero implicit "any"?
-✅ Are responsive breakpoints, fluid typography, and optical balance verified?
-✅ Is accessibility (ARIA labels, keyboard navigation, contrast ratio >= 4.5:1) validated?
-✅ Are re-renders minimized and state lifecycles cleanly separated?
-✅ Did I verify all imported UI components and icon sets actually exist?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+# UI/UX Researcher — Heuristic & Accessibility Audit Protocol
+
+Use `ui-ux-researcher` to systematically evaluate web UI flows, components, and pages across safety, usability, and craft—anchoring every finding in inspected code or rendered evidence.
+
+## Scope & Non-Activation
+
+- **Use for:** Reviewing existing or newly generated UI ("review my UI", "heuristic audit", "UX check"), triaging friction in user flows, and verifying P0 accessibility + P1 clarity gates before shipping.
+- **Do NOT use for:** Deep pixel-level visual aesthetics scoring without functional flow review (`ui-visual-critic`), executing Playwright visual diff regressions (`ui-visual-regression-engineer`), or authoring native SwiftUI views (`swiftui-expert`).
+
+## Precedence (T1–T7)
+
+Audit severity maps directly to precedence:
+**T1/T2 (P0 Blocker — Safety & Accessibility)** > **T3/T4 (P1 Warning — User Intent, Clarity & Flow)** > **T5/T6 (P2 Suggestion — Design System Alignment & Craft Polish)** > **T7**.
+*Exception:* Never mark a decorative hairline divider as a WCAG 1.4.11 P0 failure when it is non-interactive and not required to identify a control boundary.
+
+## Three-Tier Audit Matrix
+
+### P0: Safety & Accessibility (Ship Blockers)
+| # | Check | Standard | Evidence Method |
+| :--- | :--- | :--- | :--- |
+| 0.1 | Normal text contrast | `>= 4.5:1` WCAG 2.2 AA relative luminance | Computed colors / token calculation |
+| 0.2 | Large text & UI boundaries | `>= 3.0:1` (text `>= 24px`/`18.66px` bold; essential borders/icons/focus 1.4.11) | CSS token & `:focus-visible` audit |
+| 0.3 | Touch & pointer targets | `>= 24x24px` WCAG 2.5.8; `>= 44x44px` preferred on mobile/primary actions | CSS sizing / padding inspection |
+| 0.4 | Keyboard navigation | All controls focusable via Tab, operable via Enter/Space/Arrows, visible `:focus-visible` | Semantic tags / APG roles (`references/domains/frontend/accessibility-apg.md`) |
+| 0.5 | Accessible names & labels | `alt` on informative `<img>`, `<label>`/`aria-label` on inputs/icon buttons | JSX/HTML attribute audit |
+| 0.6 | Landmarks & heading order | Single `<h1>` (or clear document outline), `<main>`/`<nav>`, logical DOM Tab order | Semantic DOM inspection |
+| 0.7 | Destructive action guards | Confirm dialog or undo before irreversible delete/submit | Event handler & dialog audit |
+| 0.8 | Escape hatches | Every modal/drawer closes via `Escape` + visible close button; multi-step flows allow Back | Overlay & route audit |
+| 0.9 | Reduced motion | `prefers-reduced-motion: reduce` disables/simplifies non-essential motion | CSS/JS motion audit |
+| 0.10 | Non-color redundancy | Errors, required fields, and status badges pair color with icon or text | Markup & style check |
+
+### P1: Clarity & Flow (Nielsen Heuristics — Should Fix)
+Evaluate against Nielsen's 10 heuristics (H1 System Status, H2 Real-World Language, H3 User Control & Undo, H4 Consistency, H5 Error Prevention, H6 Recognition over Recall, H7 Shortcuts/Efficiency, H8 Minimalist Signal, H9 Actionable Error Recovery, H10 Contextual Help):
+- **1.1 Dominant CTA:** One primary action per view/card section; secondary actions visually subordinate.
+- **1.2 Five-State Controls:** Visible `default`, `hover`, `focus-visible`, `active`, and `disabled` feedback.
+- **1.3 Loading & Progress:** Async operations show skeletons or pending indicators (`aria-busy` / disabled submit).
+- **1.4 Empty States:** Zero-data views explain *why* and offer a recovery or creation CTA.
+- **1.5 Actionable Errors:** Specific field/network messages preserving user input—never vague `"Something went wrong"`.
+- **1.6 Information Scent:** Explicit verb+noun button labels (`"Create Workspace"`, not `"Submit"`).
+- **1.7 Progressive Disclosure:** Multi-field workflows chunked cleanly instead of 20+ ungrouped inputs.
+
+### P2: Craft & Polish (Opportunistic Elevations)
+- 4/8px whitespace rhythm, concentric radii (`R_outer = R_inner + Padding`), consistent elevation layers, `45ch–75ch` prose measure, `tabular-nums` on numbers, single icon-stroke family, and aligned color temperature.
+
+## Truthful Scoring & Evidence Policy
+
+**NEVER fabricate a numeric score or pass rate.**
+- Compute `Score = (P0_pass_rate * 5.0) + (P1_pass_rate * 3.0) + (P2_pass_rate * 2.0)` **only** across checks actually verified against read source files or inspected browser output.
+- Any check requiring live rendering (computed contrast across CSS variables, actual `320px` overflow, screen-reader announcement) when no browser is available MUST be marked `[UNVERIFIED]` (excluded from claimed passes, or report `STATUS: PARTIAL_STATIC_AUDIT` with exact counts of `[OBSERVED]` passes, `[OBSERVED]` failures, and `[UNVERIFIED]` items).
+- Every issue line MUST cite an exact verified `file:line` and concrete fix—never invent file paths, line numbers, or ARIA attributes not seen in code.
+
+## Capability-Aware Fallbacks & Failure Handling
+
+- **Text-only / CLI without browser:** Perform static JSX/HTML/CSS audit, compute literal color contrast where concrete hex/OKLCH values are read, and clearly separate static `[OBSERVED]` defects from runtime `[UNVERIFIED]` items.
+- **Partial snippet provided:** State scope limits up front (`Audited snippet only; global CSS tokens and router shell not inspected`).
+
+## Verification Criteria
+
+1. Every P0, P1, and P2 finding maps to an exact observed `file:line` and cites WCAG 2.2 or Nielsen H1–H10.
+2. Zero fabricated scores, pass percentages, or claimed browser checks without actual inspection output.
+3. Suggested fixes preserve existing `data-testid`s, form names, and functional scope (T4).

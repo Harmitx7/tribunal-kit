@@ -18,6 +18,8 @@ const os = require('os');
 const PKG = require('../../package.json');
 const tk = require('../../src/cli');
 const { ControlledWriteService } = require('../../src/execution/controlled_write_service');
+const { ReviewExecutor } = require('../../src/execution/review_executor');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 const { CaseMemory } = require('../../src/intelligence/case_memory');
 const { correlateFindings } = require('../../.agent/scripts/cross_agent_correlator');
 const { redactFinding } = require('../../.agent/scripts/secret_redactor');
@@ -83,49 +85,61 @@ describe('PHASE 10 FINAL INTEGRATION & RELEASE CERTIFICATION WAR ROOM', () => {
     test('ControlledWriteService enforces review policy and strictly rejects AI self-approval', async () => {
       const wsDir = path.join(tmpDir, 'e2e-cw-ws');
       fs.mkdirSync(wsDir, { recursive: true });
+      const reviewServer = await startLocalReviewServer(() => ({
+        verdict: 'APPROVED',
+        confidence: 0.98,
+        findings: [],
+      }));
 
-      const service = new ControlledWriteService({ workspaceRoot: wsDir });
-      service.reviewExecutor = {
-        executeReview: async () => ({
-          reviewRunId: 'run-p10-cert',
-          results: [{ reviewerId: 'logic-reviewer', verdict: 'APPROVED', findings: [] }],
-        }),
-      };
+      try {
+        const service = new ControlledWriteService({
+          workspaceRoot: wsDir,
+          approvalSecret: 'phase10_sec_secret',
+          authorizedApprovers: ['human-security-officer'],
+          reviewExecutor: new ReviewExecutor({
+            provider: reviewServer.createProvider(),
+            repoRoot: path.resolve(__dirname, '../..'),
+          }),
+        });
 
-      const req = await service.requestWrite({
-        requestId: 'req-p10-1',
-        workspaceId: 'ws-p10',
-        agentId: 'autonomous-agent',
-        files: [{ path: '.agent/rules/GEMINI.md', operation: 'MODIFY', content: 'new rule text' }],
-        reason: 'Attempt governance mutation',
-      });
+        const req = await service.requestWrite({
+          requestId: 'req-p10-1',
+          workspaceId: 'ws-p10',
+          agentId: 'autonomous-agent',
+          files: [{ path: '.agent/rules/GEMINI.md', operation: 'MODIFY', content: 'new rule text' }],
+          reason: 'Attempt governance mutation',
+        });
 
-      expect(req.status).toBe('HUMAN_APPROVAL_REQUIRED');
-      expect(typeof req.token).toBe('string');
+        expect(req.status).toBe('HUMAN_APPROVAL_REQUIRED');
+        expect(typeof req.token).toBe('string');
 
-      // Proves automated agent approver IDs are rejected
-      const bannedApprovers = [
-        'ai',
-        'agent',
-        'mcp_client',
-        'automated',
-        'bot',
-        'agent-coder',
-        'ai-assistant',
-      ];
-      for (const badApprover of bannedApprovers) {
-        expect(() => {
-          service.approveWrite(req.token, badApprover, 'SIGNATURE_ANY');
-        }).toThrow(/AI agents and automated callers cannot self-approve/i);
+        // Proves automated agent approver IDs are rejected
+        const bannedApprovers = [
+          'ai',
+          'agent',
+          'mcp_client',
+          'automated',
+          'bot',
+          'agent-coder',
+          'ai-assistant',
+        ];
+        for (const badApprover of bannedApprovers) {
+          expect(() => {
+            service.approveWrite(req.token, badApprover, 'SIGNATURE_ANY');
+          }).toThrow(/AI agents and automated callers cannot self-approve/i);
+        }
+
+        // Proves valid human engineer cryptographic approval transitions state to PENDING_COMMIT
+        const validSig = service.generateApprovalSignature(req.token, 'human-security-officer');
+        const approval = service.approveWrite(
+          req.token,
+          'human-security-officer',
+          validSig,
+        );
+        expect(approval.status).toBe('PENDING_COMMIT');
+      } finally {
+        await reviewServer.close();
       }
-
-      // Proves valid human engineer approval transitions state to PENDING_COMMIT
-      const approval = service.approveWrite(
-        req.token,
-        'human-security-officer',
-        'SIGNATURE_CONFIRMED',
-      );
-      expect(approval.status).toBe('PENDING_COMMIT');
     });
   });
 

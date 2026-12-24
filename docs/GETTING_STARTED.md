@@ -19,11 +19,11 @@ This installs the `.agent/` intelligence payload into your project:
 
 - **64 specialist agents** — domain-specific coding guidelines
 - **28 parallel reviewers** — the Tribunal pipeline
-- **398 reusable skills** — deep knowledge packs for every framework
+- **403 reusable skills** — deep knowledge packs for every framework
 - **52 slash workflows** — one-command operations
 - **Automation scripts** — guardrails, checklist, and verification
 
-> **Minimal dependencies.** Tribunal Kit maintains a minimal supply-chain footprint with exactly 1 production dependency (`zod`) for deterministic schema validation, making no network requests at runtime.
+> **Minimal dependencies.** Tribunal Kit maintains a minimal supply-chain footprint with exactly 2 production dependencies (`zod` and `ws`) for deterministic schema validation and the local WebSocket proxy, making no network requests at runtime.
 
 ## Step 2: Bridge with Your IDE
 
@@ -78,7 +78,7 @@ This installs a `pre-push` Git hook that automatically runs `tk guardrail` befor
 
 Once the governance layer is installed, your AI coding agent automatically benefits from:
 
-1. **Better code generation** — 398 skills teach your AI framework-specific best practices, preventing common mistakes (React 19 hook constraints, Next.js 15 route headers, Drizzle ORM filters)
+1. **Better code generation** — 403 skills teach your AI framework-specific best practices, preventing common mistakes (React 19 hook constraints, Next.js 15 route headers, Drizzle ORM filters)
 
 2. **Multi-reviewer pipeline** — Use slash commands like `/generate`, `/tribunal-full`, or `/audit` to route code through parallel domain-specific reviewers
 
@@ -123,9 +123,10 @@ To connect Tribunal Kit as an MCP server (for dynamic tool access from your AI a
   "mcpServers": {
     "tribunal-kit": {
       "command": "node",
-      "args": ["./node_modules/tribunal-kit/bin/wrapper.js"],
+      "args": ["./node_modules/tribunal-kit/bin/mcp-server.js"],
       "env": {
-        "PROJECT_ROOT": "."
+        "NODE_ENV": "production",
+        "TRIBUNAL_AUTOPILOT_ROOT": "."
       }
     }
   }

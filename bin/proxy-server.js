@@ -10,36 +10,37 @@ function getSystemPrompt() {
   const agentPath = globalStore.getGlobalAgentPath();
   const rulesPath = path.join(agentPath, 'rules', 'GEMINI.md');
 
-  let rules = 'You are governed by Tribunal Kit rules.';
-  if (fs.existsSync(rulesPath)) {
-    rules = fs.readFileSync(rulesPath, 'utf8');
-  }
+  const rules = fs.readFileSync(rulesPath, 'utf8');
+  if (!rules.trim()) throw new Error('Governance rules are empty');
 
   return `<tribunal_rules>\n${rules}\n</tribunal_rules>\n`;
 }
 
 function injectRulesIntoAnthropicPayload(payloadString) {
-  try {
-    const payload = JSON.parse(payloadString);
+  const payload = JSON.parse(payloadString);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload))
+    throw new Error('Invalid request payload');
+  if (
+    payload.system !== undefined &&
+    typeof payload.system !== 'string' &&
+    !Array.isArray(payload.system)
+  )
+    throw new Error('Unsupported system field');
 
-    // Inject into Anthropic's system parameter
-    const tribunalSystem = getSystemPrompt();
+  // Inject into Anthropic's system parameter
+  const tribunalSystem = getSystemPrompt();
 
-    if (payload.system) {
-      if (Array.isArray(payload.system)) {
-        payload.system.unshift({ type: 'text', text: tribunalSystem });
-      } else if (typeof payload.system === 'string') {
-        payload.system = tribunalSystem + '\n' + payload.system;
-      }
-    } else {
-      payload.system = tribunalSystem;
+  if (payload.system) {
+    if (Array.isArray(payload.system)) {
+      payload.system.unshift({ type: 'text', text: tribunalSystem });
+    } else if (typeof payload.system === 'string') {
+      payload.system = tribunalSystem + '\n' + payload.system;
     }
-
-    return JSON.stringify(payload);
-  } catch (e) {
-    console.error('[Tribunal Proxy] Failed to parse payload for injection:', e);
-    return payloadString;
+  } else {
+    payload.system = tribunalSystem;
   }
+
+  return JSON.stringify(payload);
 }
 
 const MAX_PAYLOAD_BYTES = 5 * 1024 * 1024; // 5MB
@@ -90,9 +91,19 @@ function startProxyServer(port, options = {}) {
         let modifiedBody = body;
 
         // Only intercept AI chat completion endpoints matching configured interceptPath
-        if (clientReq.url && clientReq.url.includes(interceptPath)) {
+        if (
+          clientReq.url &&
+          new URL(clientReq.url, 'http://localhost').pathname === interceptPath
+        ) {
           console.log(`[Tribunal Proxy] Intercepting request to ${clientReq.url}`);
-          modifiedBody = injectRulesIntoAnthropicPayload(body);
+          try {
+            modifiedBody = injectRulesIntoAnthropicPayload(body);
+          } catch (error) {
+            console.error('[Tribunal Proxy] Rule injection failed:', error.message);
+            clientRes.writeHead(400, { 'Content-Type': 'text/plain' });
+            clientRes.end('Governance rule injection failed');
+            return;
+          }
         }
 
         const headers = { ...clientReq.headers, host: upstream.host };

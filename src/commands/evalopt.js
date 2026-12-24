@@ -14,20 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const logger = require('../utils/logger');
-const helpers = require('../utils/helpers');
-const { SCENARIOS } = require('../evaluation/scenario_registry');
-const { AdversarialMutator } = require('../evaluation/adversarial_mutator');
-const { InvariantVerifier } = require('../evaluation/invariant_verifier');
-const { WorktreeSandbox } = require('../evaluation/worktree_sandbox');
-const {
-  recordAdversarialFinding,
-  stageCandidateScenario,
-  loadCandidateScenarios,
-  promoteCandidateScenario,
-} = require('../evaluation/coevolution_bridge');
-const { assertSafeShellArgs } = require('../evolution/coevolution_orchestrator');
 
 function shouldRunInShell(cmd) {
   if (process.platform !== 'win32') return false;
@@ -51,7 +38,10 @@ async function cmdEvalOpt(flags, processArgs, quiet = false) {
 
   // ── 1. Status Mode: List staged candidate scenarios ───────────────────────
   if (flags.status) {
-    helpers.banner(quiet);
+    if (!quiet) {
+      require('../utils/helpers').banner(quiet);
+    }
+    const { loadCandidateScenarios } = require('../evaluation/coevolution_bridge');
     const candidates = loadCandidateScenarios(tribunalDest);
     logger.log(
       `\n  ${logger.bold('Staged Adversarial Candidate Scenarios')} (${candidates.length} total)`,
@@ -76,6 +66,7 @@ async function cmdEvalOpt(flags, processArgs, quiet = false) {
   // ── 2. Promotion Mode: Promote staged scenario to permanent suite ──────────
   if (flags.promote) {
     try {
+      const { promoteCandidateScenario } = require('../evaluation/coevolution_bridge');
       const candidateId = String(flags.promote);
       const promoted = promoteCandidateScenario(tribunalDest, candidateId);
       if (!quiet) {
@@ -90,11 +81,25 @@ async function cmdEvalOpt(flags, processArgs, quiet = false) {
     }
   }
 
-  helpers.banner(quiet);
+  if (!quiet) {
+    require('../utils/helpers').banner(quiet);
+  }
+
+  const { execFileSync } = require('child_process');
+  const { SCENARIOS } = require('../evaluation/scenario_registry');
+  const { AdversarialMutator } = require('../evaluation/adversarial_mutator');
+  const { InvariantVerifier } = require('../evaluation/invariant_verifier');
+  const { WorktreeSandbox } = require('../evaluation/worktree_sandbox');
+  const {
+    recordAdversarialFinding,
+    stageCandidateScenario,
+  } = require('../evaluation/coevolution_bridge');
+  const { assertSafeShellArgs } = require('../evolution/coevolution_orchestrator');
 
   // ── 3. Red-Team Execution Mode ─────────────────────────────────────────────
   const fuzzDepth = Number(flags['fuzz-depth'] || flags.depth) || 3;
-  const useSandbox = flags.sandbox === true || (flags.sandbox !== false && !flags['no-sandbox']);
+  const explicitNoSandbox = flags['no-sandbox'] === true;
+  const useSandbox = flags.sandbox === true || (flags.sandbox !== false && !explicitNoSandbox);
 
   logger.log(`  ${logger.c('cyan', '⊘')} Starting EvalOpt Adversarial Red-Team Campaign`);
   logger.log(`  ${logger.c('cyan', '⊘')} Fuzz Depth: ${logger.bold(String(fuzzDepth))} per vector`);
@@ -121,18 +126,23 @@ async function cmdEvalOpt(flags, processArgs, quiet = false) {
   const originalHostFiles = new Map();
 
   if (useSandbox) {
+    logger.log(`  ${logger.c('cyan', '⊘')} Provisioning ephemeral WorktreeSandbox...`);
+    sandbox = new WorktreeSandbox({ repoRoot: targetDir });
     try {
-      logger.log(`  ${logger.c('cyan', '⊘')} Provisioning ephemeral WorktreeSandbox...`);
-      sandbox = new WorktreeSandbox({ repoRoot: targetDir });
       await sandbox.create();
       runDir = sandbox.worktreePath;
       logger.log(
         `  ${logger.c('green', '✔')} WorktreeSandbox active: ${logger.bold(sandbox.branch)}`,
       );
     } catch (e) {
-      logger.warn(`  ⚠️ WorktreeSandbox creation bypassed: ${e.message}`);
+      try {
+        await sandbox.destroy();
+      } catch (_) {}
       sandbox = null;
-      runDir = targetDir;
+      logger.err(
+        `  ✖ WorktreeSandbox creation failed (${e.message}); failing closed without host mutation. Pass --no-sandbox only if direct host mutation is explicitly intended.`,
+      );
+      throw e;
     }
   }
 

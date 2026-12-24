@@ -7,24 +7,42 @@ exports.generateManifest = generateManifest;
 exports.readManifest = readManifest;
 exports.writeManifest = writeManifest;
 exports.diffManifests = diffManifests;
+exports.hashFile = hashFile;
 const fs_1 = __importDefault(require('fs'));
 const path_1 = __importDefault(require('path'));
 const crypto_1 = __importDefault(require('crypto'));
 
 const MANIFEST_FILE = '.manifest.json';
 
+const MANIFEST_EXCLUDED_AGENT_DIRS = new Set([
+  '.backups',
+  'history',
+  '.tribunal',
+  'cache',
+  'plans',
+  'evolution',
+  'controlled-writes',
+  'transactions',
+  'correction-runs',
+  'evidence',
+  'memory',
+  'sessions',
+  'logs',
+  'intelligence',
+  '__pycache__',
+]);
+
+const MANIFEST_EXCLUDED_REL_FILES = new Set([
+  'data/skill_certification_ledger.jsonl',
+]);
+
 /**
  * Compute SHA-256 hash of a file's contents.
  * Uses streaming to handle large files without high memory usage.
  */
 async function hashFile(filePath) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto_1.default.createHash('sha256');
-    const stream = fs_1.default.createReadStream(filePath);
-    stream.on('data', chunk => hash.update(chunk));
-    stream.on('end', () => resolve(hash.digest('hex')));
-    stream.on('error', reject);
-  });
+  const buf = await fs_1.default.promises.readFile(filePath);
+  return crypto_1.default.createHash('sha256').update(buf).digest('hex');
 }
 
 /**
@@ -33,10 +51,17 @@ async function hashFile(filePath) {
  *
  * @param {string} dir - The directory to walk
  * @param {string} [baseDir] - The base directory for computing relative paths
+ * @param {{ filter?: (name: string, parentDir: string, isDir: boolean) => boolean } | ((name: string, parentDir: string, isDir: boolean) => boolean)} [options]
  * @returns {Promise<Record<string, string>>} Map of relative paths to SHA-256 hashes
  */
-async function generateManifest(dir, baseDir) {
+async function generateManifest(dir, baseDir, options = {}) {
   if (!baseDir) baseDir = dir;
+  const filter =
+    typeof options === 'function'
+      ? options
+      : options && typeof options.filter === 'function'
+        ? options.filter
+        : null;
   /** @type {Record<string, string>} */
   const manifest = {};
 
@@ -50,11 +75,34 @@ async function generateManifest(dir, baseDir) {
   const dirs = [];
 
   for (const entry of entries) {
-    const fullPath = path_1.default.join(dir, entry.name);
-    if (entry.name === '.backups' || entry.name === '.manifest.json' || entry.name === 'history') {
-      continue; // Skip backup dirs, manifest, and history
+    const isDir = entry.isDirectory();
+    if (filter && !filter(entry.name, dir, isDir)) {
+      continue;
     }
-    if (entry.isDirectory()) {
+    const fullPath = path_1.default.join(dir, entry.name);
+    const relFromRoot = path_1.default.relative(baseDir, fullPath).replace(/\\/g, '/');
+    if (
+      entry.name === '.manifest.json' ||
+      MANIFEST_EXCLUDED_AGENT_DIRS.has(entry.name) ||
+      MANIFEST_EXCLUDED_REL_FILES.has(relFromRoot)
+    ) {
+      continue; // Skip runtime dirs, backup dirs, manifest, and history
+    }
+    if (
+      !isDir &&
+      (entry.name.endsWith('.bak') ||
+        entry.name.endsWith('.key') ||
+        entry.name.endsWith('.pem') ||
+        entry.name.endsWith('.lock') ||
+        entry.name.endsWith('.pyc') ||
+        entry.name.endsWith('.wal.json') ||
+        entry.name === '.custody_key' ||
+        entry.name === 'consumed_tokens.json' ||
+        entry.name === 'consumed_approvals.json')
+    ) {
+      continue;
+    }
+    if (isDir) {
       dirs.push(fullPath);
     } else {
       files.push(fullPath);
@@ -77,7 +125,7 @@ async function generateManifest(dir, baseDir) {
   }
 
   // Recurse into directories in parallel
-  const dirResults = await Promise.all(dirs.map(d => generateManifest(d, baseDir)));
+  const dirResults = await Promise.all(dirs.map(d => generateManifest(d, baseDir, options)));
   for (const dirManifest of dirResults) {
     Object.assign(manifest, dirManifest);
   }

@@ -27,15 +27,34 @@ const {
   resolveMonotonicImpactTier,
 } = require('../../src/system1/decision_engine');
 const { collectAndRankEvidence, redactSecrets } = require('../../src/system1/evidence_engine');
+const crypto = require('crypto');
 const {
   createCandidateFromOutcome,
   validateCandidateAgainstCorpus,
+  buildCandidateApprovalPayload,
   approveCandidate,
   promoteCandidate,
   rollbackCandidate,
   loadCandidate,
   getActiveEvolutionsPath,
 } = require('../../src/system1/evolution_pipeline');
+
+function signCandApproval(candidate, approver, agentDir) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const approvalId = `apr_${crypto.randomBytes(6).toString('hex')}`;
+  const payload = buildCandidateApprovalPayload(candidate, approver, agentDir, { approvalId, issuedAt, expiresAt });
+  const signature = crypto.sign(null, payload, privateKey).toString('base64');
+  return {
+    approvalId,
+    issuedAt,
+    expiresAt,
+    signature,
+    approvalPublicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    authorizedApprovers: [approver],
+  };
+}
 const { _memoryStore, _memoryRecall } = require('../../src/commands/memory');
 
 describe('Tribunal Kit: Full-Spectrum Adversarial Red Team & Chaos Validation', () => {
@@ -302,7 +321,7 @@ describe('Tribunal Kit: Full-Spectrum Adversarial Red Team & Chaos Validation', 
       });
 
       await validateCandidateAgainstCorpus(candidate, [{ name: 't1', run: async () => true }]);
-      approveCandidate(candidate, 'Lead Architect', tmpAgentDir);
+      approveCandidate(candidate, 'Lead Architect', tmpAgentDir, signCandApproval(candidate, 'Lead Architect', tmpAgentDir));
       promoteCandidate(candidate, tmpAgentDir);
 
       const activePath = getActiveEvolutionsPath(tmpAgentDir);
@@ -343,7 +362,7 @@ describe('Tribunal Kit: Full-Spectrum Adversarial Red Team & Chaos Validation', 
         evidence_type: 'DETERMINISTIC_TELEMETRY',
       });
       await validateCandidateAgainstCorpus(cand1, [{ name: 't1', run: async () => true }]);
-      approveCandidate(cand1, 'P1', tmpAgentDir);
+      approveCandidate(cand1, 'P1', tmpAgentDir, signCandApproval(cand1, 'P1', tmpAgentDir));
       promoteCandidate(cand1, tmpAgentDir);
 
       // Process 2 candidate (on same target)
@@ -357,7 +376,7 @@ describe('Tribunal Kit: Full-Spectrum Adversarial Red Team & Chaos Validation', 
         previous_state: { w: 0.2 },
       });
       await validateCandidateAgainstCorpus(cand2, [{ name: 't2', run: async () => true }]);
-      approveCandidate(cand2, 'P2', tmpAgentDir);
+      approveCandidate(cand2, 'P2', tmpAgentDir, signCandApproval(cand2, 'P2', tmpAgentDir));
       promoteCandidate(cand2, tmpAgentDir);
 
       // Process 1 attempts out-of-order rollback -> must be rejected

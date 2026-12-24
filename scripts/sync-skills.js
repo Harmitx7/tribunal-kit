@@ -57,6 +57,12 @@ function verifyDirParity(src, dest, relativePrefix = '') {
       }
     }
   }
+  const names = new Set(entries.map(entry => entry.name));
+  for (const entry of fs.readdirSync(dest, { withFileTypes: true })) {
+    if (!names.has(entry.name)) {
+      missingOrModified.push(relativePrefix ? `${relativePrefix}/${entry.name}` : entry.name);
+    }
+  }
   return missingOrModified;
 }
 

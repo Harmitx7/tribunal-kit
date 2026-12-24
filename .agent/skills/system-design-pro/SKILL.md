@@ -141,5 +141,5 @@ Always ground design decisions in the dedicated System Design reference library:
 ### 🛑 Verification-Before-Completion (VBC) Protocol
 
 1. Run `node .agent/scripts/architecture_mapper.js` to ensure the system model is current.
-2. Verify all references and relative links resolve with `node scripts/validate-references.js`.
+2. Verify all references and relative links resolve with `node .agent/scripts/integrity_manifest.js --validate` (or `npm run validate-references` inside the Tribunal Kit repository).
 3. Provide concrete terminal output or calculation proof before finalizing architectural proposals.

@@ -46,6 +46,7 @@ class AnnouncementDeduplicator {
     this.lastAttempt = 1;
     this.lastProgressSignature = null;
     this.lastToolSignature = null;
+    this.lastSequenceNum = -Infinity;
     this.emittedEventTypes = new Set();
   }
 
@@ -70,6 +71,17 @@ class AnnouncementDeduplicator {
   evaluate(event, options = {}) {
     if (options.force) {
       return { verdict: ANNOUNCEMENT_DECISIONS.ANNOUNCE, reason: 'forced' };
+    }
+
+    // Stale / out-of-order sequence guard when monotonic sequenceNum is supplied
+    if (typeof options.sequenceNum === 'number') {
+      if (options.sequenceNum <= this.lastSequenceNum) {
+        return {
+          verdict: ANNOUNCEMENT_DECISIONS.SUPPRESS,
+          reason: ANNOUNCEMENT_REASONS.DUPLICATE_SUPPRESSED,
+        };
+      }
+      this.lastSequenceNum = options.sequenceNum;
     }
 
     // 1. Detect retry attempt boundary

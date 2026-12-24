@@ -16,9 +16,13 @@ const { CaseBasedReasoningEngine } = require('../src/intelligence/cbr_engine');
 async function runBenchmark() {
   console.log('--- Tribunal Intelligence Performance Benchmark ---');
 
-  const _mem = new CaseMemory();
-  const idx = new CaseIndexer();
-  const cbr = new CaseBasedReasoningEngine();
+  const os = require('os');
+  const fs = require('fs');
+  const path = require('path');
+  const benchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-intel-bench-'));
+  const _mem = new CaseMemory({ workspace: benchDir, disableLedger: true });
+  const idx = new CaseIndexer({ workspace: benchDir });
+  const cbr = new CaseBasedReasoningEngine({ workspace: benchDir, disableLedger: true });
 
   // 1. Case Insertion Benchmark
   const startStore = process.hrtime.bigint();

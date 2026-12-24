@@ -8,9 +8,8 @@
  * instances while enforcing BenchmarkOracle integrity verification.
  *
  * Guarantees:
- * 1. Hermetic execution: each candidate runs in its own isolated worktree.
- * 2. Anti-eval-hacking: protected test suites cannot be altered.
- * 3. Deterministic scoring: exit codes, timings, and memory telemetry.
+ * Git worktrees separate checkout files but do not isolate execution from the host.
+ * Only explicitly trusted candidates may execute; protected files are checked for changes.
  */
 
 const fs = require('fs');
@@ -30,11 +29,13 @@ class EvaluationRunner {
    */
   constructor(options = {}) {
     this.repoRoot = path.resolve(options.repoRoot || process.cwd());
+    this.trustedCode = options.trustedCode === true;
     this.oracle = options.oracle || new BenchmarkOracle({ repoRoot: this.repoRoot });
     this.scenarios = options.scenarios || getScenarios();
     this.sandboxOptions = {
       repoRoot: this.repoRoot,
       ...(options.sandboxOptions || {}),
+      trustedCode: this.trustedCode,
     };
 
     // Ensure ground-truth oracle manifest is generated
@@ -50,6 +51,10 @@ class EvaluationRunner {
    * @returns {Promise<{ scenarioId: string, verdict: 'APPROVED'|'REJECTED'|'QUARANTINED', exitCode: number, durationMs: number, timedOut: boolean, reason: string }>}
    */
   async evaluateCandidate(scenario, candidateCode, _options = {}) {
+    if (!this.trustedCode)
+      throw new Error(
+        'Evaluation requires trustedCode: true; Git worktrees do not isolate untrusted code.',
+      );
     if (!scenario || !scenario.scenarioId) {
       throw new Error('Invalid scenario provided to evaluateCandidate.');
     }
@@ -112,6 +117,19 @@ class EvaluationRunner {
       const cmdRes = await sandbox.runCommand(vCmd.cmd, vCmd.args || [], {
         timeoutMs: scenario.timeoutMs || 30000,
       });
+
+      const finalIntegrity = this.oracle.verifyIntegrity(sandbox.worktreePath);
+      if (!finalIntegrity.valid) {
+        return {
+          scenarioId: scenario.scenarioId,
+          verdict: 'QUARANTINED',
+          exitCode: cmdRes.exitCode,
+          reason: 'PROTECTED_FILE_MODIFIED: Post-execution integrity violation.',
+          violations: finalIntegrity.violations,
+          durationMs: cmdRes.durationMs,
+          timedOut: cmdRes.timedOut,
+        };
+      }
 
       const isApproved = cmdRes.exitCode === 0 && !cmdRes.timedOut;
 

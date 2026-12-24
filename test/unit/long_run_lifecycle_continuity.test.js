@@ -10,9 +10,11 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const {
   createCandidateFromOutcome,
   validateCandidateAgainstCorpus,
+  buildCandidateApprovalPayload,
   approveCandidate,
   promoteCandidate,
   rollbackCandidate,
@@ -21,11 +23,29 @@ const {
   acquireEvolutionLock,
   releaseEvolutionLock,
 } = require('../../src/system1/evolution_pipeline');
+
+function signCandApproval(candidate, approver, agentDir) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const approvalId = `apr_${crypto.randomBytes(6).toString('hex')}`;
+  const payload = buildCandidateApprovalPayload(candidate, approver, agentDir, { approvalId, issuedAt, expiresAt });
+  const signature = crypto.sign(null, payload, privateKey).toString('base64');
+  return {
+    approvalId,
+    issuedAt,
+    expiresAt,
+    signature,
+    approvalPublicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    authorizedApprovers: [approver],
+  };
+}
 const {
   _memoryStore,
   _memoryRecall,
   _memoryGc,
   _memoryStats,
+  _generateProjection,
 } = require('../../src/commands/memory');
 const { evaluateDecision } = require('../../src/system1/decision_engine');
 const { collectAndRankEvidence } = require('../../src/system1/evidence_engine');
@@ -181,7 +201,7 @@ describe('Tribunal Kit: Long-Run Lifecycle, State Continuity & Recovery Protocol
         previous_state: null,
       });
       await validateCandidateAgainstCorpus(candA, [{ name: 't1', run: async () => true }]);
-      approveCandidate(candA, 'Reviewer One', tmpAgentDir);
+      approveCandidate(candA, 'Reviewer One', tmpAgentDir, signCandApproval(candA, 'Reviewer One', tmpAgentDir));
       promoteCandidate(candA, tmpAgentDir);
 
       let active = JSON.parse(fs.readFileSync(activePath, 'utf8'));
@@ -199,7 +219,7 @@ describe('Tribunal Kit: Long-Run Lifecycle, State Continuity & Recovery Protocol
         previous_state: { doc_reviewers: 1 },
       });
       await validateCandidateAgainstCorpus(candB, [{ name: 't2', run: async () => true }]);
-      approveCandidate(candB, 'Reviewer Two', tmpAgentDir);
+      approveCandidate(candB, 'Reviewer Two', tmpAgentDir, signCandApproval(candB, 'Reviewer Two', tmpAgentDir));
       promoteCandidate(candB, tmpAgentDir);
 
       active = JSON.parse(fs.readFileSync(activePath, 'utf8'));
@@ -239,7 +259,7 @@ describe('Tribunal Kit: Long-Run Lifecycle, State Continuity & Recovery Protocol
         evidence_type: 'DETERMINISTIC_TELEMETRY',
       });
       await validateCandidateAgainstCorpus(cand1, [{ name: 'test1', run: async () => true }]);
-      approveCandidate(cand1, 'Lead 1', tmpAgentDir);
+      approveCandidate(cand1, 'Lead 1', tmpAgentDir, signCandApproval(cand1, 'Lead 1', tmpAgentDir));
 
       // Create Candidate Branch 2 (same parent, alternative change)
       const cand2 = createCandidateFromOutcome({
@@ -251,7 +271,7 @@ describe('Tribunal Kit: Long-Run Lifecycle, State Continuity & Recovery Protocol
         evidence_type: 'DETERMINISTIC_TELEMETRY',
       });
       await validateCandidateAgainstCorpus(cand2, [{ name: 'test2', run: async () => true }]);
-      approveCandidate(cand2, 'Lead 2', tmpAgentDir);
+      approveCandidate(cand2, 'Lead 2', tmpAgentDir, signCandApproval(cand2, 'Lead 2', tmpAgentDir));
 
       // Promote Branch 1
       promoteCandidate(cand1, tmpAgentDir);
@@ -283,7 +303,7 @@ describe('Tribunal Kit: Long-Run Lifecycle, State Continuity & Recovery Protocol
         evidence_type: 'VERIFIED_TEST_RESULT',
       });
       await validateCandidateAgainstCorpus(cand, [{ name: 't', run: async () => true }]);
-      approveCandidate(cand, 'Admin', tmpAgentDir);
+      approveCandidate(cand, 'Admin', tmpAgentDir, signCandApproval(cand, 'Admin', tmpAgentDir));
       promoteCandidate(cand, tmpAgentDir);
 
       // Replay promotion
@@ -302,7 +322,7 @@ describe('Tribunal Kit: Long-Run Lifecycle, State Continuity & Recovery Protocol
         evidence_type: 'VERIFIED_TEST_RESULT',
       });
       await validateCandidateAgainstCorpus(cand, [{ name: 't', run: async () => true }]);
-      approveCandidate(cand, 'Admin', tmpAgentDir);
+      approveCandidate(cand, 'Admin', tmpAgentDir, signCandApproval(cand, 'Admin', tmpAgentDir));
       promoteCandidate(cand, tmpAgentDir);
       rollbackCandidate(cand.candidate_id, tmpAgentDir);
 
@@ -332,31 +352,116 @@ describe('Tribunal Kit: Long-Run Lifecycle, State Continuity & Recovery Protocol
       expect(tmpFiles).toHaveLength(0);
     });
 
-    test('Corrupted state recovery: Memory loadIndex safely recovers from corrupt index file', () => {
+    test('Corrupted state recovery: Stage 1E fail-closed memory preserves malformed/unreadable index without silent overwrite', () => {
       const memDir = path.join(tmpAgentDir, 'history', 'memory');
       const indexPath = path.join(memDir, '.memory.idx');
+      const projPath = path.join(memDir, 'MEMORY.md');
 
-      // Write corrupt partial JSON (simulating mid-write power loss or hard SIGKILL)
-      fs.writeFileSync(
-        indexPath,
-        '{"version": 1, "entries": [{"id": 1, "content": "partially writt...',
-        'utf8',
-      );
+      const sha256File = filePath =>
+        crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 
-      // stats and recall should recover with clean baseline without crashing
+      const assertNoResidueOrProjectionChange = baselineProjHash => {
+        const entries = fs.readdirSync(memDir);
+        expect(entries.filter(f => f.endsWith('.tmp') || f.endsWith('.lock'))).toEqual([]);
+        expect(sha256File(projPath)).toBe(baselineProjHash);
+      };
+
+      fs.writeFileSync(projPath, '# Preserved Projection\n', 'utf8');
+      const projHash = sha256File(projPath);
+
+      // 1. Corrupt partial JSON: explicit diagnostics + exact byte-for-byte preservation + zero side effects
+      const corruptBytes = '{"version": 1, "entries": [{"id": 1, "content": "partially writt...';
+      fs.writeFileSync(indexPath, corruptBytes, 'utf8');
+      const corruptHash = sha256File(indexPath);
+
+      expect(() => _memoryStats(tmpAgentDir)).toThrow(/Corrupted memory index/);
+      expect(() => _memoryRecall(tmpAgentDir, 'partially', 500)).toThrow(/Corrupted memory index/);
+      expect(() => _memoryGc(tmpAgentDir)).toThrow(/Corrupted memory index/);
+      expect(() => _generateProjection(tmpAgentDir)).toThrow(/Corrupted memory index/);
+      expect(() =>
+        _memoryStore(
+          tmpAgentDir,
+          'semantic',
+          'Must not overwrite corrupt index',
+          ['recovery'],
+          null,
+        ),
+      ).toThrow(/Corrupted memory index/);
+
+      expect(sha256File(indexPath)).toBe(corruptHash);
+      expect(fs.readFileSync(indexPath, 'utf8')).toBe(corruptBytes);
+      assertNoResidueOrProjectionChange(projHash);
+
+      // 2. Invalid schema payloads: valid JSON rejecting wrong top-level/entries shape without modifying bytes
+      for (const badSchema of ['[]', '{}', '{"version":1,"entries":"bad"}', '{"version":1,"entries":{}}', 'null', '123', '"str"']) {
+        fs.writeFileSync(indexPath, badSchema, 'utf8');
+        const schemaHash = sha256File(indexPath);
+
+        expect(() => _memoryStats(tmpAgentDir)).toThrow(/Invalid memory index schema/);
+        expect(() => _memoryRecall(tmpAgentDir, 'bad', 500)).toThrow(/Invalid memory index schema/);
+        expect(() => _memoryGc(tmpAgentDir)).toThrow(/Invalid memory index schema/);
+        expect(() => _generateProjection(tmpAgentDir)).toThrow(/Invalid memory index schema/);
+        expect(() =>
+          _memoryStore(tmpAgentDir, 'semantic', 'Should fail schema', ['schema'], null),
+        ).toThrow(/Invalid memory index schema/);
+
+        expect(sha256File(indexPath)).toBe(schemaHash);
+        assertNoResidueOrProjectionChange(projHash);
+      }
+
+      // 3. Unreadable file handling: EISDIR + non-ENOENT EACCES must fail closed without mutation
+      fs.rmSync(indexPath, { force: true });
+      fs.mkdirSync(indexPath, { recursive: true });
+      expect(() => _memoryStats(tmpAgentDir)).toThrow(/Failed to read memory index/);
+      expect(() =>
+        _memoryStore(tmpAgentDir, 'semantic', 'Should fail on EISDIR', ['eisdir'], null),
+      ).toThrow(/Failed to read memory index/);
+      expect(fs.statSync(indexPath).isDirectory()).toBe(true);
+      assertNoResidueOrProjectionChange(projHash);
+      fs.rmSync(indexPath, { recursive: true, force: true });
+
+      const validSeed = JSON.stringify({ version: 1, entries: [], next_id: 1 });
+      fs.writeFileSync(indexPath, validSeed, 'utf8');
+      const validSeedHash = sha256File(indexPath);
+      const origReadFileSync = fs.readFileSync;
+      const readSpy = jest.spyOn(fs, 'readFileSync').mockImplementation((target, ...rest) => {
+        if (path.resolve(String(target)) === path.resolve(indexPath)) {
+          const e = new Error('permission denied');
+          e.code = 'EACCES';
+          throw e;
+        }
+        return origReadFileSync.call(fs, target, ...rest);
+      });
+      try {
+        expect(() => _memoryStats(tmpAgentDir)).toThrow(/Failed to read memory index/);
+        expect(() =>
+          _memoryStore(tmpAgentDir, 'semantic', 'Should fail on EACCES', ['eacces'], null),
+        ).toThrow(/Failed to read memory index/);
+      } finally {
+        readSpy.mockRestore();
+      }
+      expect(sha256File(indexPath)).toBe(validSeedHash);
+      assertNoResidueOrProjectionChange(projHash);
+
+      // 4. Genuine missing index (ENOENT): safe initialization on read & store
+      fs.rmSync(indexPath, { force: true });
       const stats = _memoryStats(tmpAgentDir);
       expect(stats.total).toBe(0);
       expect(stats.capacity).toBe(500);
+      expect(fs.existsSync(indexPath)).toBe(false);
 
-      // Storing new memory overwrites corrupt state cleanly
       const res = _memoryStore(
         tmpAgentDir,
         'semantic',
-        'Fresh memory post recovery',
+        'Fresh memory when index genuinely missing',
         ['recovery'],
         null,
       );
       expect(res.id).toBe(1);
+      expect(fs.existsSync(indexPath)).toBe(true);
+      const afterInit = _memoryStats(tmpAgentDir);
+      expect(afterInit.total).toBe(1);
+      expect(fs.readdirSync(memDir).filter(f => f.endsWith('.tmp') || f.endsWith('.lock'))).toEqual([]);
     });
   });
 
@@ -405,7 +510,8 @@ describe('Tribunal Kit: Long-Run Lifecycle, State Continuity & Recovery Protocol
 
         // 2. Evidence Gathering
         const evidence = await collectAndRankEvidence({
-          cwd: process.cwd(),
+          cwd: path.resolve(__dirname, '../..'),
+          repoRoot: path.resolve(__dirname, '../..'),
           changedFiles: ['package.json'],
           diff: '+ "test": true',
         });

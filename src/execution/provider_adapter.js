@@ -17,7 +17,199 @@
 
 const http = require('http');
 const https = require('https');
+const crypto = require('crypto');
 const { URL } = require('url');
+
+const EXECUTION_MODES = Object.freeze({
+  LIVE_VERIFIED: 'LIVE_VERIFIED',
+  LOCAL_TRANSPORT: 'LOCAL_TRANSPORT',
+  MOCK_SIMULATED: 'MOCK_SIMULATED',
+  DRY_RUN: 'DRY_RUN',
+  FIXTURE_REPLAY: 'FIXTURE_REPLAY',
+  SANDBOX_EVALUATION: 'SANDBOX_EVALUATION',
+  UNCONFIGURED: 'UNCONFIGURED',
+  HEURISTIC_FALLBACK: 'HEURISTIC_FALLBACK',
+});
+
+const AUTHORITATIVE_EXECUTION_MODES = new Set([
+  EXECUTION_MODES.LIVE_VERIFIED,
+]);
+
+const CLOUD_API_KEY_ENV_NAMES = Object.freeze({
+  anthropic: 'ANTHROPIC_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+});
+
+// Unforgeable module-private WeakMap registries (cannot be spoofed by plain JSON fields)
+const TRUSTED_PROVIDER_STATE = new WeakMap();
+const TRUSTED_PROVIDER_DISPATCHES = new WeakMap();
+const TRUSTED_REVIEW_RESULTS = new WeakMap();
+const TRUSTED_REVIEW_RUNS = new WeakMap();
+
+function _sha256(val) {
+  return crypto.createHash('sha256').update(typeof val === 'string' ? val : JSON.stringify(val || ''), 'utf8').digest('hex');
+}
+
+function computeReviewResultIntegrityDigest(resObj) {
+  if (!resObj || typeof resObj !== 'object') return null;
+  const p = resObj.provenance && typeof resObj.provenance === 'object' ? resObj.provenance : {};
+  return _sha256(
+    JSON.stringify({
+      reviewerId: resObj.reviewerId || resObj.reviewer || null,
+      verdict: resObj.verdict || null,
+      confidence: typeof resObj.confidence === 'number' ? resObj.confidence : null,
+      findings: Array.isArray(resObj.findings) ? resObj.findings : [],
+      error: resObj.error || null,
+      provider: resObj.provider || null,
+      executionMode: resObj.executionMode || null,
+      authoritative: Boolean(resObj.authoritative),
+      provenance: {
+        reviewRunId: p.reviewRunId || null,
+        reviewerRunId: p.reviewerRunId || null,
+        decisionId: p.decisionId || null,
+        reviewer: p.reviewer || null,
+        inputHash: p.inputHash || null,
+        outputHash: p.outputHash || null,
+        candidateDigest: p.candidateDigest || null,
+      },
+    }),
+  );
+}
+
+function getTrustedProviderState(adapter) {
+  return adapter && typeof adapter === 'object' ? TRUSTED_PROVIDER_STATE.get(adapter) || null : null;
+}
+
+function sealReviewedResult(resultObj, ctx = {}) {
+  const { adapter, dispatchResponse, candidateDigest = null } = ctx || {};
+  const adapterState = getTrustedProviderState(adapter);
+  const dispatchState =
+    dispatchResponse && typeof dispatchResponse === 'object'
+      ? TRUSTED_PROVIDER_DISPATCHES.get(dispatchResponse) || null
+      : null;
+
+  if (!adapterState || !dispatchState || dispatchState.adapter !== adapter) {
+    throw new Error(
+      'ERR_UNAUTHORIZED_REVIEW_REGISTRATION: Cannot register review result without an authentic ProviderAdapter dispatch response.',
+    );
+  }
+  if (!resultObj || typeof resultObj !== 'object') {
+    throw new Error('ERR_UNAUTHORIZED_REVIEW_REGISTRATION: Review result must be an object.');
+  }
+  const prov = resultObj.provenance && typeof resultObj.provenance === 'object' ? resultObj.provenance : {};
+  if (prov.outputHash !== dispatchState.responseHash) {
+    throw new Error(
+      'ERR_UNAUTHORIZED_REVIEW_REGISTRATION: Review result outputHash does not match dispatched provider payload.',
+    );
+  }
+
+  const effectiveAuthoritative = Boolean(
+    adapterState.authoritative &&
+      AUTHORITATIVE_EXECUTION_MODES.has(adapterState.executionMode) &&
+      dispatchState.transportVerified &&
+      resultObj.verdict !== 'ERROR' &&
+      !dispatchState.error,
+  );
+
+  const meta = Object.freeze({
+    executionMode: adapterState.executionMode,
+    provider: adapterState.provider,
+    endpointTrust: adapterState.endpointTrust,
+    authoritative: effectiveAuthoritative,
+    transportVerified: dispatchState.transportVerified,
+    executionProvenanceAuthenticated: true,
+    claimCorrectnessVerified: false,
+    governanceAuthorized: false,
+    reviewRunId: prov.reviewRunId || null,
+    inputHash: prov.inputHash || null,
+    outputHash: prov.outputHash || null,
+    candidateDigest: candidateDigest || prov.candidateDigest || null,
+    integrityDigest: computeReviewResultIntegrityDigest(resultObj),
+  });
+  TRUSTED_REVIEW_RESULTS.set(resultObj, meta);
+  return meta;
+}
+
+function getTrustedReviewResult(resultObj) {
+  if (!resultObj || typeof resultObj !== 'object') return null;
+  const trusted = TRUSTED_REVIEW_RESULTS.get(resultObj) || null;
+  if (!trusted) return null;
+  if (computeReviewResultIntegrityDigest(resultObj) !== trusted.integrityDigest) {
+    return null;
+  }
+  return trusted;
+}
+
+function sealReviewRun(runObj, ctx = {}) {
+  if (!runObj || typeof runObj !== 'object' || !Array.isArray(runObj.results) || runObj.results.length === 0) {
+    throw new Error(
+      'ERR_UNAUTHORIZED_REVIEW_REGISTRATION: Review run must contain sealed reviewer results.',
+    );
+  }
+  const memberTrusts = runObj.results.map(r => getTrustedReviewResult(r));
+  if (memberTrusts.some(t => !t || !t.executionProvenanceAuthenticated)) {
+    throw new Error(
+      'ERR_UNAUTHORIZED_REVIEW_REGISTRATION: Review run contains unverified, cloned, or tampered reviewer results.',
+    );
+  }
+  const allAuthoritative = memberTrusts.every(
+    t => t.authoritative && AUTHORITATIVE_EXECUTION_MODES.has(t.executionMode),
+  );
+  const allTransportVerified = memberTrusts.every(t => t.transportVerified);
+  const first = memberTrusts[0];
+  const candidateDigest = ctx?.candidateDigest || first.candidateDigest || null;
+  if (candidateDigest && memberTrusts.some(t => t.candidateDigest && t.candidateDigest !== candidateDigest)) {
+    throw new Error(
+      'ERR_UNAUTHORIZED_REVIEW_REGISTRATION: Candidate digest mismatch across reviewer results.',
+    );
+  }
+  const runExecutionMode = allAuthoritative
+    ? first.executionMode
+    : memberTrusts.some(t => t.executionMode === EXECUTION_MODES.MOCK_SIMULATED)
+      ? EXECUTION_MODES.MOCK_SIMULATED
+      : memberTrusts.some(t => t.executionMode === EXECUTION_MODES.UNCONFIGURED)
+        ? EXECUTION_MODES.UNCONFIGURED
+        : first.executionMode;
+
+  const meta = Object.freeze({
+    reviewRunId: runObj.reviewRunId || first.reviewRunId || null,
+    executionMode: runExecutionMode,
+    provider: first.provider || null,
+    endpointTrust: first.endpointTrust || 'NONE',
+    authoritative: allAuthoritative,
+    transportVerified: allTransportVerified,
+    executionProvenanceAuthenticated: true,
+    claimCorrectnessVerified: false,
+    governanceAuthorized: false,
+    candidateDigest,
+  });
+  TRUSTED_REVIEW_RUNS.set(runObj, meta);
+  return meta;
+}
+
+function registerTrustedReviewResult() {
+  throw new Error(
+    'ERR_UNAUTHORIZED_REVIEW_REGISTRATION: Direct review result registration is disabled; use verified ProviderAdapter dispatch.',
+  );
+}
+
+function registerTrustedReviewRun() {
+  throw new Error(
+    'ERR_UNAUTHORIZED_REVIEW_REGISTRATION: Direct review run registration is disabled; use verified ProviderAdapter dispatch.',
+  );
+}
+
+function getTrustedReviewRun(runObj) {
+  if (!runObj || typeof runObj !== 'object' || !Array.isArray(runObj.results)) return null;
+  const trusted = TRUSTED_REVIEW_RUNS.get(runObj) || null;
+  if (!trusted) return null;
+  if (runObj.results.length === 0 || !runObj.results.every(r => getTrustedReviewResult(r))) {
+    return null;
+  }
+  return trusted;
+}
 
 /**
  * Scrubs sensitive keys and authorization tokens from strings.
@@ -294,18 +486,111 @@ class ProviderAdapter {
    * @param {number} [options.maxRetries=2] - Automatic retries on transient errors
    * @param {number} [options.retryDelayMs=100] - Base delay for exponential backoff
    * @param {Function} [options.mockHandler] - For deterministic test mocking
+   * @param {boolean} [options.allowMock=false] - Explicit opt-in for non-authoritative mock mode
    */
   constructor(options = {}) {
-    const reqProvider = options.provider ? options.provider.toLowerCase() : null;
-    const detected = detectProviderConfig(reqProvider) || {};
-    this.provider = reqProvider || detected.provider || 'mock';
-    this.apiKey = options.apiKey !== undefined ? options.apiKey : detected.apiKey || null;
-    this.defaultModel = options.model || detected.model || 'default-model';
-    this.baseUrl = options.baseUrl || detected.baseUrl || null;
+    const reqProvider = options.provider ? String(options.provider).trim().toLowerCase() : null;
+    const hasMockHandler = typeof options.mockHandler === 'function';
+    const isExplicitMock = reqProvider === 'mock' || hasMockHandler;
+    const detected = isExplicitMock ? null : detectProviderConfig(reqProvider);
+
+    let effectiveProvider = null;
+    let apiKey = null;
+    let defaultModel = options.model || null;
+    let baseUrl = options.baseUrl || null;
+    let executionMode = EXECUTION_MODES.UNCONFIGURED;
+    let endpointTrust = 'NONE';
+    let authoritative = false;
+    let mockOptInError = null;
+
+    if (isExplicitMock) {
+      effectiveProvider = 'mock';
+      defaultModel = options.model || 'mock-model';
+      executionMode = EXECUTION_MODES.MOCK_SIMULATED;
+      endpointTrust = 'MOCK';
+      authoritative = false;
+      if (reqProvider === 'mock' && !hasMockHandler && options.allowMock !== true) {
+        mockOptInError = 'ERR_MOCK_OPT_IN_REQUIRED: Explicit allowMock: true or mockHandler is required for mock execution.';
+      }
+    } else if (reqProvider) {
+      effectiveProvider = reqProvider;
+      apiKey = options.apiKey !== undefined ? options.apiKey : detected?.apiKey || null;
+      defaultModel = options.model || detected?.model || 'default-model';
+      baseUrl = options.baseUrl || detected?.baseUrl || null;
+
+      if (reqProvider === 'local' || reqProvider === 'ollama' || reqProvider === 'vllm') {
+        executionMode = EXECUTION_MODES.LOCAL_TRANSPORT;
+        endpointTrust = 'LOCAL_HTTP';
+        authoritative = false;
+      } else if (CLOUD_API_KEY_ENV_NAMES[reqProvider]) {
+        if (apiKey && !baseUrl) {
+          executionMode = EXECUTION_MODES.LIVE_VERIFIED;
+          endpointTrust = 'CLOUD_VENDOR_HTTPS';
+          authoritative = true;
+        } else if (apiKey && baseUrl) {
+          executionMode = EXECUTION_MODES.LOCAL_TRANSPORT;
+          endpointTrust = 'CUSTOM_ENDPOINT';
+          authoritative = false;
+        } else {
+          executionMode = EXECUTION_MODES.UNCONFIGURED;
+          endpointTrust = 'NONE';
+          authoritative = false;
+        }
+      } else {
+        executionMode = EXECUTION_MODES.UNCONFIGURED;
+        endpointTrust = 'NONE';
+        authoritative = false;
+      }
+    } else if (detected && detected.provider) {
+      effectiveProvider = detected.provider;
+      apiKey = options.apiKey !== undefined ? options.apiKey : detected.apiKey || null;
+      defaultModel = options.model || detected.model || 'default-model';
+      baseUrl = options.baseUrl || detected.baseUrl || null;
+
+      if (
+        effectiveProvider === 'local' ||
+        effectiveProvider === 'ollama' ||
+        effectiveProvider === 'vllm'
+      ) {
+        executionMode = EXECUTION_MODES.LOCAL_TRANSPORT;
+        endpointTrust = 'LOCAL_HTTP';
+        authoritative = false;
+      } else if (apiKey && !baseUrl) {
+        executionMode = EXECUTION_MODES.LIVE_VERIFIED;
+        endpointTrust = 'CLOUD_VENDOR_HTTPS';
+        authoritative = true;
+      } else if (apiKey && baseUrl) {
+        executionMode = EXECUTION_MODES.LOCAL_TRANSPORT;
+        endpointTrust = 'CUSTOM_ENDPOINT';
+        authoritative = false;
+      }
+    }
+
+    this.provider = effectiveProvider;
+    this.apiKey = apiKey;
+    this.defaultModel = defaultModel;
+    this.baseUrl = baseUrl;
     this.timeoutMs = options.timeoutMs || 30000;
     this.maxRetries = options.maxRetries !== undefined ? options.maxRetries : 2;
     this.retryDelayMs = options.retryDelayMs || 100;
     this.mockHandler = options.mockHandler || null;
+    this.allowMock = options.allowMock === true;
+    this.executionMode = executionMode;
+    this.endpointTrust = endpointTrust;
+    this.authoritative = authoritative;
+
+    TRUSTED_PROVIDER_STATE.set(
+      this,
+      Object.freeze({
+        provider: effectiveProvider,
+        executionMode,
+        endpointTrust,
+        authoritative,
+        isMock: executionMode === EXECUTION_MODES.MOCK_SIMULATED,
+        configured: executionMode !== EXECUTION_MODES.UNCONFIGURED,
+        mockOptInError,
+      }),
+    );
   }
 
   /**
@@ -425,6 +710,114 @@ class ProviderAdapter {
    * }>}
    */
   async sendReviewPrompt(request = {}) {
+    const trusted = getTrustedProviderState(this) || {
+      provider: null,
+      executionMode: EXECUTION_MODES.UNCONFIGURED,
+      endpointTrust: 'NONE',
+      authoritative: false,
+      isMock: false,
+      configured: false,
+      mockOptInError: null,
+    };
+
+    const effectiveModel = request.model || this.defaultModel || 'unknown';
+    const promptHash = _sha256(request.prompt || '');
+
+    if (!trusted.configured || trusted.executionMode === EXECUTION_MODES.UNCONFIGURED) {
+      const envKeyName = trusted.provider ? CLOUD_API_KEY_ENV_NAMES[trusted.provider] : null;
+      const msg = envKeyName
+        ? `ERR_PROVIDER_UNCONFIGURED: MISSING_API_KEY: ${envKeyName} is not set.`
+        : 'ERR_PROVIDER_UNCONFIGURED: No LLM provider configured or detected. Silent mock fallback is disabled.';
+      const unconfRes = {
+        text: null,
+        verdict: 'ERROR',
+        provider: trusted.provider,
+        model: effectiveModel,
+        inputTokens: 'UNAVAILABLE',
+        outputTokens: 'UNAVAILABLE',
+        totalTokens: 'UNAVAILABLE',
+        latencyMs: 0,
+        error: msg,
+        executionMode: EXECUTION_MODES.UNCONFIGURED,
+        endpointTrust: 'NONE',
+        transportVerified: false,
+        authoritative: false,
+      };
+      TRUSTED_PROVIDER_DISPATCHES.set(
+        unconfRes,
+        Object.freeze({
+          adapter: this,
+          providerIdentity: trusted.provider,
+          endpointTrust: 'NONE',
+          executionMode: EXECUTION_MODES.UNCONFIGURED,
+          transportVerified: false,
+          promptHash,
+          responseHash: _sha256(''),
+          error: msg,
+        }),
+      );
+      return unconfRes;
+    }
+
+    if (trusted.mockOptInError) {
+      const errRes = {
+        text: null,
+        verdict: 'ERROR',
+        provider: 'mock',
+        model: effectiveModel,
+        inputTokens: 'UNAVAILABLE',
+        outputTokens: 'UNAVAILABLE',
+        totalTokens: 'UNAVAILABLE',
+        latencyMs: 0,
+        error: trusted.mockOptInError,
+        executionMode: EXECUTION_MODES.MOCK_SIMULATED,
+        endpointTrust: 'MOCK',
+        transportVerified: false,
+        authoritative: false,
+      };
+      TRUSTED_PROVIDER_DISPATCHES.set(
+        errRes,
+        Object.freeze({
+          adapter: this,
+          providerIdentity: 'mock',
+          endpointTrust: 'MOCK',
+          executionMode: EXECUTION_MODES.MOCK_SIMULATED,
+          transportVerified: false,
+          promptHash,
+          responseHash: _sha256(''),
+          error: trusted.mockOptInError,
+        }),
+      );
+      return errRes;
+    }
+
+    const res = await this._executeProviderDispatch(request, trusted);
+    const transportVerified = Boolean(!res.error && !trusted.isMock);
+    const finalRes = {
+      ...res,
+      provider: trusted.isMock ? 'mock' : trusted.provider || res.provider || null,
+      executionMode: trusted.executionMode,
+      endpointTrust: trusted.endpointTrust || 'NONE',
+      transportVerified,
+      authoritative: Boolean(trusted.authoritative && !res.error),
+    };
+    TRUSTED_PROVIDER_DISPATCHES.set(
+      finalRes,
+      Object.freeze({
+        adapter: this,
+        providerIdentity: finalRes.provider,
+        endpointTrust: finalRes.endpointTrust,
+        executionMode: trusted.executionMode,
+        transportVerified,
+        promptHash,
+        responseHash: _sha256(res?.text || ''),
+        error: res?.error || null,
+      }),
+    );
+    return finalRes;
+  }
+
+  async _executeProviderDispatch(request = {}, trusted = {}) {
     const start = Date.now();
     const model = request.model || this.defaultModel;
     const timeoutMs = request.timeoutMs || this.timeoutMs;
@@ -439,8 +832,8 @@ class ProviderAdapter {
       return scrubSecrets(msg, [this.apiKey]);
     };
 
-    // 1. Mock Provider Execution
-    if (this.provider === 'mock' || this.mockHandler) {
+    // 1. Mock Provider Execution (explicit non-authoritative test/dry-run mode)
+    if (trusted.isMock) {
       try {
         if (signal && signal.aborted) {
           throw new Error('LLM_ABORTED: Request was cancelled by caller signal.');
@@ -966,9 +1359,18 @@ class ProviderAdapter {
 
 module.exports = {
   ProviderAdapter,
+  EXECUTION_MODES,
+  AUTHORITATIVE_EXECUTION_MODES,
   detectDefaultProvider,
   httpsPost,
   sendHttpRequest,
   scrubSecrets,
   isTransientError,
+  getTrustedProviderState,
+  sealReviewedResult,
+  sealReviewRun,
+  registerTrustedReviewResult,
+  getTrustedReviewResult,
+  registerTrustedReviewRun,
+  getTrustedReviewRun,
 };

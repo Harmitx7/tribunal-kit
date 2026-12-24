@@ -1,12 +1,22 @@
 use crate::commands::telemetry::TelemetrySummary;
 use anyhow::{Context, Result};
+use std::path::Path;
 
 pub fn generate_heatmap(repo_path: &str) -> Result<String> {
     let summary_json = crate::commands::telemetry::summarize_telemetry(repo_path)
         .context("Failed to get telemetry summary")?;
+    render_heatmap_from_summary(&summary_json)
+}
 
+pub fn generate_heatmap_in_root(root: &Path, repo_path: &str) -> Result<String> {
+    let summary_json = crate::commands::telemetry::summarize_telemetry_in_root(root, repo_path)
+        .context("Failed to get telemetry summary")?;
+    render_heatmap_from_summary(&summary_json)
+}
+
+fn render_heatmap_from_summary(summary_json: &str) -> Result<String> {
     let summary: TelemetrySummary =
-        serde_json::from_str(&summary_json).context("Failed to parse telemetry summary")?;
+        serde_json::from_str(summary_json).context("Failed to parse telemetry summary")?;
 
     let mut out = String::new();
     out.push_str(
@@ -81,7 +91,7 @@ mod tests {
         let temp_dir = std::env::temp_dir().join(format!("heatmap_empty_{}", std::process::id()));
         fs::create_dir_all(&temp_dir).unwrap();
 
-        let res_json = generate_heatmap(temp_dir.to_str().unwrap()).unwrap();
+        let res_json = generate_heatmap_in_root(&temp_dir, ".").unwrap();
         let res: serde_json::Value = serde_json::from_str(&res_json).unwrap();
 
         assert_eq!(res["success"], true);
@@ -89,6 +99,10 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("No telemetry data found"));
+        assert!(
+            !temp_dir.join(".tribunal").exists(),
+            "Heatmap must not create .tribunal/telemetry on empty repo"
+        );
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -107,13 +121,28 @@ mod tests {
         )
         .unwrap();
 
-        let res_json = generate_heatmap(temp_dir.to_str().unwrap()).unwrap();
+        let res_json = generate_heatmap_in_root(&temp_dir, ".").unwrap();
         let res: serde_json::Value = serde_json::from_str(&res_json).unwrap();
 
         assert_eq!(res["success"], true);
         let out = res["ansi_output"].as_str().unwrap();
         assert!(out.contains("backend-specialist"));
         assert!(out.contains("50.0%"));
+        assert!(
+            !telemetry_dir.join("summary.json").exists(),
+            "Heatmap must not write summary.json on display"
+        );
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_generate_heatmap_rejects_escape() {
+        let temp_dir = std::env::temp_dir().join(format!("heatmap_sec_{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        assert!(generate_heatmap(temp_dir.to_str().unwrap()).is_err());
+        assert!(generate_heatmap_in_root(&temp_dir, "../outside").is_err());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

@@ -1,8 +1,8 @@
 ---
 name: component-test-strategy
-description: 'Use when authoring resilient component tests with Testing Library and Vitest, testing user interactions over implementation details, and avoiding DOM query traps.'
+description: 'Authors resilient unit and component tests with Testing Library and Vitest/Jest, prioritizing accessible role queries, realistic user-event flows, and service-level mocks.'
 version: 1.0.0
-last-updated: 2026-10-27
+last-updated: 2026-12-21
 skills:
   - testing-patterns
   - webapp-testing
@@ -11,157 +11,102 @@ tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/test_runner.js
 inputs:
-  task: 'string'
-  target_file: 'string'
+  component_path: 'string'
+  target_test_file: 'string'
 outputs:
-  result: 'string'
-  verification_status: 'boolean'
+  test_code: 'string'
+  verification_status: 'string'
 trigger:
-  - 'component test strategy'
-  - 'react testing library test'
-  - 'component testing vitest'
-  - 'user event testing'
-  - 'testing library query priority'
-  - 'ui component testing'
+  - 'component test'
+  - 'testing library'
+  - 'vitest component'
+  - 'user-event test'
+  - 'react component test'
 ---
 
-# Component Testing & User-Event Strategy
+# Component Test Strategy — Behavioral UI Verification
 
-## Mandatory Pre-Flight Context Inspection
-
-Before reading, generating, or refactoring code in the `component-test-strategy` domain, inspect these 5 critical parameters:
-
-1. **System Boundaries & Dependencies**: Confirm accessible query priority order: `getByRole` > `getByLabelText` > `getByText` > `getByTestId`
-2. **Runtime Context & Platform Invariants**: Verify user interactions use `userEvent.setup()` over outdated `fireEvent`
-3. **Execution Guardrails**: Ensure asynchronous state changes are asserted using `findBy*` or `waitFor`
-4. **Validation & Type Contracts**: Check that component mock boundaries are established at network/service level, not internal hook level
-5. **Observability & Proof of Execution**: Confirm unmounted component cleanup in `afterEach` to prevent DOM pollution
+Write maintainable UI component tests that verify observable user outcomes, accessible semantics, and edge-case state transitions without coupling to internal hooks or CSS class names.
 
 ## Activation Boundaries
 
-- **Activate when:** Use when authoring resilient component tests with Testing Library and Vitest, testing user interactions over implementation details, and avoiding DOM query traps.
-- **DO NOT activate when:** The task falls outside the `component-test-strategy` domain or is managed by a different dedicated specialist agent.
+- **Activate for:** Testing React/Vue/Svelte/DOM components in jsdom/happy-dom/browser component runners with Testing Library (`@testing-library/react`, `@testing-library/user-event`) and Vitest/Jest.
+- **DO NOT activate for:** Multi-page browser E2E flows, network routing across real routes, or visual viewport overflow checks (use `playwright-best-practices` or `playwright-ai-e2e`).
 
-## 🔁 Multi-Pass Execution Protocol
+## Pre-Flight Dependency Check
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+Inspect `package.json` and existing test configs (`vitest.config.*`, `jest.config.*`, test setup files) before writing imports. Match the repo's exact test runner (`vitest` vs `jest`), assertion matchers (`@testing-library/jest-dom`), and cleanup setup.
 
----
+## Query & Interaction Rules
 
-## 🛠️ Technical Architecture & Reference Recipes
+### 1. Accessible Query Priority
 
-## 2026 Invariants
+Choose queries in strict user-visibility order:
 
-1. **The more your tests resemble the way your software is used, the more confidence they can give you.**: The more your tests resemble the way your software is used, the more confidence they can give you.
-2. **Query elements by accessible roles (getByRole('button', { name**: /submit/i })) to simultaneously test functionality and accessibility.
-3. **Never test internal component state (wrapper.state()) or private methods**: test rendered output and emitted events.
-4. **Always use @testing-library/user-event for clicks and typing**: it accurately simulates mouse moves, focus, keydowns, and blur.
+1. `getByRole('button', { name: /save changes/i })` — verifies role, accessible name, and interactivity simultaneously.
+2. `getByLabelText` / `getByPlaceholderText` — for labeled form controls when role alone is ambiguous.
+3. `getByText` — for non-interactive status, headings, or helper copy.
+4. `getByTestId` — last resort only for elements without meaningful accessible text/roles (never as the default).
+5. **Avoid** `container.querySelector('.class')`, `.state()`, or internal component instance assertions.
 
-## Hallucination Traps (Read First)
+### 2. Realistic Events with `userEvent.setup()`
 
-❌ Querying elements by CSS classes (container.querySelector('.submit-btn')) → ✅ Query by accessible role: screen.getByRole('button', { name: /submit/i })
-❌ Using fireEvent.click(btn) which bypasses disabled checks → ✅ Use await user.click(btn) which respects disabled state
-❌ Wrapping entire test blocks in await waitFor(() => ...) → ✅ Use await screen.findByRole(...) for async elements
-❌ Mocking child components prematurely → ✅ Render full component trees unless testing heavy third-party integrations (e.g. Google Maps, Canvas)
+- Always instantiate `const user = userEvent.setup()` inside each test (or helper) before `render(...)`.
+- Prefer `await user.click(...)`, `await user.type(...)`, and `await user.keyboard('{Escape}')` over `fireEvent.*`. `userEvent` respects `disabled`, focus transitions, pointer/key sequences, and `aria-disabled` behaviors that `fireEvent` bypasses.
 
----
+### 3. Deterministic Async Assertions
 
-### 1. Robust React Component Test with userEvent
+- Use `await screen.findByRole('alert')` for elements expected to appear asynchronously.
+- Keep `waitFor` callbacks strictly free of side effects (assertions only, no `user.click` inside `waitFor`).
+- Mock at the network/service boundary (`msw` or injected props/fetch mocks), not internal state hooks, so child composition stays verified.
 
-```typescript
+## Reference Component Test Pattern
+
+```tsx
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { LoginForm } from './LoginForm';
+import { vi, describe, it, expect } from 'vitest';
+import { InviteForm } from './InviteForm';
 
-describe('LoginForm Component', () => {
-  it('submits form with user inputs and handles async success', async () => {
+describe('InviteForm', () => {
+  it('validates email, disables repeat submits, and announces confirmation', async () => {
     const user = userEvent.setup();
-    const mockOnSubmit = vi.fn().mockResolvedValue({ success: true });
+    const onInvite = vi.fn().mockResolvedValue({ ok: true });
 
-    render(<LoginForm onSubmit={mockOnSubmit} />);
+    render(<InviteForm onInvite={onInvite} />);
 
-    // Accessible queries!
-    const emailInput = screen.getByRole('textbox', { name: /email address/i });
-    const passwordInput = screen.getByLabelText(/password/i);
-    const submitButton = screen.getByRole('button', { name: /sign in/i });
+    const email = screen.getByRole('textbox', { name: /work email/i });
+    const submit = screen.getByRole('button', { name: /send invite/i });
 
-    // Simulate realistic user typing and click
-    await user.type(emailInput, 'dev@example.com');
-    await user.type(passwordInput, 'Secret123!');
-    await user.click(submitButton);
+    await user.click(submit);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/enter a valid email/i);
+    expect(onInvite).not.toHaveBeenCalled();
 
-    // Verify loading state
-    expect(submitButton).toBeDisabled();
+    await user.type(email, 'ada@example.org');
+    await user.click(submit);
 
-    // Verify submission called with correct payload
-    expect(mockOnSubmit).toHaveBeenCalledWith({
-      email: 'dev@example.com',
-      password: 'Secret123!',
-    });
-
-    // Assert asynchronous success message appears in DOM
-    const successBanner = await screen.findByRole('alert');
-    expect(successBanner).toHaveTextContent(/welcome back/i);
+    expect(onInvite).toHaveBeenCalledWith({ email: 'ada@example.org' });
+    expect(await screen.findByRole('status')).toHaveTextContent(/invitation sent/i);
   });
 });
 ```
 
----
+## Edge-Case Coverage Matrix
 
-## Diagnostic Procedures & Verification Commands
+Every logic-bearing UI component test suite should cover:
 
-### Test Execution
+- **Happy path + disabled/pending state** during async submission.
+- **Validation & API rejection path** (inline `role="alert"` copy, input preserved for correction).
+- **Empty/null props & boundary inputs** (0 items, long labels, keyboard-only `Enter`/`Escape`).
+- **Cleanup & isolation** (reset `vi.restoreAllMocks()` / `cleanup()` between tests so timers and DOM nodes never leak).
 
-```bash
-npx vitest run src/components/LoginForm.spec.tsx
-```
+## Failure Handling & Honest Fallbacks
 
----
+- **Missing `@testing-library/user-event` or jsdom environment:** Check `package.json`; do not invent imports. Use the repo's installed test utilities or note the missing devDependency explicitly.
+- **JSDOM limitations (layout geometry, `getBoundingClientRect`, CSS hover/media queries):** Never assert layout overflow or computed visual contrast in JSDOM—flag those as requiring Playwright (`playwright-best-practices`).
 
-## 🚨 Edge-Case & Failure Mode Matrix
+## Verification Checklist
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
-
-## 🏛️ Tribunal Verification & Guardrails
-
-**Active Reviewers:** `test-engineer` · `qa-automation-engineer` · `logic-reviewer`
-**Slash Command:** `/review` or `/tribunal-full`
-
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Do tests follow behavioral GIVEN/WHEN/THEN specifications?
-✅ Are happy path, failure paths, and boundary conditions (0, null, max, unicode) covered?
-✅ Are test mocks isolated and reset between successive test cases?
-✅ Do E2E locators rely on stable ARIA attributes instead of brittle CSS selectors?
-✅ Did I verify test suite passes deterministically without flaky race conditions?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- Zero `fireEvent` where `userEvent` is available; zero CSS-class `querySelector` locators unless strictly justified.
+- Tests exercise loading, empty, error, and keyboard interaction paths.
+- Run the actual test file (`npx vitest run <file>` or `.agent/scripts/test_runner.js`) and report the exact pass/fail counts observed.

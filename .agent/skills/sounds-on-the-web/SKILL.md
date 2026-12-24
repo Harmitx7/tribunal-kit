@@ -1,158 +1,149 @@
 ---
 name: sounds-on-the-web
-description: 'Use when implementing, optimizing, and timing 60fps/120fps sounds on the web animations, transitions, gesture physics, and reduced-motion fallbacks.'
-version: 6.0.0
-last-updated: 2026-09-29
-skills:
-  - delight
-  - micro-interaction
-  - baseline-ui
-tools: Read, Grep, Glob, Bash, Edit, Write
-scripts-binding:
-  - .agent/scripts/lint_runner.js
-  - .agent/scripts/verify_all.js
-inputs:
-  task: 'string'
-  target_file: 'string'
-outputs:
-  result: 'string'
-  verification_status: 'boolean'
+description: 'Designs opt-in, user-gesture-gated Web Audio API UI sound feedback with zero autoplay, persistent mute controls, clean oscillator/gain ramp envelopes, node teardown, and reduced-sensory fallbacks.'
+version: 1.0.0
+last-updated: 2026-12-21
 trigger:
-  - 'sounds'
-  - 'web'
+  - 'web audio'
+  - 'AudioContext'
+  - 'ui sound'
+  - 'sound feedback'
+  - 'sounds on the web'
 ---
 
-# Sounds on the Web — Web Audio API Sound Feedback
+# Web Audio UI Sound Feedback
 
-## Mandatory Pre-Flight Context Inspection
+Procedural, lightweight Web Audio API patterns for subtle, optional interface sound effects (clicks, toggles, confirmations, errors) without external asset bloat or intrusive autoplay.
 
-Before reading, generating, or refactoring code in the `sounds-on-the-web` domain, inspect these 5 critical parameters:
+## Scope & Activation Boundaries
 
-1. **System Boundaries & Dependencies**: Verify that all required dependencies exist in target package manifests and environment paths.
-2. **Runtime Context & Platform Invariants**: Confirm target platform constraints (Node.js, Browser, Mobile OS, Edge runtime) before applying APIs.
-3. **Execution Guardrails**: Identify potential side-effects, state mutations, and unhandled asynchronous exceptions.
-4. **Validation & Type Contracts**: Validate input data schemas and strict type constraints across all module interfaces.
-5. **Observability & Proof of Execution**: Ensure execution produces tangible verification signals (terminal output, tests, metrics).
+- **Activate when:** The user explicitly requests subtle UI sound feedback, procedural sound synthesis, audio cues for accessibility/focus confirmation, or Web Audio API lifecycle hardening.
+- **Do NOT activate when:** Building standard visual-only UI micro-interactions, OR when asked to autoplay unmuted audio on page load, route entry, hover, or scroll. **Never autoplay unmuted audio.**
 
-## Activation Boundaries
+## Hard Browser & Consent Rules
 
-- **Activate when:** Use when implementing, optimizing, and timing 60fps/120fps sounds on the web animations, transitions, gesture physics, and reduced-motion fallbacks.
-- **DO NOT activate when:** The task falls outside the `sounds-on-the-web` domain or is managed by a different dedicated specialist agent.
+1. **User-gesture gate:** Create or resume `AudioContext` strictly inside an explicit user activation handler (`click`, `keydown`, `pointerdown`). Browsers suspend contexts created before gesture and reject autoplay calls.
+2. **Default-safe & persistent mute:** For general web apps/dashboards, default sound feedback to **off (muted)** or clearly labeled opt-in with a visible mute toggle persisted in `localStorage` (guarded for private mode).
+3. **Never tie audio to hover or scroll:** Play micro-cues only on deliberate actions (toggle, submit, copy, undo, destructive confirm, task complete).
+4. **Low headroom & click-free envelopes:** Keep peak gain conservative (`0.05`–`0.12`), start ramp slightly above `0` (e.g. `0.0001`), and ramp smoothly to avoid DC pops/clicks at oscillator start/stop.
+5. **Visual parity:** Sound must never be the sole indicator of success, error, or state change (WCAG 1.4.1 / sensory accessibility). Always pair cues with visual text/icon/ARIA feedback.
 
-## 🔁 Multi-Pass Execution Protocol
+## Procedural Web Audio Cue Synthesizer
 
-| Pass       | Phase                | Core Action                                                                                     | Adaptive Depth         |
-| :--------- | :------------------- | :---------------------------------------------------------------------------------------------- | :--------------------- |
-| **Pass 1** | **Understand**       | Deconstruct the user's explicit objective, implicit requirements, and platform constraints.     | Fast / Standard / Deep |
-| **Pass 2** | **Plan**             | Decompose task into smallest logical steps; map dependencies, affected files, and tool calls.   | Standard / Deep        |
-| **Pass 3** | **Execute**          | Implement solution with production-grade craft, zero placeholders, and strict typing.           | All Modes              |
-| **Pass 4** | **Verify**           | Run linters, unit tests, or compiler checks to validate structural correctness.                 | All Modes              |
-| **Pass 5** | **Attack & Falsify** | Perform adversarial search for edge-case failures, counterexamples, race conditions, and traps. | Standard / Deep        |
-| **Pass 6** | **Harden**           | Eliminate discovered friction, optimize performance, and harden error boundaries.               | Standard / Deep        |
-| **Pass 7** | **Quality Gate**     | Enforce Verification-Before-Completion (VBC) with concrete terminal proof before finalizing.    | All Modes              |
+```ts
+export type CueKind = 'tick' | 'confirm' | 'error';
 
----
-
-## 🛠️ Technical Architecture & Reference Recipes
-
----
-
-## Zero-Asset Web Audio API Click Synthesizer
-
-Never load external MP3 audio files for simple UI clicks. Synthesize clean sine/triangle pops procedurally in under 10 lines of code:
-
-```typescript
-// Lightweight procedural Web Audio pop synthesizer
-class SoundFeedback {
+class UiSoundEngine {
   private ctx: AudioContext | null = null;
-  private isMuted: boolean = false;
+  private enabled = false;
 
-  private init() {
-    if (!this.ctx && typeof window !== 'undefined') {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (AudioCtx) this.ctx = new AudioCtx();
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    try {
+      window.localStorage.setItem('ui-sound-enabled', enabled ? '1' : '0');
+    } catch {
+      // Ignore storage failures in restricted/private contexts.
     }
   }
 
-  public playPop(frequency = 600, duration = 0.04) {
-    if (this.isMuted) return;
-    this.init();
-    if (!this.ctx) return;
-
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+  public loadPreference(): void {
+    try {
+      this.enabled = window.localStorage.getItem('ui-sound-enabled') === '1';
+    } catch {
+      this.enabled = false;
     }
+  }
 
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
+  private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const Ctor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return null;
+      this.ctx = new Ctor();
+    }
+    return this.ctx;
+  }
 
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(frequency, this.ctx.currentTime);
-    // Frequency pitch drop for tactile "pop"
-    osc.frequency.exponentialRampToValueAtTime(120, this.ctx.currentTime + duration);
+  public async play(kind: CueKind): Promise<void> {
+    if (!this.enabled) return; // Call strictly from a user gesture handler.
+    const ctx = this.ensureContext();
+    if (!ctx) return;
 
-    gain.gain.setValueAtTime(0.12, this.ctx.currentTime); // Low volume
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        return; // Blocked by autoplay policy or hardware state; degrade silently.
+      }
+    }
+    if (ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    const spec =
+      kind === 'confirm'
+        ? { type: 'triangle' as OscillatorType, f0: 520, f1: 780, dur: 0.09, peak: 0.08 }
+        : kind === 'error'
+          ? { type: 'sawtooth' as OscillatorType, f0: 210, f1: 140, dur: 0.12, peak: 0.06 }
+          : { type: 'sine' as OscillatorType, f0: 640, f1: 240, dur: 0.035, peak: 0.07 };
+
+    osc.type = spec.type;
+    osc.frequency.setValueAtTime(spec.f0, now);
+    osc.frequency.exponentialRampToValueAtTime(spec.f1, now + spec.dur);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(spec.peak, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + spec.dur);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(ctx.destination);
 
-    osc.start();
-    osc.stop(this.ctx.currentTime + duration);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+
+    osc.start(now);
+    osc.stop(now + spec.dur + 0.01);
   }
 
-  public setMute(muted: boolean) {
-    this.isMuted = muted;
+  public async dispose(): Promise<void> {
+    if (!this.ctx) return;
+    const current = this.ctx;
+    this.ctx = null;
+    try {
+      await current.close();
+    } catch {
+      // Already closed or interrupted.
+    }
   }
 }
 
-export const soundFX = new SoundFeedback();
+export const uiSound = new UiSoundEngine();
 ```
 
-## 🚨 Edge-Case & Failure Mode Matrix
+Notice there are no `any` casts, no external MP3 requests for micro-clicks, exponential ramps never touch `0` directly (which throws `RangeError` in Web Audio), and nodes disconnect cleanly in `onended`.
 
-| Scenario                               | Risk                                                 | Production Mitigation                                                           |
-| :------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Empty or Null Inputs**               | Unhandled exception or unexpected rendering collapse | Enforce fallback guards, optional chaining, and explicit empty state handlers   |
-| **Network Timeout / Latency**          | Hanging operations or duplicate side-effects         | Implement bounded abort controllers, exponential backoff, and idempotency keys  |
-| **Concurrency / Race Conditions**      | Stale state overwrite or inconsistent data mutations | Use atomic transactions, mutex locking, or cancel-on-resubmit controls          |
-| **Invalid Schema / Malformed Payload** | Downstream runtime errors or security injection      | Validate boundary payloads with Zod/Pydantic schemas prior to execution         |
-| **Resource / Memory Saturation**       | OOM errors, frame drops, or memory leaks             | Clean up listeners, cancel active timers, and enforce pagination/virtualization |
+## When to Use Sampled Assets vs Synthesis
 
-## 🤖 LLM-Specific Traps Table
+- **Synthesize** simple clicks, ticks, pops, and status chimes (<150ms): zero network latency, tiny bundle, dynamic pitch mapping.
+- **Load sampled audio** only for branded/organic acoustics (paper flip, soft wood knock) — preload lazily *after* the user enables sound, decode via `ctx.decodeAudioData()`, enforce size caps, and cache the `AudioBuffer`.
 
-| Anti-Pattern             | What AI Commonly Does Wrong                                           | What Is Actually Correct                                            |
-| :----------------------- | :-------------------------------------------------------------------- | :------------------------------------------------------------------ |
-| **The Instant Pop Trap** | Conditionally unmounting elements without animated interpolation      | Use AnimatePresence or coordinate morphs with continuous geometry   |
-| **Layout Thrashing**     | Animating width, height, top, or left inside animation loops          | Animate composite-only transform (translate3d, scale) and opacity   |
-| **Sluggish Duration**    | Setting micro-interaction transitions to 600ms+ causing interface lag | Cap interactive feedback at 160ms–240ms with snappy ease-out curves |
+## Failure Handling & Capability Fallbacks
 
-## 🏛️ Tribunal Verification & Guardrails
+- **Missing `AudioContext` / SSR / headless browser:** `ensureContext()` returns `null` and UI actions proceed identically.
+- **Autoplay rejection / iOS silent switch:** `await ctx.resume()` is wrapped in `try/catch` and checks `ctx.state === 'running'` before scheduling oscillators.
+- **Rapid double-clicks:** Each short cue cleans up its own nodes on `onended`; rate-limit rapid-fire triggers (e.g., ≥`40ms` cooldown) to prevent clipping/distortion.
+- **Reduced sensory / motion alignment:** Pair opt-in audio preference with accessible settings (and respect `prefers-reduced-motion` / reduced-sensory cues by keeping feedback calm and optional); never auto-enable sound just because motion is enabled.
+- **Tab hidden / unmount:** Close or suspend the `AudioContext` via `dispose()` when unmounting an audio-enabled app shell (and respect browser limits on max concurrent `AudioContext` instances — typically reuse one singleton).
 
-**Active Reviewers:** `frontend-reviewer` · `motion-reviewer` · `ui-ux-auditor`
-**Slash Command:** `/review` or `/tribunal-full`
+## Verification Checklist
 
-### 🔬 Evidence Standard (Tri-State Verification)
-
-Every finding, audit statement, or completion claim must classify its factual certainty:
-
-- **`[OBSERVED]`**: Directly confirmed in the codebase or verified via executed terminal command.
-- **`[INFERRED]`**: Logically deduced from code patterns, architectural data flow, or schema relations.
-- **`[UNVERIFIED]`**: Speculative hypothesis or runtime possibility requiring active testing or measurement.
-
-### ✅ Pre-Flight Self-Audit Checklist
-
-```
-✅ Does animation maintain 60fps/120fps using transform (translate3d, scale) and opacity?
-✅ Is optical mass conserved across state interpolations without volume collapse?
-✅ Is duration capped within micro-interaction budgets (150ms–280ms)?
-✅ Is prefers-reduced-motion respected with graceful instant fallbacks?
-✅ Did I prevent layout thrashing and continuous geometry mutations?
-```
-
-### 🛑 Verification-Before-Completion (VBC) Protocol
-
-**CRITICAL:** You must follow a strict "evidence-based closeout" state machine.
-
-- ❌ **Forbidden:** Declaring a task complete because the output "looks correct."
-- ✅ **Required:** You are explicitly forbidden from finalizing any task without providing **concrete evidence** (terminal output, passing test suites, compiler success, or equivalent operational proof) that your output works as intended.
+- Zero audio playback occurs on page load, mount effects, hover, or scroll listeners.
+- `AudioContext` initializes/resumes strictly from explicit user gestures and catches rejected `resume()` promises.
+- Visible mute/enable control exists, defaults safe/opt-in, and persists preference with storage error guards.
+- Gain ramps avoid instantaneous jumps and never pass `0` to `exponentialRampToValueAtTime()`.
+- Every oscillator/gain node disconnects in `onended`; singleton context supports `dispose()`.
+- All audio cues retain full visual/ARIA parity so silent users miss zero state information.

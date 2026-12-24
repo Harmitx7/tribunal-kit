@@ -1275,6 +1275,9 @@ class CodebaseIntelligence {
     });
 
     // Update deadCode caches if initialized
+    if (delta.created.length > 0 || delta.modified.length > 0 || delta.deleted.length > 0) {
+      this.deadCodeGraphCache = null;
+    }
     if (this.allFileContentsCache && this.fileExportMapCache) {
       for (const relPath of delta.deleted) {
         this.allFileContentsCache.delete(relPath);
@@ -2735,7 +2738,27 @@ class CodebaseIntelligence {
    * 6. DEAD-CODE: Classified Unreferenced Exports, Orphan Modules & Safeguards
    */
   deadCode(filterPath, flags = {}) {
+    const startTime = Date.now();
+    const effectiveTimeout =
+      flags.timeoutMs || flags.timeout || this.options?.timeoutMs || this.options?.timeout || 0;
+    const deadlineMs = effectiveTimeout > 0 ? startTime + effectiveTimeout : 0;
+    const effectiveSignal = flags.signal || this.options?.signal || null;
+    const checkDeadCodeBudget = () => {
+      if (effectiveSignal && effectiveSignal.aborted) {
+        const err = new Error('Dead code analysis aborted');
+        err.code = 'ABORT_ERR';
+        throw err;
+      }
+      if (deadlineMs && Date.now() > deadlineMs) {
+        const err = new Error(`Dead code analysis timed out after ${effectiveTimeout}ms`);
+        err.code = 'TIMEOUT_EXCEEDED';
+        throw err;
+      }
+    };
+    checkDeadCodeBudget();
+
     const model = this.getModel();
+    checkDeadCodeBudget();
     const evidenceRecords = [];
 
     // Protected Entry Points (CLI bins, package.json exports/main, index files, tests)
@@ -2819,71 +2842,173 @@ class CodebaseIntelligence {
     let fileExportMap = this.fileExportMapCache;
     let allFileContents = this.allFileContentsCache;
 
+    const DEAD_CODE_GLOBAL_EXCLUDED_DIRS = new Set([
+      'node_modules',
+      '.git',
+      'dist',
+      'build',
+      'coverage',
+      '.tribunal',
+      'target',
+      'scratch',
+      '.next',
+      '.cache',
+      '.backups',
+      '.agents',
+    ]);
+    const DEAD_CODE_AGENT_STATE_EXCLUDED_PREFIXES = [
+      '.agent/skills',
+      '.agent/evolution',
+      '.agent/controlled-writes',
+      '.agent/transactions',
+      '.agent/correction-runs',
+      '.agent/history',
+      '.agent/sessions',
+      '.agent/logs',
+      '.agent/plans',
+      '.agent/evidence',
+      '.agent/.shared',
+      '.agent/references',
+      '.agent/templates',
+      '.agent/.backups',
+      '.agent/.tribunal',
+      'skills',
+      'references',
+    ];
+    const isDeadCodeExcludedRelPath = relPath => {
+      const norm = String(relPath || '')
+        .replace(/\\/g, '/')
+        .replace(/^\.\//, '');
+      if (!norm) return false;
+      const parts = norm.split('/');
+      if (parts.some(seg => DEAD_CODE_GLOBAL_EXCLUDED_DIRS.has(seg))) return true;
+      return DEAD_CODE_AGENT_STATE_EXCLUDED_PREFIXES.some(
+        prefix => norm === prefix || norm.startsWith(`${prefix}/`),
+      );
+    };
+
+    const collectExportsFromContent = (content, relP) => {
+      const isTest = relP.includes('test') || relP.includes('spec');
+      const isProtected =
+        protectedFiles.has(relP) ||
+        protectedFiles.has(`./${relP}`) ||
+        protectedFiles.has(relP.replace(/^\.\//, ''));
+      const matchesFilter = filterPath ? relP.includes(filterPath) : true;
+      if (isTest || isProtected || !matchesFilter) return;
+
+      // module.exports = { a, b }
+      if (content.includes('module.exports')) {
+        const modExpMatch = content.match(/module\.exports\s*=\s*\{([^}]+)\}/);
+        if (modExpMatch) {
+          const names = modExpMatch[1]
+            .split(',')
+            .map(s => s.trim().split(':')[0].trim())
+            .filter(Boolean);
+          names.forEach(n => {
+            if (/^[a-zA-Z0-9_$]+$/.test(n)) {
+              fileExportMap.push({ name: n, file: relP, line: 1 });
+            }
+          });
+        }
+      }
+      // exports.foo = ...
+      if (content.includes('exports.')) {
+        const expPropRegex = /exports\.([a-zA-Z0-9_$]+)\s*=/g;
+        let expProp;
+        while ((expProp = expPropRegex.exec(content)) !== null) {
+          fileExportMap.push({ name: expProp[1], file: relP, line: 1 });
+        }
+      }
+      // export function foo / export const foo / export type Foo / export { ... }
+      if (content.includes('export')) {
+        const namedExpRegex =
+          /export\s+(?:async\s+)?(?:function|const|let|var|class|type|interface|enum)\s+([a-zA-Z0-9_$]+)/g;
+        let namedExp;
+        while ((namedExp = namedExpRegex.exec(content)) !== null) {
+          fileExportMap.push({ name: namedExp[1], file: relP, line: 1 });
+        }
+        const localExpRegex = /export\s+\{([^}]+)\}(?!\s*from)/g;
+        let locExp;
+        while ((locExp = localExpRegex.exec(content)) !== null) {
+          locExp[1].split(',').forEach(item => {
+            const clean = item.trim().replace(/^type\s+/, '');
+            const parts = clean.split(/\s+as\s+/);
+            const orig = parts[1] ? parts[1].trim() : parts[0]?.trim();
+            if (orig && /^[a-zA-Z0-9_$]+$/.test(orig)) {
+              fileExportMap.push({ name: orig, file: relP, line: 1 });
+            }
+          });
+        }
+      }
+    };
+
     if (!fileExportMap || !allFileContents || flags.forceFresh) {
+      this.deadCodeGraphCache = null;
       fileExportMap = [];
       allFileContents = new Map();
-      const scanExports = dir => {
+      const canReuseExtractorMap =
+        !flags.forceFresh &&
+        !this.options?.sourceOnly &&
+        this.extractor?.fileDataMap &&
+        this.extractor.fileDataMap.size > 0 &&
+        this.extractor.fileDataMap.size < (this.options?.maxFiles || 10000);
+
+      const cachedByTopDir = new Map();
+      const cachedRootFiles = new Map();
+      const CODE_EXT_REGEX = /\.(js|jsx|ts|tsx|mjs|cjs)$/;
+      if (canReuseExtractorMap) {
+        for (const [relP, info] of this.extractor.fileDataMap.entries()) {
+          checkDeadCodeBudget();
+          if (!CODE_EXT_REGEX.test(relP)) continue;
+          const parts = relP.split('/');
+          if (isDeadCodeExcludedRelPath(relP)) continue;
+          if (typeof info?.content !== 'string') continue;
+          allFileContents.set(relP, info.content);
+          collectExportsFromContent(info.content, relP);
+          if (parts.length === 1) {
+            cachedRootFiles.set(relP, info.content);
+          } else {
+            const topDir = parts[0];
+            if (!cachedByTopDir.has(topDir)) cachedByTopDir.set(topDir, []);
+            cachedByTopDir.get(topDir).push({ relP, content: info.content });
+          }
+        }
+      }
+
+      const scanExports = (dir, isRoot = false) => {
+        checkDeadCodeBudget();
         try {
           const entries = fs.readdirSync(dir, { withFileTypes: true });
           for (const entry of entries) {
+            checkDeadCodeBudget();
             const fullP = path.join(dir, entry.name);
             const relP = path.relative(this.repoRoot, fullP).replace(/\\/g, '/');
             if (entry.isDirectory()) {
-              if (!['node_modules', '.git', 'dist', 'build', 'coverage'].includes(entry.name)) {
-                scanExports(fullP);
+              if (isDeadCodeExcludedRelPath(relP)) continue;
+              // Non-hidden dirs (except archify/artifacts skipped by walkRepository) are already in fileDataMap
+              if (
+                isRoot &&
+                canReuseExtractorMap &&
+                !entry.name.startsWith('.') &&
+                entry.name !== 'archify' &&
+                entry.name !== 'artifacts'
+              ) {
+                continue;
               }
-            } else if (/\.(js|jsx|ts|tsx)$/.test(entry.name)) {
+              scanExports(fullP, false);
+            } else if (CODE_EXT_REGEX.test(entry.name)) {
+              if (allFileContents.has(relP)) continue;
               try {
-                const content = fs.readFileSync(fullP, 'utf8');
-                allFileContents.set(relP, content);
-                const isTest = relP.includes('test') || relP.includes('spec');
-                const isProtected =
-                  protectedFiles.has(relP) ||
-                  protectedFiles.has(`./${relP}`) ||
-                  protectedFiles.has(relP.replace(/^\.\//, ''));
-                const matchesFilter = filterPath ? relP.includes(filterPath) : true;
-                if (!isTest && !isProtected && matchesFilter) {
-                  // Find exports
-                  // module.exports = { a, b }
-                  const modExpMatch = content.match(/module\.exports\s*=\s*\{([^}]+)\}/);
-                  if (modExpMatch) {
-                    const names = modExpMatch[1]
-                      .split(',')
-                      .map(s => s.trim().split(':')[0].trim())
-                      .filter(Boolean);
-                    names.forEach(n => {
-                      if (/^[a-zA-Z0-9_$]+$/.test(n)) {
-                        fileExportMap.push({ name: n, file: relP, line: 1 });
-                      }
-                    });
-                  }
-                  // exports.foo = ...
-                  const expPropRegex = /exports\.([a-zA-Z0-9_$]+)\s*=/g;
-                  let expProp;
-                  while ((expProp = expPropRegex.exec(content)) !== null) {
-                    fileExportMap.push({ name: expProp[1], file: relP, line: 1 });
-                  }
-                  // export function foo / export const foo / export type Foo / export interface Foo / export enum Foo
-                  const namedExpRegex =
-                    /export\s+(?:async\s+)?(?:function|const|let|var|class|type|interface|enum)\s+([a-zA-Z0-9_$]+)/g;
-                  let namedExp;
-                  while ((namedExp = namedExpRegex.exec(content)) !== null) {
-                    fileExportMap.push({ name: namedExp[1], file: relP, line: 1 });
-                  }
-                  // export { a, b as c } (local export list)
-                  const localExpRegex = /export\s+\{([^}]+)\}(?!\s*from)/g;
-                  let locExp;
-                  while ((locExp = localExpRegex.exec(content)) !== null) {
-                    locExp[1].split(',').forEach(item => {
-                      const clean = item.trim().replace(/^type\s+/, '');
-                      const parts = clean.split(/\s+as\s+/);
-                      const orig = parts[1] ? parts[1].trim() : parts[0]?.trim();
-                      if (orig && /^[a-zA-Z0-9_$]+$/.test(orig)) {
-                        fileExportMap.push({ name: orig, file: relP, line: 1 });
-                      }
-                    });
-                  }
+                let content = isRoot && canReuseExtractorMap ? cachedRootFiles.get(relP) : undefined;
+                if (typeof content !== 'string') {
+                  const cached = !flags.forceFresh ? this.extractor?.fileDataMap?.get(relP) : null;
+                  content =
+                    cached && typeof cached.content === 'string'
+                      ? cached.content
+                      : fs.readFileSync(fullP, 'utf8');
                 }
+                allFileContents.set(relP, content);
+                collectExportsFromContent(content, relP);
               } catch {
                 // ignore
               }
@@ -2893,7 +3018,7 @@ class CodebaseIntelligence {
           // ignore
         }
       };
-      scanExports(this.repoRoot);
+      scanExports(this.repoRoot, true);
       this.fileExportMapCache = fileExportMap;
       this.allFileContentsCache = allFileContents;
     }
@@ -2901,7 +3026,54 @@ class CodebaseIntelligence {
     // ── Phase 16: Two-Tier Semantic Reference Resolver ──────────────────────────
     function stripCodeComments(src) {
       if (!src || typeof src !== 'string') return '';
+      if (!src.includes('/*') && !src.includes('//')) return src;
       return src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\r\n]*/g, ' ');
+    }
+
+    function isIdentCharCode(c) {
+      return (
+        (c >= 65 && c <= 90) ||
+        (c >= 97 && c <= 122) ||
+        (c >= 48 && c <= 57) ||
+        c === 95 ||
+        c === 36
+      );
+    }
+
+    function hasWordOccurrence(code, name) {
+      if (!code || !name) return false;
+      let idx = code.indexOf(name);
+      const len = name.length;
+      while (idx !== -1) {
+        const beforeOk = idx === 0 || !isIdentCharCode(code.charCodeAt(idx - 1));
+        const afterIdx = idx + len;
+        const afterOk = afterIdx >= code.length || !isIdentCharCode(code.charCodeAt(afterIdx));
+        if (beforeOk && afterOk) return true;
+        idx = code.indexOf(name, idx + 1);
+      }
+      return false;
+    }
+
+    function hasSelfCallInCode(selfCode, name) {
+      if (!selfCode || !name) return false;
+      let calls = 0;
+      let idx = selfCode.indexOf(name);
+      const len = name.length;
+      while (idx !== -1) {
+        const beforeOk = idx === 0 || !isIdentCharCode(selfCode.charCodeAt(idx - 1));
+        if (beforeOk) {
+          let pos = idx + len;
+          if (pos >= selfCode.length || !isIdentCharCode(selfCode.charCodeAt(pos))) {
+            while (pos < selfCode.length && selfCode.charCodeAt(pos) <= 32) pos++;
+            if (pos < selfCode.length && selfCode.charCodeAt(pos) === 40) {
+              calls++;
+              if (calls > 1) return true;
+            }
+          }
+        }
+        idx = selfCode.indexOf(name, idx + 1);
+      }
+      return false;
     }
 
     function resolveLocalModule(importerRelPath, specifier, knownFiles) {
@@ -2927,105 +3099,137 @@ class CodebaseIntelligence {
       return null;
     }
 
-    // Pass 1: Build Module Import & Re-Export Graph from executable code (no comments)
-    const knownFiles = new Set(allFileContents.keys());
-    const codeWithoutComments = new Map();
-    const importGraph = new Map(); // importer -> targetFile -> Set<symbol>
-    const fileInboundImporters = new Map(); // targetFile -> Set<importer>
-    const reexportGraph = new Map(); // reexporter -> targetFile -> Set<symbol>
+    // Pass 1: Build Module Import & Re-Export Graph from executable code (cached per scan snapshot)
+    let knownFiles;
+    let codeWithoutComments;
+    let importGraph;
+    let fileInboundImporters;
+    let reexportGraph;
 
-    for (const [filePath, rawContent] of allFileContents.entries()) {
-      const code = stripCodeComments(rawContent);
-      codeWithoutComments.set(filePath, code);
+    if (this.deadCodeGraphCache && !flags.forceFresh) {
+      ({
+        knownFiles,
+        codeWithoutComments,
+        importGraph,
+        fileInboundImporters,
+        reexportGraph,
+      } = this.deadCodeGraphCache);
+    } else {
+      knownFiles = new Set(allFileContents.keys());
+      codeWithoutComments = new Map();
+      importGraph = new Map(); // importer -> targetFile -> Set<symbol>
+      fileInboundImporters = new Map(); // targetFile -> Set<importer>
+      reexportGraph = new Map(); // reexporter -> targetFile -> Set<symbol>
 
-      // 1. ESM Imports: import { a, b as c } from './target' or import type { a } from './target' or import * as ns from './target'
-      const esmImportRegex =
-        /import\s+(?:type\s+)?(?:(\*\s+as\s+[\w$]+)|(?:\{([^}]+)\})|([\w$]+))\s+from\s+['"`]([^'"`]+)['"`]/g;
-      let m;
-      while ((m = esmImportRegex.exec(code)) !== null) {
-        const isNamespace = Boolean(m[1]);
-        const namedBlock = m[2];
-        const defaultImport = m[3];
-        const specifier = m[4];
-        const resolved = resolveLocalModule(filePath, specifier, knownFiles);
-        if (resolved) {
-          if (!importGraph.has(filePath)) importGraph.set(filePath, new Map());
-          const targetMap = importGraph.get(filePath);
-          if (!targetMap.has(resolved)) targetMap.set(resolved, new Set());
-          const symSet = targetMap.get(resolved);
+      for (const [filePath, rawContent] of allFileContents.entries()) {
+        const code = stripCodeComments(rawContent);
+        codeWithoutComments.set(filePath, code);
 
-          if (isNamespace) symSet.add('*');
-          if (defaultImport) symSet.add('default');
-          if (namedBlock) {
-            namedBlock.split(',').forEach(item => {
-              const clean = item.trim().replace(/^type\s+/, '');
-              const parts = clean.split(/\s+as\s+/);
-              const orig = parts[0]?.trim();
-              if (orig) symSet.add(orig);
-            });
+        // 1. ESM Imports: import { a, b as c } from './target' or import type { a } from './target' or import * as ns from './target'
+        if (code.includes('import')) {
+          const esmImportRegex =
+            /import\s+(?:type\s+)?(?:(\*\s+as\s+[\w$]+)|(?:\{([^}]+)\})|([\w$]+))\s+from\s+['"`]([^'"`]+)['"`]/g;
+          let m;
+          while ((m = esmImportRegex.exec(code)) !== null) {
+            const isNamespace = Boolean(m[1]);
+            const namedBlock = m[2];
+            const defaultImport = m[3];
+            const specifier = m[4];
+            const resolved = resolveLocalModule(filePath, specifier, knownFiles);
+            if (resolved) {
+              if (!importGraph.has(filePath)) importGraph.set(filePath, new Map());
+              const targetMap = importGraph.get(filePath);
+              if (!targetMap.has(resolved)) targetMap.set(resolved, new Set());
+              const symSet = targetMap.get(resolved);
+
+              if (isNamespace) symSet.add('*');
+              if (defaultImport) symSet.add('default');
+              if (namedBlock) {
+                namedBlock.split(',').forEach(item => {
+                  const clean = item.trim().replace(/^type\s+/, '');
+                  const parts = clean.split(/\s+as\s+/);
+                  const orig = parts[0]?.trim();
+                  if (orig) symSet.add(orig);
+                });
+              }
+
+              if (!fileInboundImporters.has(resolved)) fileInboundImporters.set(resolved, new Set());
+              fileInboundImporters.get(resolved).add(filePath);
+            }
           }
+        }
 
-          if (!fileInboundImporters.has(resolved)) fileInboundImporters.set(resolved, new Set());
-          fileInboundImporters.get(resolved).add(filePath);
+        // 2. CommonJS Requires: const { a } = require('./target')
+        if (code.includes('require')) {
+          const cjsRegex =
+            /(?:const|let|var)\s+(?:\{([^}]+)\}|([\w$]+))\s*=\s*require\s*\(\s*['"`]([^'"`]+)['"`]\)/g;
+          let m;
+          while ((m = cjsRegex.exec(code)) !== null) {
+            const namedBlock = m[1];
+            const defaultImport = m[2];
+            const specifier = m[3];
+            const resolved = resolveLocalModule(filePath, specifier, knownFiles);
+            if (resolved) {
+              if (!importGraph.has(filePath)) importGraph.set(filePath, new Map());
+              const targetMap = importGraph.get(filePath);
+              if (!targetMap.has(resolved)) targetMap.set(resolved, new Set());
+              const symSet = targetMap.get(resolved);
+
+              if (defaultImport) symSet.add('*');
+              if (namedBlock) {
+                namedBlock.split(',').forEach(item => {
+                  const parts = item.trim().split(':');
+                  const orig = parts[0]?.trim();
+                  if (orig) symSet.add(orig);
+                });
+              }
+
+              if (!fileInboundImporters.has(resolved)) fileInboundImporters.set(resolved, new Set());
+              fileInboundImporters.get(resolved).add(filePath);
+            }
+          }
+        }
+
+        // 3. ESM Re-Exports: export { a, b } from './target' or export type { a } from './target' or export * from './target'
+        if (code.includes('export')) {
+          const reexportRegex =
+            /export\s+(?:type\s+)?(?:(\*)|(?:\{([^}]+)\}))\s+from\s+['"`]([^'"`]+)['"`]/g;
+          let m;
+          while ((m = reexportRegex.exec(code)) !== null) {
+            const isAll = Boolean(m[1]);
+            const namedBlock = m[2];
+            const specifier = m[3];
+            const resolved = resolveLocalModule(filePath, specifier, knownFiles);
+            if (resolved) {
+              if (!reexportGraph.has(filePath)) reexportGraph.set(filePath, new Map());
+              const targetMap = reexportGraph.get(filePath);
+              if (!targetMap.has(resolved)) targetMap.set(resolved, new Set());
+              const symSet = targetMap.get(resolved);
+
+              if (isAll) symSet.add('*');
+              if (namedBlock) {
+                namedBlock.split(',').forEach(item => {
+                  const clean = item.trim().replace(/^type\s+/, '');
+                  const parts = clean.split(/\s+as\s+/);
+                  const orig = parts[0]?.trim();
+                  if (orig) symSet.add(orig);
+                });
+              }
+
+              if (!fileInboundImporters.has(resolved)) fileInboundImporters.set(resolved, new Set());
+              fileInboundImporters.get(resolved).add(filePath);
+            }
+          }
         }
       }
 
-      // 2. CommonJS Requires: const { a } = require('./target')
-      const cjsRegex =
-        /(?:const|let|var)\s+(?:\{([^}]+)\}|([\w$]+))\s*=\s*require\s*\(\s*['"`]([^'"`]+)['"`]\)/g;
-      while ((m = cjsRegex.exec(code)) !== null) {
-        const namedBlock = m[1];
-        const defaultImport = m[2];
-        const specifier = m[3];
-        const resolved = resolveLocalModule(filePath, specifier, knownFiles);
-        if (resolved) {
-          if (!importGraph.has(filePath)) importGraph.set(filePath, new Map());
-          const targetMap = importGraph.get(filePath);
-          if (!targetMap.has(resolved)) targetMap.set(resolved, new Set());
-          const symSet = targetMap.get(resolved);
-
-          if (defaultImport) symSet.add('*');
-          if (namedBlock) {
-            namedBlock.split(',').forEach(item => {
-              const parts = item.trim().split(':');
-              const orig = parts[0]?.trim();
-              if (orig) symSet.add(orig);
-            });
-          }
-
-          if (!fileInboundImporters.has(resolved)) fileInboundImporters.set(resolved, new Set());
-          fileInboundImporters.get(resolved).add(filePath);
-        }
-      }
-
-      // 3. ESM Re-Exports: export { a, b } from './target' or export type { a } from './target' or export * from './target'
-      const reexportRegex =
-        /export\s+(?:type\s+)?(?:(\*)|(?:\{([^}]+)\}))\s+from\s+['"`]([^'"`]+)['"`]/g;
-      while ((m = reexportRegex.exec(code)) !== null) {
-        const isAll = Boolean(m[1]);
-        const namedBlock = m[2];
-        const specifier = m[3];
-        const resolved = resolveLocalModule(filePath, specifier, knownFiles);
-        if (resolved) {
-          if (!reexportGraph.has(filePath)) reexportGraph.set(filePath, new Map());
-          const targetMap = reexportGraph.get(filePath);
-          if (!targetMap.has(resolved)) targetMap.set(resolved, new Set());
-          const symSet = targetMap.get(resolved);
-
-          if (isAll) symSet.add('*');
-          if (namedBlock) {
-            namedBlock.split(',').forEach(item => {
-              const clean = item.trim().replace(/^type\s+/, '');
-              const parts = clean.split(/\s+as\s+/);
-              const orig = parts[0]?.trim();
-              if (orig) symSet.add(orig);
-            });
-          }
-
-          if (!fileInboundImporters.has(resolved)) fileInboundImporters.set(resolved, new Set());
-          fileInboundImporters.get(resolved).add(filePath);
-        }
-      }
+      this.deadCodeGraphCache = {
+        knownFiles,
+        codeWithoutComments,
+        importGraph,
+        fileInboundImporters,
+        reexportGraph,
+      };
     }
 
     // Helper: Recursively verify if a symbol is consumed across re-export barrel chains
@@ -3059,8 +3263,8 @@ class CodebaseIntelligence {
               return true;
             }
             if (importedSymbols.has('*')) {
-              const wordRegex = new RegExp(`\\b${exp.name}\\b`);
-              if (wordRegex.test(codeWithoutComments.get(importer) || '')) {
+              const impCode = codeWithoutComments.get(importer) || '';
+              if (hasWordOccurrence(impCode, exp.name)) {
                 return true;
               }
             }
@@ -3070,22 +3274,25 @@ class CodebaseIntelligence {
 
       // Check internal call in defining file (excluding definition site)
       const selfCode = codeWithoutComments.get(exp.file) || '';
-      const selfRegex = new RegExp(`\\b${exp.name}\\s*\\(`, 'g');
-      let calls = 0;
-      while (selfRegex.exec(selfCode) !== null) calls++;
-      if (calls > 1) {
+      if (hasSelfCallInCode(selfCode, exp.name)) {
         return true;
       }
 
       return false;
     }
 
-    // Pass 2: Semantic Reference Classification
+    // Pass 2: Semantic Reference Classification (O(1) Set deduplication)
+    const seenUnreferenced = new Set(unreferencedExports.map(ue => `${ue.file}\0${ue.name}`));
+    const checkedExports = new Set();
     for (const exp of fileExportMap) {
-      if (unreferencedExports.some(ue => ue.name === exp.name && ue.file === exp.file)) continue;
+      checkDeadCodeBudget();
+      const expKey = `${exp.file}\0${exp.name}`;
+      if (seenUnreferenced.has(expKey) || checkedExports.has(expKey)) continue;
+      checkedExports.add(expKey);
 
       const isReferenced = checkExportConsumed(exp);
       if (!isReferenced) {
+        seenUnreferenced.add(expKey);
         unreferencedExports.push({
           id: `export.${exp.name}`,
           name: exp.name,
@@ -3141,6 +3348,14 @@ class CodebaseIntelligence {
     });
 
     for (const [filePath, content] of allFileContents.entries()) {
+      if (
+        !content.includes('VERIFY') &&
+        !content.includes('CAUTION') &&
+        !content.includes('CHESTERTON') &&
+        !content.includes('Chesterton')
+      ) {
+        continue;
+      }
       const lines = content.split('\n');
       lines.forEach((line, idx) => {
         const trimmed = line.trim();

@@ -38,6 +38,9 @@ pub fn schedule_dag(tasks_json: &str) -> Result<String> {
     let mut all_ids: HashSet<String> = HashSet::new();
 
     for task in &tasks {
+        if task.id.trim().is_empty() {
+            anyhow::bail!("Invalid task node: every task must have a non-empty task ID");
+        }
         if !all_ids.insert(task.id.clone()) {
             anyhow::bail!("Duplicate task ID detected in DAG: '{}'", task.id);
         }
@@ -246,5 +249,16 @@ mod tests {
         assert_eq!(res.total_waves, 2);
         assert_eq!(res.waves[0], vec!["task-root"]);
         assert_eq!(res.waves[1], vec!["task-child"]);
+    }
+
+    #[test]
+    fn test_dag_schedule_reject_empty_id() {
+        let empty_json = r#"[{"id": "", "dependencies": []}]"#;
+        let err = schedule_dag(empty_json).expect_err("Empty task ID must be rejected");
+        assert!(err.to_string().contains("non-empty task ID"));
+
+        let ws_json = r#"[{"id": "   ", "dependencies": []}]"#;
+        let err_ws = schedule_dag(ws_json).expect_err("Whitespace task ID must be rejected");
+        assert!(err_ws.to_string().contains("non-empty task ID"));
     }
 }

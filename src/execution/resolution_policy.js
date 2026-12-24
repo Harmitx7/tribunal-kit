@@ -19,6 +19,15 @@ class ResolutionPolicy {
     if (aggregator.hasFailingEvidence('REVIEW')) {
       return { status: 'UNRESOLVED', reason: 'Reviewer rejected the correction.' };
     }
+    if (aggregator.hasFailingEvidence('REGRESSION')) {
+      return { status: 'UNRESOLVED', reason: 'Regression detected in the corrected state.' };
+    }
+    if (aggregator.hasFailingEvidence('REPRODUCTION')) {
+      return {
+        status: 'UNRESOLVED',
+        reason: 'Finding-specific reproduction is missing or failed.',
+      };
+    }
 
     if (userAnchors && userAnchors.length > 0) {
       const missingAnchors = userAnchors.filter(anchor => {

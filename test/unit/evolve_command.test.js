@@ -115,7 +115,7 @@ describe('cmdEvolve — Continuous Auto-Tuning CLI Command', () => {
     expect(proposals[0].status).toBe('PROPOSED');
   });
 
-  test('--auto-promote updates target file directly when flag is enabled', async () => {
+  test('--auto-promote does not bypass Human Gate and stages proposal as EVAL_PASSED_AWAITING_HUMAN', async () => {
     const telemetry = await cmdEvolve(
       {
         path: tmpRoot,
@@ -134,10 +134,8 @@ describe('cmdEvolve — Continuous Auto-Tuning CLI Command', () => {
     expect(telemetry.stagedProposals.length).toBeGreaterThanOrEqual(1);
 
     const proposals = loadEvolutionProposals(tmpAgentDir);
-    expect(proposals[0].status).toBe('APPROVED');
-
-    // Verify the target skill file was updated with procedural hardening
-    const updatedContent = fs.readFileSync(testSkillFile, 'utf8');
-    expect(updatedContent).toContain('- [Co-Evolution Round 1]:');
+    expect(proposals[0].status).toBe('PROPOSED');
+    expect(proposals[0].approval).toBeNull();
+    expect(telemetry.roundTelemetry[0].action).toBe('EVAL_PASSED_AWAITING_HUMAN');
   });
 });

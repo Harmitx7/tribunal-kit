@@ -212,7 +212,7 @@ Every session MUST leave the codebase in a clean, merge-ready state.
 ## Marathon Guards
 
 ```
-❌ Never delete or edit feature descriptions — only change the passes status
+❌ Never delete or edit feature descriptions — only change the passes status monotonically (`false -> true`); reverting a passing feature requires `--allow-regression --reason "<audit reason>"` into `REGRESSION_FLAGGED`
 ❌ Never skip the smoke test at session start — broken code must be fixed first
 ❌ Never mark a feature as passing without testing it end-to-end
 ❌ Never work on more than one feature at a time

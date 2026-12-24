@@ -4,7 +4,8 @@
       "command": "node",
       "args": ["bin/mcp-server.js"],
       "env": {
-        "NODE_ENV": "production"
+        "NODE_ENV": "production",
+        "TRIBUNAL_AUTOPILOT_ROOT": "."
       }
     }
   },

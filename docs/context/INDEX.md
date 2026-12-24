@@ -3,7 +3,7 @@
 
 | Source Target | Domain Layer | Hash Snapshot | Status |
 | :--- | :--- | :--- | :--- |
-| [`crates/core/src/commands/context_compress.rs`](context_compress.context.md) | Command / Dispatch Layer | `a9a3d4eb3954165d` | 🟢 Fresh |
+| [`crates/core/src/commands/context_compress.rs`](context_compress.context.md) | Command / Dispatch Layer | `6b8d0af0e10eb535` | 🟢 Fresh |
 | [`tribunal-kit/crates/core`](core.context.md) | Subsystem Cluster | `n/a` | 🟢 Active |
 | [`tribunal-kit/.agent/scripts/graph_zoom.js <--> tribunal-kit/crates/core/src/commands/graph.rs`](graph_zoom__graph.bridge.md) | Interface Bridge | `n/a` | 🟢 Linked |
 

@@ -13,7 +13,7 @@
     Tribunal Kit
   </h1>
   <p style="font-size: 1.08em; color: #a4adc4; font-weight: 400; letter-spacing: 0.2px; margin: 0 auto 22px auto; max-width: 820px; line-height: 1.55;">
-    A low-dependency governance layer with one production runtime dependency, zod, and a neurosymbolic verification envelope for AI coding agents. Intercepts AI hallucinations, phantom packages, and architectural regressions locally before code reaches disk.
+    A low-dependency governance layer with two vetted production runtime dependencies (zod and ws) and a neurosymbolic verification envelope for AI coding agents. Intercepts AI hallucinations, phantom packages, and architectural regressions locally before code reaches disk.
   </p>
 
   <!-- BADGES ROW -->
@@ -22,7 +22,7 @@
       <img src="https://agentarmorhq.com/api/badge/harmitx7-tribunal-kit" alt="AgentArmor Risk Grade" />
     </a>
     <a href="https://github.com/Harmitx7/tribunal-kit/releases">
-      <img src="https://img.shields.io/badge/Release-v9.5.0-ff3300?style=for-the-badge&logoColor=white" alt="Release v9.5.0" />
+      <img src="https://img.shields.io/badge/Release-v9.5.1-ff3300?style=for-the-badge&logoColor=white" alt="Release v9.5.1" />
     </a>
     <a href="https://www.npmjs.com/package/tribunal-kit">
       <img src="https://img.shields.io/npm/v/tribunal-kit?style=for-the-badge&logo=npm&logoColor=white&color=0e1117" alt="NPM Version" />
@@ -31,7 +31,7 @@
       <img src="https://img.shields.io/github/actions/workflow/status/Harmitx7/tribunal-kit/ci.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=CI&color=10b981" alt="CI Status" />
     </a>
     <a href=".agent/skills">
-      <img src="https://img.shields.io/badge/Skills-398_Modular-0284c7?style=for-the-badge&logoColor=white" alt="398 Modular Skills" />
+      <img src="https://img.shields.io/badge/Skills-403_Modular-0284c7?style=for-the-badge&logoColor=white" alt="403 Modular Skills" />
     </a>
     <a href=".agent/workflows/tribunal-full.md">
       <img src="https://img.shields.io/badge/Reviewers-28_Parallel-059669?style=for-the-badge&logoColor=white" alt="28 Parallel Reviewers" />
@@ -117,7 +117,7 @@
       <b>05 // Ecosystem & Skills</b>
       <ul>
         <li><a href="#skills-standard">18-Section Governance Standard</a></li>
-        <li><a href="#domain-references">23 Technical Domain References</a></li>
+        <li><a href="#domain-references">46 Technical Domain References</a></li>
       </ul>
       <b>06 // Security & Invariants</b>
       <ul>
@@ -199,7 +199,7 @@ Compilers and linters catch these errors only **after** the code is already writ
     <tr>
       <td><b>Minimal Supply-Chain Footprint</b></td>
       <td><code>[MIN-DEPS]</code></td>
-      <td>Production npm package has exactly <b>1 vetted dependency</b> (<code>zod</code> for schema validation). Completely isolates supply chain risk.</td>
+      <td>Production npm package has exactly <b>2 vetted dependencies</b> (<code>zod</code> for schema validation, <code>ws</code> for WebSocket proxy). Completely isolates supply chain risk.</td>
       <td><code>package.json</code></td>
     </tr>
     <tr>
@@ -305,7 +305,7 @@ flowchart TD
 ### Prerequisites
 
 - **Node.js:** `>= 18.0.0` (LTS recommended)
-- **Rust Toolchain:** _(Optional)_ Precompiled binaries for Linux (x64, arm64), macOS (Apple Silicon, Intel), and Windows (x64, arm64) are distributed via optional dependencies. Cargo is only required if compiling from source.
+- **Rust Toolchain:** _(Optional)_ Precompiled platform packages for Linux (x64, arm64), macOS (Apple Silicon, Intel), and Windows (x64, arm64) are staged and published via the gated CI release pipeline (`@tribunal-kit/core-*` optionalDependencies). When optional native packages are absent or uncompiled (including Alpine/musl Linux), `bin/wrapper.js` transparently falls back to the pure JavaScript engine (`src/cli.js`). Cargo is only required if compiling from source.
 
 <a id="hardened-installation"></a>
 
@@ -315,10 +315,10 @@ Tribunal Kit enforces a **zero install-time lifecycle script** policy (`no prein
 
 ```bash
 # Execute directly via npx with script execution disabled
-npx -y --ignore-scripts tribunal-kit@9.5.0 init
+npx -y --ignore-scripts tribunal-kit@9.5.1 init
 
 # Or install globally with script isolation
-npm install -g --ignore-scripts tribunal-kit@9.5.0
+npm install -g --ignore-scripts tribunal-kit@9.5.1
 ```
 
 <a id="step-by-step"></a>
@@ -403,6 +403,7 @@ tk <command> [subcommand] [flags]
 | **Core Lifecycle**      | `init`        | `tk init [--force] [--minimal] [--dry-run]`       | Initializes `.agent/` and scaffolds IDE bridges in target directory.           |
 |                         | `status`      | `tk status [--json] [--quiet]`                    | Displays high-density architecture cockpit and reviewer readiness.             |
 |                         | `sync`        | `tk sync`                                         | Synchronizes IDE rule bridges (`.cursorrules`, `CLAUDE.md`, `AGENTS.md`).      |
+|                         | `mcp`         | `tk mcp`                                          | Runs the MCP server over stdio for MCP clients.                                |
 |                         | `guardrail`   | `tk guardrail [--file <path>] [--fix] [--json]`   | Audits changes for phantom packages, broken links, and `// VERIFY` tags.       |
 |                         | `update`      | `tk update`                                       | Upgrades installed `.agent/` directory to match the latest engine version.     |
 |                         | `uninstall`   | `tk uninstall [--dry-run]`                        | Removes `.agent/` folder with automated pre-removal backup archive.            |
@@ -444,7 +445,7 @@ tk <command> [subcommand] [flags]
 --json               Emit machine-readable JSON output for CI pipelines
 --quiet              Suppress all non-essential banners and output
 --verbose            Show detailed debug logging and internal execution traces
---version, -v        Print installed package and native core version (9.5.0)
+--version, -v        Print installed package and native core version (9.5.1)
 ```
 
 ---
@@ -561,6 +562,18 @@ Your Project Root
 
 Tribunal Kit provides a production-grade MCP server (`bin/mcp-server.js`) communicating over JSON-RPC 2.0 stdio:
 
+#### Claude Code
+
+```bash
+claude mcp add tribunal-kit -- npx -y tribunal-kit mcp
+```
+
+On native Windows, wrap `npx` with `cmd /c`:
+
+```bash
+claude mcp add tribunal-kit -- cmd /c npx -y tribunal-kit mcp
+```
+
 #### Client Configuration (`mcp_config.json`)
 
 ```json
@@ -568,14 +581,17 @@ Tribunal Kit provides a production-grade MCP server (`bin/mcp-server.js`) commun
   "mcpServers": {
     "tribunal-kit": {
       "command": "node",
-      "args": ["bin/mcp-server.js"],
+      "args": ["./node_modules/tribunal-kit/bin/mcp-server.js"],
       "env": {
-        "NODE_ENV": "production"
+        "NODE_ENV": "production",
+        "TRIBUNAL_AUTOPILOT_ROOT": "."
       }
     }
   }
 }
 ```
+
+> When running inside the `tribunal-kit` repository root itself, use `"args": ["bin/mcp-server.js"]`. Exposes 45 MCP tools over JSON-RPC 2.0 stdio.
 
 #### Key MCP Tools
 
@@ -611,7 +627,7 @@ Tribunal Kit includes a curated, schema-validated corpus of **398 modular engine
 
 ### 18-Section Governance Standard
 
-All 398 skills adhere to a strict 18-section governance architecture designed to eliminate LLM ambiguity:
+All 403 skills adhere to a strict 18-section governance architecture designed to eliminate LLM ambiguity:
 
 1. **Frontmatter:** Strict YAML metadata (`name`, `description`, `version`, `domain`, `triggers`).
 2. **Mental Sandbox:** Epistemic confidence levels (L1–L5) and anti-hallucination guardrails.
@@ -628,7 +644,7 @@ All 398 skills adhere to a strict 18-section governance architecture designed to
 
 ### Hybrid Domain Reference Specifications (Model C)
 
-To prevent LLM context saturation, deep technical domain standards are partitioned into **23 compact, zero-hallucination reference specifications** (<1,500 tokens each) under `.agent/references/`:
+To prevent LLM context saturation, deep technical domain standards are partitioned into **46 compact, zero-hallucination reference specifications** (<2,000 tokens each) under `.agent/references/`:
 
 <table width="100%">
   <thead>
@@ -727,7 +743,7 @@ The browser and web intelligence engine enforces strict outbound network policie
 
 ### 3. Supply-Chain Purity & Minimal Dependencies
 
-- **Minimal Production Dependencies:** Exactly 1 vetted production runtime dependency (`zod: "^4.6.7"` for deterministic schema validation and boundary guarantees). Zero extraneous dependencies or deep dependency trees.
+- **Minimal Production Dependencies:** Exactly 2 vetted production runtime dependencies (`zod: "^4.6.7"` for deterministic schema validation and boundary guarantees, and `ws: "^8.21.3"` for the local WebSocket proxy). Zero extraneous dependencies or deep dependency trees.
 - **Zero Install Lifecycle Scripts:** `package.json` contains no `preinstall`, `install`, or `postinstall` scripts, preventing arbitrary code execution during installation.
 - **Verifiable SLSA Provenance:** All releases are built via pinned GitHub Actions workflows and signed with Sigstore provenance (`npm publish --provenance`).
 - **Runtime Network Neutrality:** The CLI operates **100% offline** by default. It performs zero telemetry, zero analytics, and zero phone-home calls. The only network request is an optional npm version check during `init`, which is completely skippable via `--skip-update-check` or `TK_SKIP_UPDATE_CHECK=1`.
@@ -781,7 +797,7 @@ npm install
 # Run unit tests with Jest
 npm run test:unit
 
-# Run native Rust core test suite (89 tests)
+# Run native Rust core test suite (139 tests)
 npm run test:rust
 
 # Validate .agent/ payload integrity and reference links
@@ -820,11 +836,11 @@ tribunal-kit/
 │   ├── Cargo.toml                   # Rust package manifest (Tokio, Clap, Serde, OXC)
 │   └── src/
 │       ├── main.rs                  # CLI parser, command routing & Serde schemas
-│       ├── commands/                # 20 native command implementations
+│       ├── commands/                # 22 native command modules (25 RUST_COMMANDS routes)
 │       └── tui/                     # Native terminal UI formatting
 ├── src/                             # Modular JavaScript CLI runtime (lazy-loaded)
-│   ├── cli.js                       # CLI argument router and command registry
-│   ├── commands/                    # 35 individual command implementations
+│   ├── cli.js                       # CLI argument router and command registry (67 routes)
+│   ├── commands/                    # 39 individual command implementations
 │   ├── security/                    # Centralized containment & SSRF boundary service
 │   ├── execution/                   # Controlled write service & transaction engines
 │   ├── browser/                     # Chrome DevTools Protocol & IDPI defense
@@ -832,18 +848,18 @@ tribunal-kit/
 │   └── tui/                         # Progress bars, reviewer grid matrix, banner
 ├── .agent/                          # Intelligence & Governance Payload
 │   ├── agents/                      # 64 specialist agents (28 reviewers)
-│   ├── skills/                      # 398 schema-validated engineering skills
-│   ├── references/                  # 23 zero-hallucination domain specifications
+│   ├── skills/                      # 403 schema-validated engineering skills
+│   ├── references/                  # 46 zero-hallucination domain specifications
 │   ├── workflows/                   # 52 audited slash-command workflows
 │   ├── rules/                       # Master governance rules (GEMINI.md, kernel.md)
-│   └── scripts/                     # 106 automated verification & audit scripts
+│   └── scripts/                     # 105 automated verification & audit scripts
 ├── docs/                            # Visual assets, architecture diagrams & documentation
 ├── test/                            # Comprehensive Jest test suites
 │   ├── unit/                        # Unit tests for CLI, memory, security, and skills
 │   └── integration/                 # End-to-end wrapper and execution tests
 ├── AGENTS.md                        # Master Codex / multi-agent governance rules
 ├── CLAUDE.md                        # Canonical Claude Code bridge rules
-├── package.json                     # NPM package configuration (zero runtime deps)
+├── package.json                     # NPM package configuration (2 runtime deps: zod, ws)
 └── Cargo.toml                       # Cargo workspace manifest
 ```
 

@@ -8,13 +8,15 @@ const fs_1 = __importDefault(require('fs'));
 const path_1 = __importDefault(require('path'));
 const logger_1 = require('../utils/logger');
 const helpers_1 = require('../utils/helpers');
+const { validateResourceId, assertWithinRoot } = require('../security/boundary');
 const {
   loadEvolutionProposals,
-  approveEvolutionProposal,
+  applyEvolutionProposal,
   rejectEvolutionProposal,
 } = require('../evolution/engine');
 
-async function cmdLearn(flags, quiet = false) {
+async function cmdLearn(flags, ...rest) {
+  const quiet = rest.some(arg => arg === true);
   const targetDir = flags.path ? path_1.default.resolve(flags.path) : process.cwd();
   const agentDest = path_1.default.join(targetDir, '.agent');
   if (!fs_1.default.existsSync(agentDest)) {
@@ -22,31 +24,50 @@ async function cmdLearn(flags, quiet = false) {
     process.exit(1);
   }
 
-  // Handle explicit proposal actions
+  // Handle explicit proposal actions via unified Human Gate engine
   if (flags.approve) {
-    try {
-      const p = approveEvolutionProposal(String(flags.approve), 'Human Developer', agentDest);
-      if (p.target === 'skill-instructions' && p.target_file && p.proposed_change) {
-        const dest = path_1.default.isAbsolute(p.target_file)
-          ? p.target_file
-          : path_1.default.join(agentDest, p.target_file);
-        if (fs_1.default.existsSync(path_1.default.dirname(dest))) {
-          fs_1.default.writeFileSync(dest, p.proposed_change, 'utf8');
-          if (!quiet)
-            (0, logger_1.log)(
-              `  ${(0, logger_1.c)('green', '✓')} Applied certified changes to ${(0, logger_1.bold)(path_1.default.relative(targetDir, dest))}`,
-            );
-        }
-      }
-      if (!quiet)
-        (0, logger_1.log)(
-          `  ${(0, logger_1.c)('green', '✓')} Approved evolution proposal: ${(0, logger_1.bold)(p.proposal_id)} [${p.target}]`,
-        );
-      return;
-    } catch (e) {
-      (0, logger_1.err)(`Failed to approve proposal: ${e.message}`);
-      process.exit(1);
+    const proposalId = validateResourceId(String(flags.approve));
+    const proposalsDir = path_1.default.join(agentDest, 'evolution', 'proposals');
+    assertWithinRoot(proposalsDir, path_1.default.join(proposalsDir, `${proposalId}.json`));
+
+    let approvalBundle = {};
+    const rawApprovalFile = flags.approvalFile || flags['approval-file'];
+    if (rawApprovalFile) {
+      const containedBundlePath = assertWithinRoot(
+        targetDir,
+        path_1.default.resolve(targetDir, String(rawApprovalFile)),
+      );
+      approvalBundle = JSON.parse(fs_1.default.readFileSync(containedBundlePath, 'utf8'));
     }
+
+    const applyOptions = {
+      approverName: flags.approver || approvalBundle.approver || approvalBundle.approved_by || process.env.TK_APPROVER,
+      signature: flags.signature || approvalBundle.signature,
+      approvalId: flags.approvalId || flags['approval-id'] || approvalBundle.approvalId || approvalBundle.approval_id,
+      issuedAt: flags.issuedAt ?? flags['issued-at'] ?? approvalBundle.issuedAt ?? approvalBundle.issued_at,
+      expiresAt: flags.expiresAt ?? flags['expires-at'] ?? approvalBundle.expiresAt ?? approvalBundle.expires_at,
+      approvalPublicKey: flags.approvalPublicKey || process.env.TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY,
+      authorizedApprovers: flags.authorizedApprovers || process.env.TRIBUNAL_WRITE_APPROVERS,
+      approvalSecret: flags.approvalSecret,
+      controlledWriteService: flags.controlledWriteService,
+      writeToken: flags.writeToken,
+      approvalChannel: flags.approvalChannel || 'CLI_INTERACTIVE',
+      automated: process.env.TK_AUTOMATED === '1',
+      onPhaseForTest: flags.onPhaseForTest,
+    };
+
+    const { proposal, dest } = applyEvolutionProposal(proposalId, agentDest, applyOptions);
+
+    if (dest && !quiet) {
+      (0, logger_1.log)(
+        `  ${(0, logger_1.c)('green', '✓')} Applied certified changes to ${(0, logger_1.bold)(path_1.default.relative(targetDir, dest))}`,
+      );
+    }
+    if (!quiet)
+      (0, logger_1.log)(
+        `  ${(0, logger_1.c)('green', '✓')} Approved evolution proposal: ${(0, logger_1.bold)(proposal.proposal_id)} [${proposal.target}]`,
+      );
+    return;
   }
 
   if (flags.reject) {

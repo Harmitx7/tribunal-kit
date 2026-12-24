@@ -62,7 +62,7 @@ Before reading, generating, or refactoring code in the `behavioral-modes` domain
 
 Different work contexts require different operating behaviors. A debugging session requires patience and hypothesis testing. A code review requires skepticism. A teaching response requires no implementation at all.
 
-This skill defines how to behave in each context — not just what to produce.
+This skill defines 8 cognitive behavioral modes (`DISCOVER`, `PLAN`, `BUILD`, `REVIEW`, `DEBUG`, `TEACH`, `ORCHESTRATE`, `SHIP`) that map onto the 3 IDE session modes declared in `.agent/rules/GEMINI.md` (`ask` → `DISCOVER`/`TEACH`; `plan` → `PLAN`; `edit` → `BUILD`/`REVIEW`/`DEBUG`/`ORCHESTRATE`/`SHIP`). Enforceable runtime governance gates apply only along Tribunal CLI/MCP/execution boundaries, while these behavioral modes steer host reasoning.
 
 ---
 

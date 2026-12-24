@@ -78,16 +78,22 @@ class AgentBehavioralTestingEngine {
         };
       }
 
-      // Execute with bounded timeout
+      // Execute with bounded timeout (clear timer once race settles so no open handle leaks)
       const executionPromise = candidateHandler(c.inputFixture);
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(
+      let timeoutId = null;
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutId = setTimeout(
           () => reject(new Error(`EXECUTION_TIMED_OUT: Exceeded ${timeoutMs}ms limit.`)),
           timeoutMs,
-        ),
-      );
+        );
+      });
 
-      const actualOutput = await Promise.race([executionPromise, timeoutPromise]);
+      let actualOutput;
+      try {
+        actualOutput = await Promise.race([executionPromise, timeoutPromise]);
+      } finally {
+        if (timeoutId !== null) clearTimeout(timeoutId);
+      }
       const durationMs = Math.round(performance.now() - startTime);
 
       // Evaluate behavioral properties

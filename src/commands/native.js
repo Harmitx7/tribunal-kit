@@ -1,7 +1,90 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const {
+  assertContainedPath,
+  validateLexicalPath,
+  PathSecurityError,
+} = require('../utils/path_containment');
+const { validateDag } = require('../execution/dag_validation');
+const { HIGH_RISK_PATTERNS, HIGH_RISK_EXTENSIONS } = require('../system1/constants');
+const { resolveMonotonicImpactTier } = require('../system1/decision_engine');
+
+function resolveSafeReadFile(rawFile, explicitRoot = null) {
+  if (!rawFile || typeof rawFile !== 'string') {
+    throw new Error('Security Violation: Invalid file path specified.');
+  }
+  if (rawFile.includes('\0')) {
+    throw new Error('Security Violation: Null byte detected in path.');
+  }
+
+  if (explicitRoot !== null && explicitRoot !== undefined) {
+    if (typeof explicitRoot !== 'string' || explicitRoot.includes('\0') || !explicitRoot.trim()) {
+      throw new Error('Security Violation: Invalid root directory specified.');
+    }
+    if (!path.isAbsolute(explicitRoot)) {
+      assertContainedPath(explicitRoot, process.cwd(), {
+        operation: 'read',
+        allowRoot: true,
+        mustExist: true,
+        strictChars: false,
+      });
+    } else {
+      validateLexicalPath(explicitRoot.replace(/^[a-zA-Z]:/, '').replace(/^[/\\]+/, ''), {
+        strictChars: false,
+      });
+    }
+    const resolvedRoot = path.resolve(explicitRoot);
+    const check = assertContainedPath(rawFile, resolvedRoot, {
+      operation: 'read',
+      allowRoot: false,
+      mustExist: true,
+      strictChars: false,
+    });
+    return check.canonicalPath || check.resolvedPath;
+  }
+
+  if (!path.isAbsolute(rawFile)) {
+    const check = assertContainedPath(rawFile, process.cwd(), {
+      operation: 'read',
+      allowRoot: false,
+      mustExist: true,
+      strictChars: false,
+    });
+    return check.canonicalPath || check.resolvedPath;
+  }
+
+  const allowedRoots = [process.cwd(), os.tmpdir()];
+  let lastSecurityErr = null;
+  for (const root of allowedRoots) {
+    try {
+      const check = assertContainedPath(rawFile, root, {
+        operation: 'read',
+        allowRoot: false,
+        mustExist: true,
+        strictChars: false,
+      });
+      return check.canonicalPath || check.resolvedPath;
+    } catch (err) {
+      if (err && err.code === 'ERR_SYMLINK_ESCAPE') {
+        throw err;
+      }
+      if (err && (err.code === 'ERR_NULL_BYTE' || err.code === 'ERR_RESERVED_DEVICE')) {
+        throw err;
+      }
+      lastSecurityErr = err;
+    }
+  }
+
+  throw (
+    lastSecurityErr ||
+    new Error(
+      `Security Violation: Path traversal detected. Target "${rawFile}" escapes authorized roots.`,
+    )
+  );
+}
 
 function validateSkillTarget(skillPath, cwd = process.cwd()) {
   if (!skillPath || typeof skillPath !== 'string') {
@@ -13,48 +96,31 @@ function validateSkillTarget(skillPath, cwd = process.cwd()) {
 
   const skillsRoot = path.resolve(cwd, '.agent', 'skills');
 
-  let resolvedTarget;
+  let candidateTarget;
   if (path.isAbsolute(skillPath)) {
-    resolvedTarget = path.resolve(skillPath);
-  } else if (
-    skillPath.startsWith('.agent') ||
-    skillPath.startsWith('./.agent') ||
-    skillPath.startsWith('.\\agent')
-  ) {
-    resolvedTarget = path.resolve(cwd, skillPath);
+    candidateTarget = path.resolve(skillPath);
+  } else if (/^(?:\.[\\/])?\.agent(?:[\\/]|$)/i.test(skillPath)) {
+    candidateTarget = path.resolve(cwd, skillPath);
   } else {
-    resolvedTarget = path.resolve(skillsRoot, skillPath);
+    candidateTarget = path.resolve(skillsRoot, skillPath);
   }
 
-  const rel = path.relative(skillsRoot, resolvedTarget);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+  try {
+    const check = assertContainedPath(candidateTarget, skillsRoot, { operation: 'write' });
+    return check.relativePath ? path.resolve(skillsRoot, check.relativePath) : skillsRoot;
+  } catch (err) {
+    if (err instanceof PathSecurityError) {
+      if (err.code === 'ERR_NULL_BYTE') {
+        throw new Error('Security Violation: Null byte detected in path.');
+      }
+      throw new Error(
+        `Security Violation: Path traversal detected. Target "${skillPath}" escapes allowed skills root "${skillsRoot}". (${err.message})`,
+      );
+    }
     throw new Error(
-      `Security Violation: Path traversal detected. Target "${skillPath}" escapes allowed skills root "${skillsRoot}".`,
+      `Security Violation: Skill path validation failed for "${skillPath}": ${err ? err.message : err}`,
     );
   }
-
-  if (fs.existsSync(resolvedTarget)) {
-    try {
-      const realTarget = fs.realpathSync.native
-        ? fs.realpathSync.native(resolvedTarget)
-        : fs.realpathSync(resolvedTarget);
-      const realSkillsRoot = fs.existsSync(skillsRoot)
-        ? fs.realpathSync.native
-          ? fs.realpathSync.native(skillsRoot)
-          : fs.realpathSync(skillsRoot)
-        : skillsRoot;
-      const realRel = path.relative(realSkillsRoot, realTarget);
-      if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
-        throw new Error(
-          `Security Violation: Symlink path traversal detected. Target "${skillPath}" escapes allowed skills root.`,
-        );
-      }
-    } catch (e) {
-      if (e.message && e.message.startsWith('Security Violation')) throw e;
-    }
-  }
-
-  return resolvedTarget;
 }
 
 function getOption(args, names) {
@@ -105,13 +171,21 @@ function parseMaxLines(value) {
 function cmdMinContext(processArgs, quiet = false) {
   const args = extractCommandArgs(processArgs, 'min-context');
   const file = getOption(args, ['--file', '-f']);
+  const explicitRoot = getOption(args, ['--cwd', '--path']);
   const maxLines = parseMaxLines(getOption(args, ['--max-lines']));
   if (!file) return fail('Usage: tk min-context --file <path> [--max-lines <count>]');
   if (maxLines === undefined) return fail('--max-lines must be a non-negative integer.');
 
+  let safePath;
+  try {
+    safePath = resolveSafeReadFile(file, explicitRoot);
+  } catch (error) {
+    return fail(error.message || 'Security Violation: Invalid file path.');
+  }
+
   let content;
   try {
-    content = fs.readFileSync(file, 'utf8');
+    content = fs.readFileSync(safePath, 'utf8');
   } catch (error) {
     return fail(`Failed to read file: ${error.message}`);
   }
@@ -152,66 +226,63 @@ function cmdDagSchedule(processArgs, quiet = false) {
     return fail('Each task must be an object with a non-empty id.');
   }
 
-  const ids = new Set(tasks.map(task => task.id));
-  const inDegree = new Map(tasks.map(task => [task.id, 0]));
-  const dependents = new Map(tasks.map(task => [task.id, []]));
-  for (const task of tasks) {
-    const dependencies = Array.isArray(task.dependencies) ? task.dependencies : [];
-    for (const dependency of dependencies) {
-      if (ids.has(dependency)) {
-        dependents.get(dependency).push(task.id);
-        inDegree.set(task.id, inDegree.get(task.id) + 1);
-      }
+  const normalizedTasks = tasks.map(task => ({
+    taskId: task.id,
+    dependencies: Array.isArray(task.dependencies) ? task.dependencies : [],
+  }));
+  const validation = validateDag(normalizedTasks);
+
+  if (!validation.valid) {
+    if (validation.error && validation.error.startsWith('CYCLE_DETECTED')) {
+      const cyclicResult = {
+        success: false,
+        total_tasks: tasks.length,
+        total_waves: 0,
+        waves: [],
+        is_cyclic: true,
+      };
+      if (!quiet) console.error('⚠ Dependency cycle detected.');
+      console.log(JSON.stringify(cyclicResult));
+      return false;
     }
+    return fail(validation.error || 'DAG validation failed.');
   }
 
-  const waves = [];
-  let wave = [...inDegree.entries()]
-    .filter(([, degree]) => degree === 0)
-    .map(([id]) => id)
-    .sort();
-  let processed = 0;
-  while (wave.length > 0) {
-    waves.push(wave);
-    processed += wave.length;
-    const next = [];
-    for (const id of wave) {
-      for (const dependent of dependents.get(id)) {
-        const nextDegree = inDegree.get(dependent) - 1;
-        inDegree.set(dependent, nextDegree);
-        if (nextDegree === 0) next.push(dependent);
-      }
-    }
-    wave = [...new Set(next)].sort();
-  }
-
+  const waves = validation.executionOrder.map(waveIds => [...new Set(waveIds)].sort());
   const result = {
-    success: processed === tasks.length,
+    success: true,
     total_tasks: tasks.length,
     total_waves: waves.length,
     waves,
-    is_cyclic: processed < tasks.length,
+    is_cyclic: false,
   };
-  if (!quiet && result.is_cyclic) console.error('⚠ Dependency cycle detected.');
   console.log(JSON.stringify(result));
-  return result.success;
+  return true;
 }
 
 function cmdContextCompress(processArgs, quiet = false) {
   const args = extractCommandArgs(processArgs, 'context-compress');
   const file = getOption(args, ['--file', '-f']);
+  const explicitRoot = getOption(args, ['--cwd', '--path']);
   const maxLines = parseMaxLines(getOption(args, ['--max-lines']));
   if (!file) return fail('Usage: tk context-compress --file <path> [--max-lines <count>]');
   if (maxLines === undefined) return fail('--max-lines must be a non-negative integer.');
 
+  let safePath;
+  try {
+    safePath = resolveSafeReadFile(file, explicitRoot);
+  } catch (error) {
+    return fail(error.message || 'Security Violation: Invalid file path.');
+  }
+
   let content;
   try {
-    content = fs.readFileSync(file, 'utf8');
+    content = fs.readFileSync(safePath, 'utf8');
   } catch (error) {
     return fail(`Failed to read file: ${error.message}`);
   }
 
-  const codeFile = /\.(?:js|ts|rs|json)$/i.test(file);
+  const codeFile = /\.(?:js|jsx|ts|tsx|mjs|cjs|rs|json|go|java|cs|c|cpp|h)$/i.test(safePath);
   let lines = content.split(/\r?\n/).filter(line => {
     const trimmed = line.trim();
     return trimmed && (!codeFile || !trimmed.startsWith('//') || trimmed.includes('// VERIFY'));
@@ -236,32 +307,12 @@ function cmdContextCompress(processArgs, quiet = false) {
   return true;
 }
 
-function cmdOptimizeStep(processArgs, quiet = false) {
-  const args = extractCommandArgs(processArgs, 'optimize-step');
-  const rawSkillPath = getOption(args, ['--skill-path']);
-  const rawEdits = getOption(args, ['--edits-json']);
-  const parsedBudget = parseMaxLines(getOption(args, ['--budget']));
-  const budget = parsedBudget ?? 4;
-  if (!rawSkillPath || !rawEdits)
-    return fail(
-      "Usage: tk optimize-step --skill-path <path> --edits-json '<json-array>' [--budget <count>]",
-    );
-  if (parsedBudget === undefined) return fail('--budget must be a non-negative integer.');
-
-  let validatedSkillPath;
-  try {
-    validatedSkillPath = validateSkillTarget(rawSkillPath);
-  } catch (err) {
-    return fail(err.message);
+function applyBoundedSkillEdits(rawSkillPath, edits, budget = 4, cwd = process.cwd()) {
+  if (!Array.isArray(edits)) {
+    throw new Error('--edits-json must be a JSON array.');
   }
-
-  let edits;
-  try {
-    edits = JSON.parse(rawEdits);
-  } catch (error) {
-    return fail(`Failed to parse edits JSON: ${error.message}`);
-  }
-  if (!Array.isArray(edits)) return fail('--edits-json must be a JSON array.');
+  const validatedSkillPath = validateSkillTarget(rawSkillPath, cwd);
+  const safeBudget = Number.isInteger(budget) && budget >= 0 ? budget : 4;
 
   let text = fs.existsSync(validatedSkillPath) ? fs.readFileSync(validatedSkillPath, 'utf8') : '';
   const protectedStart = text.indexOf('<!-- SLOW_UPDATE_START -->');
@@ -275,12 +326,15 @@ function cmdOptimizeStep(processArgs, quiet = false) {
   let appliedCount = 0;
   const ranked = [...edits]
     .sort((left, right) => {
-      const leftFailure = left.source_type === 'failure' ? 1 : 0;
-      const rightFailure = right.source_type === 'failure' ? 1 : 0;
-      return rightFailure - leftFailure || (right.support_count || 1) - (left.support_count || 1);
+      const leftFailure = left && left.source_type === 'failure' ? 1 : 0;
+      const rightFailure = right && right.source_type === 'failure' ? 1 : 0;
+      return (
+        rightFailure - leftFailure || ((right && right.support_count) || 1) - ((left && left.support_count) || 1)
+      );
     })
-    .slice(0, budget);
+    .slice(0, safeBudget);
 
+  const beforeLines = text ? text.split(/\r?\n/).length : 0;
   for (const edit of ranked) {
     const operation = edit && edit.op;
     const target = edit && edit.target;
@@ -321,116 +375,98 @@ function cmdOptimizeStep(processArgs, quiet = false) {
   }
 
   if (appliedCount > 0) fs.writeFileSync(validatedSkillPath, text, 'utf8');
-  const result = { success: true, applied_count: appliedCount, reports };
-  if (!quiet) console.error(`✓ Applied ${appliedCount} bounded SkillOpt edit(s)`);
+  const afterLines = text ? text.split(/\r?\n/).length : 0;
+  const applyRatio = ranked.length > 0 ? appliedCount / ranked.length : 0;
+  const lineGrowth = beforeLines > 0 ? Math.max(0, afterLines - beforeLines) / beforeLines : 0;
+  const lengthPenalty = Math.min(0.25, lineGrowth * 0.25);
+  const measuredFitness =
+    appliedCount === 0 ? 0.0 : Number(Math.max(0.05, Math.min(1.0, applyRatio - lengthPenalty)).toFixed(4));
+  return {
+    success: true,
+    applied_count: appliedCount,
+    reports,
+    final_fitness: measuredFitness,
+    validated_path: validatedSkillPath,
+  };
+}
+
+function cmdOptimizeStep(processArgs, quiet = false) {
+  const args = extractCommandArgs(processArgs, 'optimize-step');
+  const rawSkillPath = getOption(args, ['--skill-path']);
+  const rawEdits = getOption(args, ['--edits-json']);
+  const parsedBudget = parseMaxLines(getOption(args, ['--budget']));
+  const budget = parsedBudget ?? 4;
+  const cwdOpt = getOption(args, ['--cwd']) || process.cwd();
+  if (!rawSkillPath || !rawEdits)
+    return fail(
+      "Usage: tk optimize-step --skill-path <path> --edits-json '<json-array>' [--budget <count>]",
+    );
+  if (parsedBudget === undefined) return fail('--budget must be a non-negative integer.');
+
+  let edits;
+  try {
+    edits = JSON.parse(rawEdits);
+  } catch (error) {
+    return fail(`Failed to parse edits JSON: ${error.message}`);
+  }
+  if (!Array.isArray(edits)) return fail('--edits-json must be a JSON array.');
+
+  let report;
+  try {
+    report = applyBoundedSkillEdits(rawSkillPath, edits, budget, cwdOpt);
+  } catch (err) {
+    return fail(err.message);
+  }
+
+  const result = {
+    success: report.success,
+    applied_count: report.applied_count,
+    reports: report.reports,
+  };
+  if (!quiet) console.error(`✓ Applied ${result.applied_count} bounded SkillOpt edit(s)`);
   console.log(JSON.stringify(result));
   return true;
-}
-const HIGH_RISK_PATTERNS =
-  /\b(auth(?:entication|orization)?|login|sign-in|sso|oauth|identity|roles?|access-control|permissions?|ownership|admin|secrets?|credentials?|api keys?|signing-keys?|postgres|sql|schema|migration|transaction|pools?|database|db|containers?|privileges?|deployment|network polic(?:y|ies)|tls|certificates?|ci|redis|docker|passwords?|tokens?|jwt|rbac|infrastructure|provisioning|sessions?)\b/i;
-const HIGH_RISK_EXTENSIONS = /\.(sql|prisma|tf|tofu)$/i;
-
-/**
- * @param {Record<string, any>} [options]
- */
-function resolveMonotonicImpactTier(options = {}) {
-  const opts = options && typeof options === 'object' ? options : {};
-  const rawFiles = opts.files;
-  const files = Array.isArray(rawFiles)
-    ? rawFiles.filter(Boolean)
-    : typeof rawFiles === 'string' && rawFiles.length > 0
-      ? rawFiles
-          .split(',')
-          .map(f => f.trim())
-          .filter(Boolean)
-      : [];
-  const lines =
-    typeof opts.lines === 'number' && !isNaN(opts.lines)
-      ? opts.lines
-      : parseInt(opts.lines, 10) || 0;
-  const task = typeof opts.task === 'string' ? opts.task : '';
-  const diff = typeof opts.diff === 'string' ? opts.diff : '';
-  const layaTier = opts.layaTier;
-
-  const fileCount = files.length;
-
-  // 1. Base tier from change volume
-  const isFastPass =
-    fileCount <= 2 &&
-    lines <= 10 &&
-    files.length > 0 &&
-    files.every(f => /\.(css|scss|less|md|txt|svg|png|jpg)$/i.test(f));
-
-  let baseTier = 0;
-  if (isFastPass || (fileCount === 0 && lines <= 5)) baseTier = 0;
-  else if (fileCount <= 1 && lines <= 50) baseTier = 1;
-  else if (fileCount <= 5 && lines <= 200) baseTier = 2;
-  else baseTier = 3;
-
-  // 2. Concrete risk evidence analysis
-  const isPureDocFiles =
-    fileCount > 0 &&
-    files.every(f => /\.(md|txt|markdown|rst|adoc)$/i.test(f) || f.includes('docs/'));
-
-  // Concrete secret or code patterns that make even documentation dangerous
-  const secretOrExecPatterns =
-    /(?:-----BEGIN [A-Z ]+KEY-----|eyJ[A-Za-z0-9-_=]+\.[A-Za-z0-9-_=]+|(?:api[_-]?key|secret|password|bearer|auth[_-]?token)\s*[:=]\s*['"][^'"]{6,}['"])/i;
-
-  const diffHasCode =
-    /^\+[ \t]*(?:const|let|var|function|def|import|require|class|export|db\.|SELECT|UPDATE|DELETE|INSERT|jwt\.|auth\.)/im.test(
-      diff,
-    );
-  const diffMatchesHighRiskCode = diffHasCode && HIGH_RISK_PATTERNS.test(diff);
-
-  const diffHasHighRisk =
-    HIGH_RISK_EXTENSIONS.test(diff) ||
-    diffMatchesHighRiskCode ||
-    (!isPureDocFiles && HIGH_RISK_PATTERNS.test(diff)) ||
-    secretOrExecPatterns.test(diff);
-
-  const fileHasHighRisk = files.some(
-    f =>
-      HIGH_RISK_EXTENSIONS.test(f) ||
-      (!isPureDocFiles && HIGH_RISK_PATTERNS.test(f)) ||
-      f.includes('docker') ||
-      f.includes('.github/'),
-  );
-
-  let riskEvidenceTier = 0;
-  if (diffHasHighRisk || fileHasHighRisk) {
-    riskEvidenceTier = 3;
-  } else if (!isPureDocFiles && HIGH_RISK_PATTERNS.test(task + ' ' + files.join(' '))) {
-    riskEvidenceTier = 3;
-  }
-
-  // 3. Negative controls (Documentation changes)
-  // A doc change remains low risk (Tier 0) UNLESS concrete high-risk implementation evidence exists in files or diff
-  if (isPureDocFiles && !diffHasHighRisk && !fileHasHighRisk) {
-    return 0;
-  }
-
-  // 4. Ambiguity tier: short vague tasks (<= 2 words) touching non-doc code files
-  let ambiguityTier = 0;
-  const wordCount = task.trim().length > 0 ? task.trim().split(/\s+/).length : 0;
-  if (wordCount > 0 && wordCount <= 2 && fileCount > 0 && !isPureDocFiles) {
-    ambiguityTier = 2;
-  }
-
-  // 5. Monotonic aggregation: finalTier = max(baseTier, layaTier, riskEvidenceTier, ambiguityTier)
-  const candidateTiers = [baseTier, riskEvidenceTier, ambiguityTier];
-  if (typeof layaTier === 'number' && !isNaN(layaTier) && layaTier >= 0 && layaTier <= 3) {
-    candidateTiers.push(layaTier);
-  }
-
-  return Math.max(...candidateTiers);
 }
 
 async function cmdImpactTier(processArgs, quiet = false) {
   const args = extractCommandArgs(processArgs, 'impact-tier');
-  const files = getOption(args, ['--files']) || '';
-  const lines = parseInt(getOption(args, ['--lines']) || '0', 10);
-  const task = getOption(args, ['--task']) || '';
-  const diff = getOption(args, ['--diff']) || '';
+  const rawFilesOpt = getOption(args, ['--files']);
+  const rawLinesOpt = getOption(args, ['--lines']);
+  const rawTaskOpt = getOption(args, ['--task']);
+  const rawDiffOpt = getOption(args, ['--diff']);
+
+  if (
+    rawFilesOpt === null &&
+    rawLinesOpt === null &&
+    rawTaskOpt === null &&
+    rawDiffOpt === null
+  ) {
+    const failClosedResult = {
+      tier: 3,
+      tier_name: 'Full Gauntlet',
+      file_count: 0,
+      line_count: 0,
+      socratic_gate: 'required',
+      fail_closed: true,
+      reasoning: ['Fail-closed: No governance context (--files, --lines, --task, or --diff) supplied'],
+    };
+    if (!quiet) console.error('⚠ Impact Tier: 3 (Full Gauntlet) [fail-closed: empty input]');
+    console.log(JSON.stringify(failClosedResult));
+    return true;
+  }
+
+  let lines = 0;
+  if (rawLinesOpt !== null) {
+    const trimmedLines = rawLinesOpt.trim();
+    if (!/^\d+$/.test(trimmedLines)) {
+      return fail('--lines must be a non-negative integer.');
+    }
+    lines = Number.parseInt(trimmedLines, 10);
+  }
+
+  const files = rawFilesOpt || '';
+  const task = rawTaskOpt || '';
+  const diff = rawDiffOpt || '';
 
   const fileList = files
     ? files
@@ -498,6 +534,7 @@ module.exports = {
   cmdDagSchedule,
   cmdContextCompress,
   cmdOptimizeStep,
+  applyBoundedSkillEdits,
   validateSkillTarget,
   cmdImpactTier,
   resolveMonotonicImpactTier,

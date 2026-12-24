@@ -10,10 +10,6 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const {
-  assertWithinRoot: _assertWithinRoot,
-  validateResourceId: _validateResourceId,
-} = require('../security/boundary');
 
 /**
  * Computes Levenshtein distance between two strings.
@@ -58,39 +54,101 @@ function getBufferPath(agentDir) {
 /**
  * Records a rejected edit batch into persistent history.
  */
-function recordRejection(agentDir, skillName, epoch, edits = [], reason = '') {
+function recordRejection(agentDir, skillName, epoch, edits = [], reason = '', options = {}) {
+  const {
+    acquireOwnershipLock,
+    releaseOwnershipLock,
+    writeFileAtomic,
+  } = require('../utils/ownership_lock');
+
   const dir = path.join(agentDir, 'history', 'skill-optimization');
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
 
   const filePath = getBufferPath(agentDir);
-  let buffer = [];
+  const lockPath = `${filePath}.lock`;
+  const handle = acquireOwnershipLock(lockPath, {
+    ttlMs: 10000,
+    waitTimeoutMs: 5000,
+    runtime: 'node',
+    operation: 'negative-memory-record',
+    containmentRoot: dir,
+  });
 
-  if (fs.existsSync(filePath)) {
-    try {
-      buffer = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    } catch (_) {
-      buffer = [];
+  let record;
+  try {
+    let buffer = [];
+
+    if (fs.existsSync(filePath)) {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      try {
+        buffer = JSON.parse(raw);
+        if (!Array.isArray(buffer)) {
+          throw new Error('rejected-buffer.json must contain a JSON array');
+        }
+      } catch (parseErr) {
+        // Preserve corrupt file rather than silently resetting to []
+        throw new Error(`Corrupt negative memory buffer at ${filePath}: ${parseErr.message}`);
+      }
     }
+
+    const id = `REJ-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+    record = {
+      id,
+      skillName,
+      epoch,
+      timestamp: new Date().toISOString(),
+      edits: Array.isArray(edits) ? edits : [edits],
+      reason: String(reason || 'Rejected by validation gate'),
+    };
+
+    buffer.push(record);
+    writeFileAtomic(filePath, JSON.stringify(buffer, null, 2), {
+      lockHandle: handle,
+      containmentRoot: dir,
+      mode: 0o644,
+    });
+  } finally {
+    releaseOwnershipLock(handle);
   }
 
-  const id = `REJ-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-  const record = {
-    id,
-    skillName,
-    epoch,
-    timestamp: new Date().toISOString(),
-    edits: Array.isArray(edits) ? edits : [edits],
-    reason: String(reason || 'Rejected by validation gate'),
-  };
-
-  buffer.push(record);
-
-  // Write atomically
-  const tmpPath = `${filePath}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(buffer, null, 2), 'utf8');
-  fs.renameSync(tmpPath, filePath);
+  try {
+    const resolvedAgent = path.resolve(agentDir);
+    const wsRoot =
+      options.workspaceRoot ||
+      (path.basename(resolvedAgent) === '.agent' ? path.dirname(resolvedAgent) : resolvedAgent);
+    if (options.ledger || fs.existsSync(path.join(wsRoot, '.tribunal'))) {
+      let ledger = options.ledger;
+      if (!ledger) {
+        const { TribunalLedger } = require('../evidence');
+        ledger = new TribunalLedger({ workspaceRoot: wsRoot });
+      }
+      ledger.appendEvent(
+        {
+          evidenceClass: 'GOVERNED',
+          domain: 'MEMORY',
+          evidenceType: 'NEGATIVE_MEMORY_RECORDED',
+          idempotencyKey: `negmem:${record.id}`,
+          workspace: { workspaceId: ledger.workspaceId },
+          execution: {
+            executionMode: 'DETERMINISTIC_LOCAL',
+            executionEnvironment: 'LOCAL_DEV',
+            executionMethod: 'SYSTEM_TX',
+            authoritative: false,
+          },
+          producer: { producerId: 'negative-memory', producerKind: 'RUNTIME' },
+          verification: {
+            verificationStatus: 'CONTRADICTED',
+            verificationMethod: 'DETERMINISTIC_CHECK',
+            checkOutcome: 'FAILED',
+          },
+          payload: record,
+        },
+        { allowDowngradeAdvisory: true },
+      );
+    }
+  } catch (_) {}
 
   return record;
 }
@@ -98,14 +156,22 @@ function recordRejection(agentDir, skillName, epoch, edits = [], reason = '') {
 /**
  * Loads all rejection records from history, optionally filtered by skill name.
  */
-function loadRejections(agentDir, skillName = null) {
+function loadRejections(agentDir, skillName = null, options = {}) {
   const filePath = getBufferPath(agentDir);
   if (!fs.existsSync(filePath)) return [];
 
   let buffer = [];
+  const raw = fs.readFileSync(filePath, 'utf8');
   try {
-    buffer = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch (_) {
+    buffer = JSON.parse(raw);
+    if (!Array.isArray(buffer)) {
+      throw new Error('rejected-buffer.json is not a JSON array');
+    }
+  } catch (err) {
+    if (options.strict) {
+      throw new Error(`Corrupt negative memory buffer at ${filePath}: ${err.message}`);
+    }
+    console.warn(`[NegativeMemory] Corrupt rejection buffer preserved at ${filePath}: ${err.message}`);
     return [];
   }
 

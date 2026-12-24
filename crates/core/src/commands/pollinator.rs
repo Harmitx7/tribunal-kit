@@ -4,8 +4,27 @@ use std::fs;
 use std::path::Path;
 
 pub fn pollinate_skills(skills_dir: &str) -> Result<String> {
-    let dir = Path::new(skills_dir);
-    if !dir.exists() || !dir.is_dir() {
+    pollinate_skills_with_dry_run(skills_dir, false)
+}
+
+pub fn pollinate_skills_with_dry_run(skills_dir: &str, dry_run: bool) -> Result<String> {
+    let repo_root = match crate::commands::sdd::find_repo_root() {
+        Ok(r) => r,
+        Err(_) => std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
+    };
+    let skills_root = repo_root.join(".agent").join("skills");
+    pollinate_skills_in_root(&skills_root, skills_dir, dry_run)
+}
+
+pub fn pollinate_skills_in_root(
+    skills_root: &Path,
+    skills_dir: &str,
+    dry_run: bool,
+) -> Result<String> {
+    let verified_dir =
+        crate::commands::security::assert_within_root(skills_root, Path::new(skills_dir))?;
+    crate::commands::security::assert_no_symlink(&verified_dir)?;
+    if !verified_dir.exists() || !verified_dir.is_dir() {
         anyhow::bail!("Skills directory not found: {skills_dir}");
     }
 
@@ -13,23 +32,34 @@ pub fn pollinate_skills(skills_dir: &str) -> Result<String> {
     let mut domain_traps: HashMap<String, HashSet<String>> = HashMap::new();
     let mut skill_files = Vec::new();
 
-    // 1. Scan all SKILL.md files and extract traps
-    for entry in walkdir::WalkDir::new(dir)
+    // 1. Scan all SKILL.md files without following symlinks and skipping _deprecated
+    let walker = walkdir::WalkDir::new(&verified_dir)
+        .follow_links(false)
         .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        if entry.file_name() == "SKILL.md" {
-            let path = entry.path().to_path_buf();
-            skill_files.push(path.clone());
+        .filter_entry(|e| {
+            !e.path_is_symlink() && e.file_name() != "_deprecated"
+        });
 
-            if let Ok(content) = fs::read_to_string(&path) {
+    for entry in walker.filter_map(|e| e.ok()) {
+        if entry.file_type().is_file() && entry.file_name() == "SKILL.md" {
+            let Ok(verified_file) =
+                crate::commands::security::assert_within_root(&verified_dir, entry.path())
+            else {
+                continue;
+            };
+            if crate::commands::security::assert_no_symlink(&verified_file).is_err() {
+                continue;
+            }
+            skill_files.push(verified_file.clone());
+
+            if let Ok(content) = fs::read_to_string(&verified_file) {
                 let domain =
                     extract_primary_domain(&content).unwrap_or_else(|| "global".to_string());
 
                 let traps = extract_traps(&content);
-                let entry = domain_traps.entry(domain).or_default();
+                let pool = domain_traps.entry(domain).or_default();
                 for trap in traps {
-                    entry.insert(trap);
+                    pool.insert(trap);
                 }
             }
         }
@@ -37,6 +67,7 @@ pub fn pollinate_skills(skills_dir: &str) -> Result<String> {
 
     let mut updated_count = 0;
     let mut reports = Vec::new();
+    let mut pending_writes: Vec<(std::path::PathBuf, String, String, usize)> = Vec::new();
 
     // 2. Cross-pollinate traps back to skills in the same domain
     for path in skill_files {
@@ -70,28 +101,51 @@ pub fn pollinate_skills(skills_dir: &str) -> Result<String> {
                         updated_content.push('\n');
                     }
 
-                    if fs::write(&path, &updated_content).is_ok() {
-                        updated_count += 1;
-                        let skill_name = path
-                            .parent()
-                            .unwrap()
-                            .file_name()
-                            .unwrap()
-                            .to_str()
-                            .unwrap();
-                        reports.push(format!(
-                            "Pollinated {} new traps into {}",
-                            new_traps.len(),
-                            skill_name
-                        ));
-                    }
+                    let skill_name = path
+                        .parent()
+                        .and_then(|p| p.file_name())
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("unknown")
+                        .to_string();
+                    pending_writes.push((path, updated_content, skill_name, new_traps.len()));
                 }
             }
         }
     }
 
+    if dry_run {
+        for (_path, _updated_content, skill_name, count) in pending_writes {
+            updated_count += 1;
+            reports.push(format!(
+                "[DRY RUN] Would pollinate {count} new traps into {skill_name}"
+            ));
+        }
+    } else if !pending_writes.is_empty() {
+        let lock_path = verified_dir.join(".pollinate.lock");
+        let mut lock_guard = crate::commands::ownership_lock::acquire_ownership_lock(
+            &lock_path,
+            crate::commands::ownership_lock::DEFAULT_TTL_MS,
+            crate::commands::ownership_lock::DEFAULT_WAIT_TIMEOUT_MS,
+            "pollinate",
+        )?;
+        for (path, updated_content, skill_name, count) in pending_writes {
+            if crate::commands::ownership_lock::write_file_atomic(
+                &path,
+                updated_content.as_bytes(),
+                Some(&lock_guard),
+            )
+            .is_ok()
+            {
+                updated_count += 1;
+                reports.push(format!("Pollinated {count} new traps into {skill_name}"));
+            }
+        }
+        let _ = lock_guard.release();
+    }
+
     let report_json = serde_json::json!({
         "success": true,
+        "dry_run": dry_run,
         "domains_processed": domain_traps.len(),
         "skills_updated": updated_count,
         "reports": reports
@@ -144,8 +198,9 @@ mod tests {
     #[test]
     fn test_pollinate_skills_success() {
         let temp_dir = std::env::temp_dir().join(format!("pollinate_test_{}", std::process::id()));
-        let skill_a = temp_dir.join("sql-master");
-        let skill_b = temp_dir.join("db-latency");
+        let skills_root = temp_dir.join(".agent").join("skills");
+        let skill_a = skills_root.join("sql-master");
+        let skill_b = skills_root.join("db-latency");
         fs::create_dir_all(&skill_a).unwrap();
         fs::create_dir_all(&skill_b).unwrap();
 
@@ -166,7 +221,19 @@ domain: database
         fs::write(skill_a.join("SKILL.md"), content_a).unwrap();
         fs::write(skill_b.join("SKILL.md"), content_b).unwrap();
 
-        let res_json = pollinate_skills(temp_dir.to_str().unwrap()).unwrap();
+        // Dry run must NOT modify files or create lock
+        let dry_json =
+            pollinate_skills_in_root(&skills_root, skills_root.to_str().unwrap(), true).unwrap();
+        let dry_res: serde_json::Value = serde_json::from_str(&dry_json).unwrap();
+        assert_eq!(dry_res["dry_run"], true);
+        assert_eq!(dry_res["skills_updated"], 1);
+        assert!(!fs::read_to_string(skill_b.join("SKILL.md"))
+            .unwrap()
+            .contains("## Epistemic Traps"));
+
+        // Actual run updates atomically with ownership lock
+        let res_json =
+            pollinate_skills_in_root(&skills_root, skills_root.to_str().unwrap(), false).unwrap();
         let res: serde_json::Value = serde_json::from_str(&res_json).unwrap();
 
         assert_eq!(res["success"], true);
@@ -176,16 +243,24 @@ domain: database
         assert!(updated_b.contains("## Epistemic Traps"));
         assert!(updated_b.contains("Never string-interpolate SQL"));
 
+        // Out-of-root directory must be rejected
+        let err = pollinate_skills(std::env::temp_dir().to_str().unwrap())
+            .expect_err("Outside .agent/skills dir must fail closed");
+        assert!(err.to_string().contains("Path security violation"));
+
         let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[test]
     fn test_pollinate_missing_dir() {
-        let res = pollinate_skills("non_existent_pollinate_dir_xyz");
+        let missing_root = std::env::temp_dir().join(format!("pollinate_missing_{}", std::process::id()));
+        fs::create_dir_all(&missing_root).unwrap();
+        let res = pollinate_skills_in_root(&missing_root, "non_existent_pollinate_dir_xyz", false);
         assert!(res.is_err());
         assert!(res
             .unwrap_err()
             .to_string()
             .contains("Skills directory not found"));
+        let _ = fs::remove_dir_all(&missing_root);
     }
 }

@@ -1,6 +1,6 @@
-# Tribunal-Kit MCP Server Guide (Protocol 2025-03-26)
+# Tribunal-Kit MCP Server Guide (Protocol 2024-11-05)
 
-`tribunal-kit` exposes a high-performance Model Context Protocol (MCP) server that enables AI clients (Cursor, Windsurf, Claude Code, Antigravity) to natively query case law, audit code, recall persistent memories, inspect agents/skills, and execute workflows.
+`tribunal-kit` exposes a high-performance Model Context Protocol (MCP) server (`bin/mcp-server.js`, 45 tools) that enables AI clients (Cursor, Windsurf, Claude Code, Antigravity) to natively query case law, audit code, recall persistent memories, inspect agents/skills, and execute workflows.
 
 ---
 
@@ -13,20 +13,23 @@ Add `tribunal-kit` to your MCP configuration (`mcp_config.json` or `.cursor/mcp.
   "mcpServers": {
     "tribunal-kit": {
       "command": "node",
-      "args": ["bin/mcp-server.js"],
+      "args": ["./node_modules/tribunal-kit/bin/mcp-server.js"],
       "env": {
-        "NODE_ENV": "production"
+        "NODE_ENV": "production",
+        "TRIBUNAL_AUTOPILOT_ROOT": "."
       }
     }
   }
 }
 ```
 
+> When running directly inside the `tribunal-kit` repository root itself, use `"args": ["bin/mcp-server.js"]`. Supported environment variables are `NODE_ENV`, `TRIBUNAL_AUTOPILOT_ROOT`, `TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY`, and `TRIBUNAL_WRITE_APPROVERS` (or run `npx tk-adapt` to auto-configure your client).
+
 ---
 
 ## Capabilities
 
-### 1. MCP Tools
+### 1. MCP Tools (45 Registered Tools)
 
 - **`run_tribunal_audit`**: Workspace anti-hallucination audit.
 - **`sync_ide_bridges`**: Re-generate `.cursorrules`, `.windsurfrules`, `.gemini/GEMINI.md`, etc.

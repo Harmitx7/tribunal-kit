@@ -90,22 +90,50 @@ function extractFileSkeleton(filePath, rawContent) {
 
   // 2. Language-Specific Parsers
   if (ext === '.ts' || ext === '.tsx' || ext === '.js' || ext === '.jsx' || ext === '.mjs') {
-    // Phase 1: Try Rust AST Extraction
+    // Phase 1: Try Rust AST Extraction (respecting wrapper quarantine)
     try {
       const absPath = path.resolve(process.cwd(), filePath);
       let corePath = null;
+      let isQuarantined = false;
       try {
-        const { getBinaryPath } = require('../.agent/scripts/_utils');
-        corePath = getBinaryPath();
-      } catch (_) {
-        try {
-          const { getBinaryPath } = require('./_utils');
-          corePath = getBinaryPath();
-        } catch (_2) {
+        const wrapperCandidates = [
+          path.resolve(__dirname, '..', '..', 'bin', 'wrapper.js'),
+          path.resolve(__dirname, '..', 'bin', 'wrapper.js'),
+        ];
+        let wrapper = null;
+        for (const wc of wrapperCandidates) {
+          if (fs.existsSync(wc)) {
+            wrapper = require(wc);
+            break;
+          }
+        }
+        if (!wrapper) {
           try {
-            const wrapper = require('../bin/wrapper');
-            corePath = wrapper.getBinaryPath ? wrapper.getBinaryPath() : null;
-          } catch (_3) {}
+            wrapper = require('tribunal-kit/bin/wrapper.js');
+          } catch (_) {}
+        }
+        if (wrapper) {
+          if (
+            (typeof wrapper.isCommandQuarantined === 'function' &&
+              wrapper.isCommandQuarantined('ast-extract')) ||
+            (wrapper.QUARANTINED_NATIVE_COMMANDS &&
+              wrapper.QUARANTINED_NATIVE_COMMANDS.has('ast-extract')) ||
+            (wrapper.RUST_COMMANDS && !wrapper.RUST_COMMANDS.has('ast-extract'))
+          ) {
+            isQuarantined = true;
+          }
+        }
+      } catch (_) {}
+
+      if (!isQuarantined) {
+        try {
+          const { getBinaryPath } = require('../.agent/scripts/_utils');
+          corePath = getBinaryPath();
+        } catch (_) {
+          try {
+            const { getBinaryPath } = require('./_utils');
+            corePath = getBinaryPath();
+          } catch (_2) {}
         }
       }
 
@@ -1031,7 +1059,18 @@ function checkDrift(workspaceRoot = process.cwd()) {
 
 function main() {
   const args = process.argv.slice(2);
-  const workspaceRoot = process.cwd();
+  const cwd = process.cwd();
+  const packageRoot = path.resolve(__dirname, '../..');
+  const cwdVault = path.join(cwd, 'docs', 'context');
+  const hasCwdDossiers =
+    fs.existsSync(cwdVault) &&
+    fs.readdirSync(cwdVault).some(f => f.endsWith('.context.md') || f.endsWith('.bridge.md'));
+  const workspaceRoot =
+    fs.existsSync(path.join(cwd, 'package.json')) || hasCwdDossiers
+      ? cwd
+      : fs.existsSync(path.join(packageRoot, 'docs', 'context', 'INDEX.md'))
+        ? packageRoot
+        : cwd;
 
   if (args.includes('--check')) {
     const drift = checkDrift(workspaceRoot);

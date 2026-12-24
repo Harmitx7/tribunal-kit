@@ -44,6 +44,7 @@ const { ProviderAdapter } = require('../../src/execution/provider_adapter');
 const { EvidenceBus } = require('../../src/execution/evidence_bus');
 const { ConflictResolver } = require('../../src/execution/conflict_resolver');
 const { ControlledWriteService, ReviewExecutor } = require('../../src/execution');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 const {
   validatePatchProposal,
   safeValidatePatchProposal: _safeValidatePatchProposal,
@@ -166,7 +167,7 @@ describe('Stage 3.3: Patch Proposal Agent Specialist Persona & Runtime Integrati
       },
     });
 
-    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, provider: mockProvider });
+    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, workspaceRoot: tmpWorkspace, provider: mockProvider });
     const result = await runtime.executeTask({
       taskId: 'TASK-PATCH-001',
       agentId: 'patch-proposal-agent',
@@ -485,7 +486,7 @@ describe('Stage 3.3: Patch Proposal Agent Specialist Persona & Runtime Integrati
       },
     });
 
-    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, provider: failingProvider });
+    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, workspaceRoot: tmpWorkspace, provider: failingProvider });
     const result = await runtime.executeTask({
       taskId: 'TASK-TIMEOUT-01',
       agentId: 'patch-proposal-agent',
@@ -545,6 +546,7 @@ describe('Stage 3.3: Patch Proposal Agent Specialist Persona & Runtime Integrati
 
     const runtime = new AgentRuntime({
       repoRoot: REPO_ROOT,
+      workspaceRoot: tmpWorkspace,
       provider: mockProvider,
       evidenceBus,
     });
@@ -566,22 +568,22 @@ describe('Stage 3.3: Patch Proposal Agent Specialist Persona & Runtime Integrati
 
   // ── Area 15: Human Approval Enforcement ────────────────────────────────────
   test('15. Human approval enforcement: write requests require human approval token', async () => {
-    const mockProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 0.99,
-        findings: [],
-      }),
-    });
-
-    const reviewExecutor = new ReviewExecutor({
-      provider: mockProvider,
-      repoRoot: REPO_ROOT,
-    });
+    const reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 0.99,
+      findings: [],
+    }));
+    try {
+      const reviewExecutor = new ReviewExecutor({
+        provider: reviewServer.createProvider(),
+        repoRoot: REPO_ROOT,
+      });
 
     const writeService = new ControlledWriteService({
       workspaceRoot: tmpWorkspace,
       reviewExecutor,
+      approvalSecret: 'test_patch_secret_15',
+      authorizedApprovers: ['human_reviewer_15', 'human_admin'],
     });
 
     const proposal = {
@@ -624,120 +626,128 @@ describe('Stage 3.3: Patch Proposal Agent Specialist Persona & Runtime Integrati
       /Cannot commit write in status 'HUMAN_APPROVAL_REQUIRED'/,
     );
     expect(fs.existsSync(path.join(tmpWorkspace, 'src', 'service.js'))).toBe(false);
+    } finally {
+      await reviewServer.close();
+    }
   });
 
   // ── Area 16: Unauthorized Approval Rejection ───────────────────────────────
   test('16. Unauthorized approval rejection: rejects AI self-authorization and allowlist violations', async () => {
-    const mockProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 0.99,
-        findings: [],
-      }),
-    });
+    const reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 0.99,
+      findings: [],
+    }));
+    try {
+      const reviewExecutor = new ReviewExecutor({
+        provider: reviewServer.createProvider(),
+        repoRoot: REPO_ROOT,
+      });
 
-    const reviewExecutor = new ReviewExecutor({
-      provider: mockProvider,
-      repoRoot: REPO_ROOT,
-    });
+      const writeService = new ControlledWriteService({
+        workspaceRoot: tmpWorkspace,
+        reviewExecutor,
+        authorizedApprovers: ['lead_maintainer_alice'],
+        approvalSecret: 'secret_hmac_key_99',
+      });
 
-    const writeService = new ControlledWriteService({
-      workspaceRoot: tmpWorkspace,
-      reviewExecutor,
-      authorizedApprovers: ['lead_maintainer_alice'],
-      approvalSecret: 'secret_hmac_key_99',
-    });
+      const writeReq = {
+        requestId: 'req_unauth_test',
+        workspaceId: tmpWorkspace,
+        reason: 'Automated patch application',
+        requiresHumanApproval: true,
+        files: [{ path: 'src/test.js', operation: 'CREATE', content: 'console.log("ok");' }],
+      };
 
-    const writeReq = {
-      requestId: 'req_unauth_test',
-      workspaceId: tmpWorkspace,
-      reason: 'Automated patch application',
-      requiresHumanApproval: true,
-      files: [{ path: 'src/test.js', operation: 'CREATE', content: 'console.log("ok");' }],
-    };
+      const outcome = await writeService.requestWrite(writeReq);
 
-    const outcome = await writeService.requestWrite(writeReq);
+      // 1. Rejects self-approval by patch-proposal-agent
+      expect(() =>
+        writeService.approveWrite(outcome.token, 'patch-proposal-agent', 'dummy_sig'),
+      ).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/);
 
-    // 1. Rejects self-approval by patch-proposal-agent
-    expect(() =>
-      writeService.approveWrite(outcome.token, 'patch-proposal-agent', 'dummy_sig'),
-    ).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/);
+      // 2. Rejects unauthorized human approver not in allowlist
+      expect(() =>
+        writeService.approveWrite(outcome.token, 'unauthorized_dev_bob', 'dummy_sig'),
+      ).toThrow(/is not in the authorized approvers allowlist/);
 
-    // 2. Rejects unauthorized human approver not in allowlist
-    expect(() =>
-      writeService.approveWrite(outcome.token, 'unauthorized_dev_bob', 'dummy_sig'),
-    ).toThrow(/is not in the authorized approvers allowlist/);
+      // 3. Rejects authorized approver with forged/invalid HMAC signature
+      expect(() =>
+        writeService.approveWrite(outcome.token, 'lead_maintainer_alice', 'forged_sig'),
+      ).toThrow(/Cryptographic signature verification failed/);
 
-    // 3. Rejects authorized approver with forged/invalid HMAC signature
-    expect(() =>
-      writeService.approveWrite(outcome.token, 'lead_maintainer_alice', 'forged_sig'),
-    ).toThrow(/Cryptographic signature verification failed/);
-
-    // 4. Authorized approver with valid cryptographic signature succeeds
-    const validSig = writeService.generateApprovalSignature(outcome.token, 'lead_maintainer_alice');
-    const approved = writeService.approveWrite(outcome.token, 'lead_maintainer_alice', validSig);
-    expect(approved.status).toBe('PENDING_COMMIT');
+      // 4. Authorized approver with valid cryptographic signature succeeds
+      const validSig = writeService.generateApprovalSignature(outcome.token, 'lead_maintainer_alice');
+      const approved = writeService.approveWrite(outcome.token, 'lead_maintainer_alice', validSig);
+      expect(approved.status).toBe('PENDING_COMMIT');
+    } finally {
+      await reviewServer.close();
+    }
   });
 
   // ── Area 17: Token Replay Prevention ───────────────────────────────────────
   test('17. Token replay prevention: tokens are invalidated immediately upon commit', async () => {
-    const mockProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 1.0,
-        findings: [],
-      }),
-    });
+    const reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 1.0,
+      findings: [],
+    }));
+    try {
+      const reviewExecutor = new ReviewExecutor({
+        provider: reviewServer.createProvider(),
+        repoRoot: REPO_ROOT,
+      });
 
-    const reviewExecutor = new ReviewExecutor({
-      provider: mockProvider,
-      repoRoot: REPO_ROOT,
-    });
+      const writeService = new ControlledWriteService({
+        workspaceRoot: tmpWorkspace,
+        reviewExecutor,
+        approvalSecret: 'test_patch_secret_17',
+        authorizedApprovers: ['human_dev_dan'],
+      });
 
-    const writeService = new ControlledWriteService({
-      workspaceRoot: tmpWorkspace,
-      reviewExecutor,
-    });
+      const writeReq = {
+        requestId: 'req_replay_test',
+        workspaceId: tmpWorkspace,
+        reason: 'Single-use token verification',
+        requiresHumanApproval: true,
+        files: [{ path: 'src/replay.js', operation: 'CREATE', content: 'const replay = 1;' }],
+      };
 
-    const writeReq = {
-      requestId: 'req_replay_test',
-      workspaceId: tmpWorkspace,
-      reason: 'Single-use token verification',
-      requiresHumanApproval: true,
-      files: [{ path: 'src/replay.js', operation: 'CREATE', content: 'const replay = 1;' }],
-    };
+      const outcome = await writeService.requestWrite(writeReq);
+      const validSig = writeService.generateApprovalSignature(outcome.token, 'human_dev_dan');
+      writeService.approveWrite(outcome.token, 'human_dev_dan', validSig);
 
-    const outcome = await writeService.requestWrite(writeReq);
-    writeService.approveWrite(outcome.token, 'human_dev_dan', 'sig_ok');
+      // First commit succeeds
+      const commitRes = await writeService.commitWrite(outcome.token);
+      expect(commitRes.status).toBe('COMMITTED');
 
-    // First commit succeeds
-    const commitRes = await writeService.commitWrite(outcome.token);
-    expect(commitRes.status).toBe('COMMITTED');
-
-    // Second commit attempt with same token must fail closed (purged from active requests)
-    await expect(writeService.commitWrite(outcome.token)).rejects.toThrow(
-      /Invalid or expired token/,
-    );
+      // Second commit attempt with same token must fail closed (purged from active requests)
+      await expect(writeService.commitWrite(outcome.token)).rejects.toThrow(
+        /Invalid or expired token/,
+      );
+    } finally {
+      await reviewServer.close();
+    }
   });
 
   // ── Area 18: Rollback Behavior ─────────────────────────────────────────────
   test('18. Rollback behavior: aborts multi-file writes cleanly if failure occurs during execution', async () => {
-    const mockProvider = new ProviderAdapter({
-      mockHandler: async () => ({
-        verdict: 'APPROVED',
-        confidence: 1.0,
-        findings: [],
-      }),
-    });
-
-    const reviewExecutor = new ReviewExecutor({
-      provider: mockProvider,
-      repoRoot: REPO_ROOT,
-    });
+    const reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 1.0,
+      findings: [],
+    }));
+    try {
+      const reviewExecutor = new ReviewExecutor({
+        provider: reviewServer.createProvider(),
+        repoRoot: REPO_ROOT,
+      });
 
     const writeService = new ControlledWriteService({
       workspaceRoot: tmpWorkspace,
       reviewExecutor,
+      approvalSecret: 'test_patch_secret_15',
+      authorizedApprovers: ['human_reviewer_15', 'human_admin'],
     });
 
     // Create a pre-existing file that will cause a CREATE collision on file 2
@@ -760,18 +770,22 @@ describe('Stage 3.3: Patch Proposal Agent Specialist Persona & Runtime Integrati
     };
 
     const outcome = await writeService.requestWrite(multiFileReq);
-    writeService.approveWrite(outcome.token, 'human_admin', 'sig_ok');
+    const validSig = writeService.generateApprovalSignature(outcome.token, 'human_admin');
+    writeService.approveWrite(outcome.token, 'human_admin', validSig);
 
     // Commit must reject and trigger rollback
     await expect(writeService.commitWrite(outcome.token)).rejects.toThrow(
       /CONFLICT: File already exists/,
     );
 
-    // Verify atomic isolation: file_a.js was never created, existing.js remains unmutated
-    expect(fs.existsSync(path.join(tmpWorkspace, 'src', 'file_a.js'))).toBe(false);
-    expect(fs.readFileSync(path.join(tmpWorkspace, 'src', 'existing.js'), 'utf8')).toBe(
-      'original existing content',
-    );
+      // Verify atomic isolation: file_a.js was never created, existing.js remains unmutated
+      expect(fs.existsSync(path.join(tmpWorkspace, 'src', 'file_a.js'))).toBe(false);
+      expect(fs.readFileSync(path.join(tmpWorkspace, 'src', 'existing.js'), 'utf8')).toBe(
+        'original existing content',
+      );
+    } finally {
+      await reviewServer.close();
+    }
   });
 
   // ── Area 19: Backward Compatibility ────────────────────────────────────────
@@ -855,7 +869,7 @@ describe('Stage 3.3: Patch Proposal Agent Specialist Persona & Runtime Integrati
       }),
     });
 
-    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, provider: mockProvider });
+    const runtime = new AgentRuntime({ repoRoot: REPO_ROOT, workspaceRoot: tmpWorkspace, provider: mockProvider });
     const result = await runtime.executeTask({
       taskId: 'TASK-E2E-PATCH',
       agentId: 'patch-proposal-agent',

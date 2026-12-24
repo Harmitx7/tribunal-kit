@@ -15,7 +15,15 @@
  */
 
 const crypto = require('crypto');
-const { ProviderAdapter } = require('./provider_adapter');
+const {
+  ProviderAdapter,
+  EXECUTION_MODES,
+  AUTHORITATIVE_EXECUTION_MODES,
+  getTrustedProviderState,
+  sealReviewedResult,
+  sealReviewRun,
+  getTrustedReviewResult,
+} = require('./provider_adapter');
 const { buildIsolatedReviewerPrompt } = require('./prompt_isolator');
 const { parseAndValidateReviewerOutput } = require('./schemas');
 const { resolveReviewerSpec } = require('./reviewer_registry');
@@ -144,10 +152,27 @@ class ReviewExecutor {
     const durationMs = Date.now() - start;
     const outputText = providerRes?.text || '';
     const outputHash = computeSha256(outputText);
+    const candidateDigest =
+      params.candidateDigest ||
+      computeSha256(JSON.stringify({ task: params.task || '', code: params.diff || '' }));
+    const providerTrust = getTrustedProviderState(this.provider);
+    const executionMode = providerTrust
+      ? providerTrust.executionMode
+      : EXECUTION_MODES.UNCONFIGURED;
+    const effectiveProvider = providerTrust ? providerTrust.provider : null;
+    const isAuthoritative = Boolean(
+      providerTrust &&
+        providerTrust.authoritative &&
+        AUTHORITATIVE_EXECUTION_MODES.has(executionMode) &&
+        !providerRes?.error &&
+        !lastError &&
+        validated &&
+        validated.isValid,
+    );
 
     // 3. Fallback on persistent error: construct fail-closed ERROR result
     if (!validated || !validated.isValid || lastError) {
-      return {
+      const errorResult = {
         reviewerId: spec.id,
         verdict: 'ERROR',
         confidence: 0.0,
@@ -165,7 +190,9 @@ class ReviewExecutor {
         evidence: [],
         recommendations: ['Investigate reviewer execution error before proceeding.'],
         model: providerRes?.model || 'unknown',
-        provider: providerRes?.provider || this.provider.provider,
+        provider: effectiveProvider,
+        executionMode,
+        authoritative: false,
         durationMs,
         usage: {
           input_tokens: providerRes?.inputTokens ?? 'UNAVAILABLE',
@@ -179,15 +206,28 @@ class ReviewExecutor {
           reviewer: spec.id,
           inputHash,
           outputHash,
+          candidateDigest,
           attempts,
+          executionMode,
+          authoritative: false,
           timestamp: new Date().toISOString(),
         },
         error: lastError,
       };
+      if (providerTrust && providerRes) {
+        try {
+          sealReviewedResult(errorResult, {
+            adapter: this.provider,
+            dispatchResponse: providerRes,
+            candidateDigest,
+          });
+        } catch (_) {}
+      }
+      return errorResult;
     }
 
-    // 4. Return valid ReviewerResult
-    return {
+    // 4. Return valid ReviewerResult stamped with unforgeable runtime trust
+    const validResult = {
       reviewerId: spec.id,
       verdict: validated.verdict,
       confidence: validated.confidence,
@@ -195,7 +235,9 @@ class ReviewExecutor {
       evidence: params.evidence ? params.evidence.map(e => e.id || e.path || '') : [],
       recommendations: validated.recommendations,
       model: providerRes.model,
-      provider: providerRes.provider,
+      provider: effectiveProvider,
+      executionMode,
+      authoritative: isAuthoritative,
       durationMs,
       usage: {
         input_tokens: providerRes.inputTokens,
@@ -209,10 +251,26 @@ class ReviewExecutor {
         reviewer: spec.id,
         inputHash,
         outputHash,
+        candidateDigest,
         attempts,
+        executionMode,
+        authoritative: isAuthoritative,
         timestamp: new Date().toISOString(),
       },
     };
+    if (providerTrust && providerRes) {
+      try {
+        sealReviewedResult(validResult, {
+          adapter: this.provider,
+          dispatchResponse: providerRes,
+          candidateDigest,
+        });
+      } catch (_) {
+        validResult.authoritative = false;
+        validResult.provenance.authoritative = false;
+      }
+    }
+    return validResult;
   }
 
   /**
@@ -241,6 +299,8 @@ class ReviewExecutor {
     const decisionId = decision.decision_id || `dec_${Date.now()}`;
     const diff = request.code || request.diff || '';
     const task = request.task || 'Review proposed code change';
+    const candidateDigest =
+      request.candidateDigest || computeSha256(JSON.stringify({ task, code: diff }));
     const evidence = request.evidence || decision.evidence || [];
     const evidenceMap = request.evidenceMap || {};
 
@@ -274,6 +334,7 @@ class ReviewExecutor {
           reviewerId,
           task,
           diff,
+          candidateDigest,
           evidence: evidenceMap[reviewerId] || evidence,
           decisionId,
           reviewRunId,
@@ -320,13 +381,33 @@ class ReviewExecutor {
       concurrencyLimit: this.maxConcurrency,
     };
 
-    return {
+    const providerTrust = getTrustedProviderState(this.provider);
+    const runExecutionMode = providerTrust
+      ? providerTrust.executionMode
+      : EXECUTION_MODES.UNCONFIGURED;
+    const allSealed = results.length > 0 && results.every(r => Boolean(getTrustedReviewResult(r)));
+    const allAuthoritative =
+      allSealed &&
+      Boolean(providerTrust && providerTrust.authoritative) &&
+      results.every(r => r.authoritative === true);
+
+    const runResult = {
       reviewRunId,
       decisionId,
       results,
       durationMs,
       telemetry,
+      executionMode: runExecutionMode,
+      endpointTrust: providerTrust ? providerTrust.endpointTrust : 'NONE',
+      candidateDigest,
+      authoritative: allAuthoritative,
     };
+    if (allSealed) {
+      try {
+        sealReviewRun(runResult, { candidateDigest });
+      } catch (_) {}
+    }
+    return runResult;
   }
 }
 

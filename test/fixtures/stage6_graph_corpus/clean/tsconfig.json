@@ -1,0 +1,10 @@
+{
+  // JSONC tsconfig for Stage 6B parity
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@shared/*": ["src/shared/*"],
+      "@helper": ["src/helper.js"],
+    },
+  },
+}

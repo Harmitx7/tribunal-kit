@@ -1,166 +1,82 @@
 ---
 name: enhance
-description: Add or update features in existing applications. Performs impact analysis before any code change — identifies all dependents, detects breaking changes, generates Tribunal-reviewed modifications. No change is written to disk without Human Gate approval.
-tools: Read, Grep, Glob, Bash, Edit, Write
-version: 3.0.0
-last-updated: 2026-07-30
+description: Safely add or modify features in existing codebases via caller/importer blast-radius mapping, breaking-change detection, scoped enhancement plans, Tribunal review, and regression verification.
+version: 1.0.0
+last-updated: 2026-12-21
 required-skills:
   - clean-code
   - codebase-design
   - testing-patterns
+tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
   - .agent/scripts/test_runner.js
+  - .agent/scripts/verify_all.js
+trigger:
+  - '/enhance'
+  - 'add feature to existing app'
+  - 'modify existing feature'
 ---
 
-# /enhance — Feature Addition & Modification
+# /enhance — Brownfield Feature Addition & Safe Modification
 
 $ARGUMENTS
 
----
+Extends or updates existing codebases without breaking downstream callers, contracts, schemas, or test IDs. Works across any standard CLI or editor harness with zero host-specific runtime dependency.
+
+## Activation Boundaries
+
+- **Activate when:** Adding a feature to an existing project, extending an API/UI component, or modifying existing behavior safely.
+- **Do not activate when:** Building a new app from scratch (`/create`), isolating a runtime bug (`/debug`), or executing a large structural rewrite (`/refactor`).
 
 ## Mandatory Pre-Flight Context Inspection
 
-Before modifying existing features or appending functionality, you MUST inspect:
+1. **Direct imports & callers**: Inspect the target file's imports and grep the repository for every importer, caller, type reference, route consumer, and test referencing the target symbol.
+2. **Existing contracts & tests**: Read existing API schemas, database models, UI `data-testid` / accessible names, and unit/integration tests covering the target behavior.
+3. **Brownfield preservation**: Confirm existing routes, component APIs, form actions (`action=` / Server Actions / `onSubmit`), auth/permission behavior, event handlers, state management, design tokens, app navigation, responsive breakpoints, user-entered data (drafts, filters, selections), accessibility semantics, and existing test selectors (`data-testid`) remain backward-compatible across high-risk surfaces (API key consoles, pricing pages, dashboard tables, account settings forms, webhooks, app nav) unless a breaking change is explicitly approved.
 
-1. Impact Zone Identification → Grep for all callers and importers of the target file to map blast radius
-2. Existing Contract & Unit Tests → Inspect existing tests and type signatures for the target module to prevent regression
-3. Breaking Change Detection → Ensure signature changes update all dependent call sites simultaneously before writing to disk
+## 5-Phase Enhancement Pipeline
 
-4. Required Skills → Before executing, load and follow procedural rules from:
-   - `clean-code` (.agent/skills/clean-code/SKILL.md): Self-documenting naming, no over-engineering, error handling patterns
-   - `codebase-design` (.agent/skills/codebase-design/SKILL.md): Deep module design with small interfaces and clean seams
-   - `testing-patterns` (.agent/skills/testing-patterns/SKILL.md): Testing Trophy strategy (unit → integration → E2E)
+### Phase 1 — Blast-Radius & Impact Mapping
 
----
+Search across the codebase before designing edits:
+- List all callers/importers (`rg` / `Grep` on module path and exported symbol names).
+- Classify scope:
+  - **0–2 callers**: Low risk — direct scoped edit + targeted tests.
+  - **3–5 callers**: Medium risk — document every dependent file in the plan.
+  - **6+ callers or shared schema/API**: High risk — stage changes and update all dependents together.
 
-## When to Use /enhance
+### Phase 2 — Breaking-Change Classification
 
-| Use `/enhance` when...                   | Use something else when...                     |
-| :--------------------------------------- | :--------------------------------------------- |
-| Adding a feature to an existing codebase | Starting from scratch → `/create`              |
-| Changing existing behavior               | Fixing a bug → `/debug`                        |
-| Iterating on a recently created feature  | Full architecture review → `/plan`             |
-| Extending an existing API or component   | Performance problems → `/tribunal-performance` |
+Flag explicitly before editing:
+- **Breaking**: Removing/renaming exports, adding required parameters, tightening input types or narrowing return types, dropping/renaming DB columns or API fields.
+- **Non-breaking**: Adding optional parameters with defaults, adding new exports, widening return types cautiously, adding nullable DB columns with expand-and-contract migrations.
 
----
+### Phase 3 — Scoped Enhancement Plan (Human Gate)
 
-## Phase 1 — Impact Analysis (MANDATORY Before Any Change)
+Present a concise plan listing scope, exact impact zone (`N` files), breaking-change status, and planned test updates before applying multi-file edits. Never edit files outside the mapped impact zone without re-running impact analysis.
 
-Before writing any code, map what will be affected:
+### Phase 4 — Tribunal-Reviewed Implementation
 
-```bash
-# What does the target file import?
-head -30 [target-file]  # Read all imports at the top
+Apply minimal, idiomatic edits matching the repo's existing style:
+- Run `logic-reviewer` + `security-auditor` plus domain reviewers (`frontend-reviewer`, `backend-specialist`, `sql-reviewer`, etc.) on the diff.
+- Update all affected callers, types, and tests in the same cohesive change set.
 
-# Who imports the target file? (callers)
-grep -r "from '.*target-module'" src/ --include="*.ts" --include="*.tsx"
+### Phase 5 — Regression & Consistency Verification
 
-# Who references the specific function/type being changed?
-grep -r "targetFunction\|TargetType" src/ --include="*.ts" --include="*.tsx"
-```
+Run real checks after the final edit:
+- Typecheck (`npx tsc --noEmit` or project equivalent)
+- Existing + newly added tests (`node .agent/scripts/test_runner.js` or repo test command)
+- Linter (`node .agent/scripts/lint_runner.js` or repo lint command)
 
-**Risk Classification:**
+## Capability-Aware Fallbacks & Failure Handling
 
-| File import count | Risk Level | Required Action                      |
-| :---------------- | :--------- | :----------------------------------- |
-| 0–2 importers     | Low        | Normal Tribunal review               |
-| 3–5 importers     | Medium     | List all affected files in plan      |
-| 6+ importers      | High       | Full dependency map + staged rollout |
+- **Script missing (`.agent/scripts/test_runner.js`)**: Run the project's native test/lint commands from `package.json` / `pyproject.toml` and note which wrapper script was absent.
+- **Untested legacy target**: Add characterization tests locking current behavior before changing logic.
+- **Scope creep discovered**: Do not silently refactor unrelated files; log follow-up items separately and ask the user.
 
----
+## Verification-Before-Completion
 
-## Phase 2 — Breaking Change Detection
-
-```
-Changes that BREAK existing callers:
-□ Removing or renaming exported function/type/component
-□ Adding required (non-optional) parameter to existing function
-□ Changing a parameter type to incompatible type
-□ Changing return type to incompatible type
-□ Database schema changes (remove column, rename column, change type)
-□ API contract changes (removing fields from response)
-
-Changes that DON'T break callers:
-□ Adding optional parameter with default value
-□ Adding new exported function (existing callers unaffected)
-□ Adding nullable column to DB schema
-□ Widening return type (e.g., T → T | null)
-□ Internal implementation changes with same interface
-```
-
-If any breaking changes are detected → document them in the plan before proceeding.
-
----
-
-## Phase 3 — Enhancement Plan
-
-```markdown
-## Enhancement: [Feature Name]
-
-Scope: [what is changing]
-Impact zone: [N files affected]
-Breaking changes: [Yes: list | None detected]
-
-Changes:
-
-1. [file-a.ts] — [what changes and why]
-2. [file-b.ts] — [downstream update required because...]
-3. [file-c.test.ts] — [test updates required]
-```
-
-**Human Gate:** Plan presented before any editing begins.
-
----
-
-## Phase 4 — Tribunal-Reviewed Implementation
-
-Each file change goes through the Tribunal pipeline:
-
-```
-logic-reviewer:      runs on every change
-security-auditor:    runs on every change
-[domain-specific]:   activated based on change type
-```
-
-**NEVER modify files outside the defined impact zone without approval.**
-
----
-
-## Phase 5 — Consistency Verification
-
-After all changes:
-
-```
-□ npx tsc --noEmit — zero new TypeScript errors
-□ npm test — all existing tests still pass
-□ New tests written for the new behavior
-□ API response contracts verified not to have changed unexpectedly
-□ Database migration (if schema changed) runs cleanly
-```
-
----
-
-## Enhancement Guard
-
-```
-❌ Never modify files outside the documented impact zone without re-running Impact Analysis
-❌ Never add a required parameter without updating all callers
-❌ Never rename an exported symbol without grepping all callers first
-❌ Never change a DB column without an expand-and-contract migration plan
-❌ Never update package versions silently — show in plan
-❌ Never "fix other things while we're here" — scope creep
-```
-
----
-
-## After /enhance — Next Steps
-
-| Outcome                            | Next Command                                |
-| :--------------------------------- | :------------------------------------------ |
-| Enhancement applied, needs tests   | → `/test` for new behavior coverage         |
-| Enhancement applied, needs review  | → `/review` or `/tribunal-*` for validation |
-| Enhancement revealed deeper issues | → `/refactor` for structural improvement    |
-| Ready for deployment               | → `/deploy` with pre-flight checks          |
-
----
+1. Every modified export or contract has all discovered callers updated and verified.
+2. New behavior has tests covering happy path and boundary/error cases.
+3. Exact command outputs (exit codes, test counts) from post-edit runs are reported truthfully.

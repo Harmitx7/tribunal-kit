@@ -68,6 +68,7 @@ class RetryAndTimeoutEngine {
   constructor(options = {}) {
     this.policy = RetryPolicySchema.parse(options.policy || {});
     this.idempotencyStore = new Map(); // token -> { result, timestamp }
+    this.inFlightIdempotencyMap = new Map(); // token -> Promise
   }
 
   /**
@@ -80,24 +81,49 @@ class RetryAndTimeoutEngine {
    * @param {AbortSignal} [taskOptions.signal]
    * @param {number} [taskOptions.taskTimeoutMs]
    */
-  async execute(taskFn, taskOptions = {}) {
-    const isIdempotent = taskOptions.isIdempotent !== false;
+  execute(taskFn, taskOptions = {}) {
     const idempotencyKey = taskOptions.idempotencyKey;
-    const signal = taskOptions.signal;
-    const startTime = Date.now();
 
     // 1. Check idempotency cache if key provided
     if (idempotencyKey && this.idempotencyStore.has(idempotencyKey)) {
       const cached = this.idempotencyStore.get(idempotencyKey);
-      return {
+      return Promise.resolve({
         result: cached.result,
         attempts: 1,
         totalDurationMs: 0,
         fromCache: true,
         backoffDelays: [],
         retriedErrors: [],
-      };
+      });
     }
+
+    // 2. Coalesce concurrent in-flight executions sharing the same idempotencyKey
+    if (idempotencyKey && this.inFlightIdempotencyMap.has(idempotencyKey)) {
+      return this.inFlightIdempotencyMap.get(idempotencyKey);
+    }
+
+    const executionPromise = (async () => {
+      try {
+        return await this._executeAttempts(taskFn, taskOptions);
+      } finally {
+        if (idempotencyKey) {
+          this.inFlightIdempotencyMap.delete(idempotencyKey);
+        }
+      }
+    })();
+
+    if (idempotencyKey) {
+      this.inFlightIdempotencyMap.set(idempotencyKey, executionPromise);
+    }
+
+    return executionPromise;
+  }
+
+  async _executeAttempts(taskFn, taskOptions = {}) {
+    const isIdempotent = taskOptions.isIdempotent !== false;
+    const idempotencyKey = taskOptions.idempotencyKey;
+    const signal = taskOptions.signal;
+    const startTime = Date.now();
 
     let attempt = 0;
     const backoffDelays = [];
@@ -124,25 +150,31 @@ class RetryAndTimeoutEngine {
         throw abortErr;
       }
 
+      let attemptTimer = null;
+      let onAttemptAbort = null;
       try {
-        // Execute task with per-attempt timeout if configured
+        // Execute task with per-attempt timeout and cleaned timer/abort listeners
         let result;
         if (taskOptions.taskTimeoutMs) {
-          result = await Promise.race([
-            taskFn(attempt),
-            new Promise((_, reject) => {
-              const timer = setTimeout(() => {
-                const err = new Error(
-                  `Task attempt ${attempt} timed out after ${taskOptions.taskTimeoutMs}ms`,
-                );
-                err.failureCategory = 'TIMEOUT';
-                reject(err);
-              }, taskOptions.taskTimeoutMs);
-              if (signal) {
-                signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
-              }
-            }),
-          ]);
+          const timeoutPromise = new Promise((_, reject) => {
+            attemptTimer = setTimeout(() => {
+              const err = new Error(
+                `Task attempt ${attempt} timed out after ${taskOptions.taskTimeoutMs}ms`,
+              );
+              err.failureCategory = 'TIMEOUT';
+              reject(err);
+            }, taskOptions.taskTimeoutMs);
+            if (signal) {
+              onAttemptAbort = () => {
+                if (attemptTimer !== null) {
+                  clearTimeout(attemptTimer);
+                  attemptTimer = null;
+                }
+              };
+              signal.addEventListener('abort', onAttemptAbort, { once: true });
+            }
+          });
+          result = await Promise.race([taskFn(attempt), timeoutPromise]);
         } else {
           result = await taskFn(attempt);
         }
@@ -191,6 +223,15 @@ class RetryAndTimeoutEngine {
 
         // Sleep with interruptible cancellation support
         await interruptibleSleep(delay, signal);
+      } finally {
+        if (attemptTimer !== null) {
+          clearTimeout(attemptTimer);
+          attemptTimer = null;
+        }
+        if (signal && onAttemptAbort) {
+          signal.removeEventListener('abort', onAttemptAbort);
+          onAttemptAbort = null;
+        }
       }
     }
 

@@ -8,7 +8,7 @@ const readline = require('readline');
 const { log, err, dim, c } = require('../utils/logger');
 const { getLayaDir, getConfigPath, EXPECTED_MODEL_HASHES } = require('../system1/provider');
 const {
-  buildDecisionPlan,
+  buildDecisionPlanAsync,
   validateDecisionPlan,
   dynamicReviewerSelection,
   REVIEWER_CATALOG,
@@ -176,6 +176,139 @@ async function checkHealth() {
   return true;
 }
 
+function downloadMockModel(layaDir, configPath) {
+  const modelsDir = path.join(layaDir, 'models');
+  const tokenizerDir = path.join(modelsDir, 'tokenizer');
+  fs.mkdirSync(tokenizerDir, { recursive: true });
+  fs.writeFileSync(path.join(modelsDir, 'laya.onnx'), 'mock-onnx');
+  fs.writeFileSync(path.join(modelsDir, 'laya.onnx.data'), 'mock-onnx-data');
+  fs.writeFileSync(path.join(tokenizerDir, 'tokenizer.json'), '{}');
+  fs.writeFileSync(path.join(tokenizerDir, 'tokenizer_config.json'), '{}');
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      enabled: true,
+      mocked: true,
+      model_version: TARGET_MODEL_VERSION,
+      laya_version: RECEPTRON_LAYA_VERSION,
+      onnxruntime_version: ONNXRUNTIME_NODE_VERSION,
+    }),
+  );
+}
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    if (err && err.code === 'EPERM') return true;
+    return false;
+  }
+}
+
+async function acquireInstallLock(layaDir, options = {}) {
+  const lockPath = path.join(layaDir, '.install.lock');
+  const maxAttempts = options.maxAttempts || 10;
+  const retryDelayMs = options.retryDelayMs !== undefined ? options.retryDelayMs : 40;
+  const staleMs = options.staleMs || 900000;
+  const nonce = crypto.randomBytes(8).toString('hex');
+  const payload = JSON.stringify({ pid: process.pid, nonce, acquiredAt: Date.now() });
+
+  fs.mkdirSync(layaDir, { recursive: true });
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx', 0o600);
+      try {
+        fs.writeFileSync(fd, payload, 'utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
+      return { lockPath, nonce, pid: process.pid };
+    } catch (err) {
+      if (!err || (err.code !== 'EEXIST' && err.code !== 'EPERM' && err.code !== 'EISDIR')) {
+        throw err;
+      }
+
+      let isStale = false;
+      try {
+        const stat = fs.lstatSync(lockPath);
+        if (stat.isDirectory()) {
+          // Recover legacy directory-based lock only if dead or expired
+          const legacyPidPath = path.join(lockPath, 'pid');
+          if (fs.existsSync(legacyPidPath)) {
+            const legacyPid = parseInt(fs.readFileSync(legacyPidPath, 'utf8'), 10);
+            isStale = !isPidAlive(legacyPid);
+          } else if (Date.now() - stat.mtimeMs > staleMs) {
+            isStale = true;
+          }
+          if (isStale) {
+            fs.rmSync(lockPath, { recursive: true, force: true });
+            continue;
+          }
+        } else {
+          const raw = fs.readFileSync(lockPath, 'utf8').trim();
+          let meta = null;
+          try {
+            meta = JSON.parse(raw);
+          } catch {
+            meta = { pid: parseInt(raw, 10) };
+          }
+          if (meta && Number.isInteger(meta.pid) && meta.pid > 0) {
+            if (!isPidAlive(meta.pid)) {
+              isStale = true;
+            }
+          } else if (Date.now() - stat.mtimeMs > staleMs) {
+            isStale = true;
+          }
+
+          if (isStale) {
+            try {
+              fs.unlinkSync(lockPath);
+            } catch (unlinkErr) {
+              if (unlinkErr && unlinkErr.code !== 'ENOENT') throw unlinkErr;
+            }
+            continue;
+          }
+        }
+      } catch (inspectErr) {
+        if (inspectErr && inspectErr.code === 'ENOENT') {
+          continue;
+        }
+      }
+
+      if (attempt < maxAttempts && retryDelayMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+      } else if (attempt === maxAttempts) {
+        throw new Error(
+          'System-1 installation is currently in progress by another process (PID is active). Please wait.',
+        );
+      }
+    }
+  }
+  throw new Error(
+    'System-1 installation is currently in progress by another process (PID is active). Please wait.',
+  );
+}
+
+function releaseInstallLock(lockHandle) {
+  if (!lockHandle || !lockHandle.lockPath) return;
+  try {
+    const raw = fs.readFileSync(lockHandle.lockPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.nonce === lockHandle.nonce) {
+      fs.unlinkSync(lockHandle.lockPath);
+    }
+  } catch (err) {
+    if (!err || (err.code !== 'ENOENT' && err.code !== 'EISDIR')) {
+      try {
+        fs.rmSync(lockHandle.lockPath, { recursive: true, force: true });
+      } catch {}
+    }
+  }
+}
+
 async function cmdSystem1Setup(quiet, mode = 'setup') {
   const layaDir = getLayaDir();
   const configPath = getConfigPath();
@@ -197,62 +330,14 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
   }
 
   if (process.env.TK_MOCK_LAYA_DOWNLOAD) {
-    if (!fs.existsSync(layaDir)) fs.mkdirSync(layaDir, { recursive: true });
-    if (!fs.existsSync(modelsDir)) fs.mkdirSync(modelsDir, { recursive: true });
-    fs.writeFileSync(path.join(modelsDir, 'laya.onnx'), 'mock');
-    fs.writeFileSync(configPath, JSON.stringify({ enabled: true, mocked: true }));
+    downloadMockModel(layaDir, configPath);
     if (!quiet) log(`\n  ${c('green', '✓')} System-1 successfully mocked!`);
     return;
   }
 
+  let installLock = null;
   try {
-    if (!fs.existsSync(layaDir)) fs.mkdirSync(layaDir, { recursive: true });
-
-    const lockDir = path.join(layaDir, '.install.lock');
-    const lockPidFile = path.join(lockDir, 'pid');
-    try {
-      fs.mkdirSync(lockDir);
-      fs.writeFileSync(lockPidFile, String(process.pid));
-    } catch (err) {
-      if (err.code === 'EEXIST') {
-        let isStale = false;
-        try {
-          const pidStr = fs.readFileSync(lockPidFile, 'utf8');
-          const pid = parseInt(pidStr, 10);
-          if (pid > 0) {
-            try {
-              process.kill(pid, 0);
-            } catch (_e) {
-              if (_e.code === 'ESRCH') isStale = true;
-            }
-          } else {
-            const stat = fs.statSync(lockPidFile);
-            if (Date.now() - stat.mtimeMs > 900000) isStale = true;
-          }
-        } catch (_e) {
-          try {
-            const stat = fs.statSync(lockDir);
-            if (Date.now() - stat.mtimeMs > 900000) isStale = true;
-          } catch (_e2) {
-            isStale = true;
-          }
-        }
-
-        if (isStale) {
-          if (!quiet)
-            log(`\n  ${c('yellow', '⚠')} Found stale lock from previous crash. Recovering...`);
-          fs.rmSync(lockDir, { recursive: true, force: true });
-          fs.mkdirSync(lockDir);
-          fs.writeFileSync(lockPidFile, String(process.pid));
-        } else {
-          throw new Error(
-            'System-1 installation is currently in progress by another process (PID is active). Please wait.',
-          );
-        }
-      } else {
-        throw err;
-      }
-    }
+    installLock = await acquireInstallLock(layaDir);
 
     try {
       if (!fs.existsSync(modelsDir)) fs.mkdirSync(modelsDir, { recursive: true });
@@ -431,9 +516,7 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
         log(`Status       READY`);
       }
     } finally {
-      try {
-        fs.rmSync(lockDir, { recursive: true, force: true });
-      } catch (_e) {}
+      releaseInstallLock(installLock);
     }
   } catch (error) {
     if (!quiet) {
@@ -498,7 +581,9 @@ async function cmdSystem1Status(quiet) {
   let state = 'NOT_INSTALLED';
   if (config) {
     if (healthy) {
-      if (installed.model !== target.model || installed.laya !== target.laya) {
+      if (config.mocked) {
+        state = 'MOCKED';
+      } else if (installed.model !== target.model || installed.laya !== target.laya) {
         state = 'INCOMPATIBLE';
       } else {
         state = 'READY';
@@ -515,7 +600,7 @@ async function cmdSystem1Status(quiet) {
     log(`  Runtime:       ONNX Runtime`);
     log(`  Enabled:       ${config?.enabled ? c('green', 'Yes') : c('yellow', 'No')}`);
     log(`  Model:         ${installed.model || 'Unknown'}`);
-    log(`  Integrity:     ${healthy ? 'VERIFIED' : 'UNVERIFIED'}`);
+    log(`  Integrity:     ${config?.mocked ? 'MOCKED (UNVERIFIED)' : healthy ? 'VERIFIED' : 'UNVERIFIED'}`);
     log(`  Cache:         ${layaDir}`);
     log(`  Fallback:      AVAILABLE`);
     log('');
@@ -561,7 +646,7 @@ async function cmdSystem1Plan(flags, args, _quiet) {
     flags.task || 'Build a structured Decision Plan for the existing System-1 implementation.';
   const files = flags.files ? flags.files.split(',') : ['src/system1/decision_plan.js'];
 
-  const plan = buildDecisionPlan({
+  const plan = await buildDecisionPlanAsync({
     task,
     files,
     diff: flags.diff || '',
@@ -615,7 +700,7 @@ async function cmdSystem1Reviewers(flags, args, _quiet) {
   const task = flags.task || 'Add new MFA endpoint';
   const files = flags.files ? flags.files.split(',') : ['src/auth/mfa.js'];
 
-  const plan = buildDecisionPlan({
+  const plan = await buildDecisionPlanAsync({
     task,
     files,
     diff: flags.diff || '',
@@ -696,6 +781,9 @@ module.exports = {
   RECEPTRON_LAYA_VERSION,
   ONNXRUNTIME_NODE_VERSION,
   checkHealth,
+  acquireInstallLock,
+  releaseInstallLock,
+  downloadMockModel,
   getTargetVersion,
   getInstalledVersion,
   EXPECTED_MODEL_HASHES,

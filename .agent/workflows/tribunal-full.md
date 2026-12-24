@@ -58,35 +58,43 @@ Before launching the full 28-reviewer audit, you MUST inspect:
 
 ## 28 Reviewers — Stage-Partitioned Execution (3 Waves)
 
-To eliminate context window saturation and reviewer attention dilution, the 28 reviewers execute in 3 partitioned passes:
+To eliminate context window saturation and reviewer attention dilution, all 28 canonical reviewers (26 active production + 2 deprecated aliases `ui-ux-auditor` and `ui-visual-auditor` redirecting to `frontend-reviewer` in `.agent/config/specialist-registry.json`) execute in 3 partitioned passes:
 
 ```
 Wave 1: Core Integrity & Precedences (Pass 1)
 ├── precedence-reviewer    → Checks local repo Case Law for past rejections
 ├── logic-reviewer         → Hallucinated methods, impossible logic, undefined refs
 ├── schema-reviewer        → Missing input validation, loose schemas, raw req.body
-└── resilience-reviewer    → Swallowed errors, unhandled rejections, missing retries
+├── resilience-reviewer    → Swallowed errors, unhandled rejections, missing retries
+└── architecture-auditor   → Architectural invariants, module boundaries & drift
 
 Wave 2: Security, Types & Code Quality (Pass 2)
 ├── security-auditor       → OWASP 2025, injection, JWT, SSRF, IDOR
+├── agent-shield-auditor   → Prompt injection, MCP supply-chain & untrusted boundary defense
 ├── dependency-reviewer    → Fabricated packages, supply chain, version compatibility
 ├── type-safety-reviewer   → 'any' epidemic, Zod parse vs cast, unguarded access
 ├── complexity-reviewer    → Enforces the Dependency Ladder to prevent over-engineering
+├── minimalist-reviewer    → YAGNI compliance and avoidance of speculative complexity
+├── anti-pattern-reviewer  → Structural smells, god functions & tight coupling
 └── sql-reviewer           → Injection, N+1, missing indexes, unscoped mutations
 
-Wave 3: Domain, UI & Performance (Pass 3)
-├── frontend-reviewer      → React 19 APIs, RSC violations, hook rules, hydration
-├── performance-reviewer   → Core Web Vitals targets, re-render cascades, memory leaks
+Wave 3: Domain, UI, UX & Performance (Pass 3)
+├── frontend-reviewer      → React 19 APIs, RSC violations, hook rules, hydration (also supersedes ui-ux-auditor & ui-visual-auditor)
+├── accessibility-reviewer → WCAG 2.2 AA, APCA contrast, focus management, ARIA
+├── ux-reviewer            → Cognitive load, Fitts/Hick laws & flow ergonomics
+├── visual-reviewer        → 8px grid alignment, optical balance & typography scales
+├── interaction-reviewer   → State feedback, motion curves & micro-interactions
+├── product-reviewer       → Domain/category product heuristics
+├── anti-slop-auditor      → Purpose-gates & UI craft enforcement
+├── vitals-reviewer        → Core Web Vitals (LCP, INP, CLS) & render waterfalls
+├── performance-reviewer   → Memory leaks, O(n²) loops & algorithmic hot paths
 ├── mobile-reviewer        → Reanimated thread safety, FlashList, safe area insets
 ├── ai-code-reviewer       → Model name hallucinations, prompt injection, cost explosion
 ├── test-coverage-reviewer → Happy path only, brittle selectors, missing edge cases
-├── accessibility-reviewer → WCAG 2.2 AA, ARIA misuse, focus management, live regions
-├── ui-ux-auditor          → Generic AI aesthetics, missing hover states, contrast
-├── review-animations      → UI animations >300ms, origin-unaware popovers, ease-in
-├── vitals-reviewer        → Frontend CWV depth: Suspense waterfalls, paint jank
-├── db-latency-auditor     → DB layer: N+1, unbounded queries, unindexed WHERE
-└── throughput-optimizer   → Server runtime: event-loop blocks, serialized awaits
+└── pipeline-reviewer      → CI/CD workflows, GitHub Actions permissions & supply chain
 ```
+
+Canonical 28-reviewer total: 26 active reviewers listed across Waves 1–3 above + 2 deprecated backward-compatibility reviewers (`ui-ux-auditor`, `ui-visual-auditor` → `frontend-reviewer`). Auxiliary runtime performance specialists (`db-latency-auditor`, `throughput-optimizer`) may also be summoned for database/load audits.
 
 ---
 

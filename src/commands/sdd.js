@@ -42,6 +42,26 @@ function findRepoRoot() {
   return process.cwd();
 }
 
+function isMatchingTaskHeading(headingText, taskNum) {
+  const prefix = `task ${taskNum}`;
+  const lower = String(headingText || '').toLowerCase();
+  if (lower === prefix) return true;
+  if (lower.startsWith(prefix)) {
+    const rest = lower.slice(prefix.length);
+    return rest.length === 0 || !/^\d/.test(rest[0]);
+  }
+  return false;
+}
+
+function resolveSafeOutFile(outFile) {
+  const repoRoot = findRepoRoot();
+  const target = assertWithinRoot(repoRoot, outFile);
+  if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+    throw new Error(`Path security violation: Output target cannot be a directory: ${outFile}`);
+  }
+  return target;
+}
+
 function sddWorkspace(planFile) {
   if (!planFile) {
     throw new Error('Missing required argument: --plan <plan_file>');
@@ -52,9 +72,12 @@ function sddWorkspace(planFile) {
   }
 
   const fileStem = path.parse(resolvedPlan).name;
+  if (!fileStem || fileStem === '.' || fileStem === '..' || /[/\\]/.test(fileStem)) {
+    throw new Error(`Invalid workspace name derived from: ${planFile}`);
+  }
   const repoRoot = findRepoRoot();
   const base = path.join(repoRoot, '.tribunal', 'sdd');
-  const workspace = path.join(base, fileStem);
+  const workspace = assertWithinRoot(base, path.join(base, fileStem));
 
   fs.mkdirSync(workspace, { recursive: true });
 
@@ -82,7 +105,7 @@ function sddBrief(planFile, taskNum, outFile) {
 
   let targetOut;
   if (outFile) {
-    targetOut = assertWithinRoot(process.cwd(), outFile);
+    targetOut = resolveSafeOutFile(outFile);
   } else {
     const ws = sddWorkspace(planFile);
     targetOut = path.join(ws, `task-${taskNum}-brief.md`);
@@ -92,9 +115,6 @@ function sddBrief(planFile, taskNum, outFile) {
   let inCodeBlock = false;
   const extractedLines = [];
 
-  const targetPrefix = `Task ${taskNum}`;
-  const targetPrefixColon = `Task ${taskNum}:`;
-
   for (const line of lines) {
     const trimmed = line.trim();
     if (trimmed.startsWith('```')) {
@@ -103,11 +123,7 @@ function sddBrief(planFile, taskNum, outFile) {
 
     if (!inCodeBlock && trimmed.startsWith('#')) {
       const headingText = trimmed.replace(/^#+\s*/, '').trim();
-      if (
-        headingText.startsWith(targetPrefixColon) ||
-        headingText.startsWith(targetPrefix) ||
-        headingText === targetPrefix
-      ) {
+      if (isMatchingTaskHeading(headingText, taskNum)) {
         inTargetTask = true;
         extractedLines.push(line);
         continue;
@@ -142,7 +158,7 @@ function sddScratchpad(planFile, taskNum, outFile) {
 
   let targetOut;
   if (outFile) {
-    targetOut = assertWithinRoot(process.cwd(), outFile);
+    targetOut = resolveSafeOutFile(outFile);
   } else {
     const ws = sddWorkspace(planFile);
     targetOut = path.join(ws, `task-${taskNum}-scratchpad.md`);
@@ -188,7 +204,7 @@ function sddDiff(planFile, base, head, outFile) {
 
   let targetOut;
   if (outFile) {
-    targetOut = assertWithinRoot(process.cwd(), outFile);
+    targetOut = resolveSafeOutFile(outFile);
   } else {
     const ws = sddWorkspace(planFile);
     const shortBase = base.length > 7 ? base.slice(0, 7) : base;
@@ -207,12 +223,15 @@ function sddDiff(planFile, base, head, outFile) {
   return targetOut;
 }
 
-async function cmdSdd(flags, processArgs, quiet = false) {
-  const args = processArgs.slice(3);
+async function cmdSdd(flags = {}, processArgs = process.argv, quiet = false) {
+  const args = Array.isArray(processArgs) ? processArgs.slice(3) : [];
+  const isQuiet = Boolean(
+    quiet || (flags && (flags.quiet || flags.q)) || args.includes('--quiet') || args.includes('-q'),
+  );
   const subcommand = args.find(a => !a.startsWith('-')) || 'help';
 
   if (subcommand === 'help' || subcommand === '--help' || subcommand === '-h') {
-    if (!quiet) {
+    if (!isQuiet) {
       log(c('cyan', '  Subagent-Driven Development (SDD) — Commands'));
       log(`  ${c('gray', '─'.repeat(45))}`);
       log(
@@ -231,41 +250,39 @@ async function cmdSdd(flags, processArgs, quiet = false) {
     return;
   }
 
-  const planArg = getOption(args, ['--plan', '-p']) || args[1];
-  const outArg = getOption(args, ['--out', '-o']);
+  const planArg = getOption(args, ['--plan', '-p']) || (flags && flags.plan) || args[1];
+  const outArg = getOption(args, ['--out', '-o']) || (flags && flags.out) || null;
 
   try {
     if (subcommand === 'workspace') {
       const ws = sddWorkspace(planArg);
-      if (!quiet) log(c('green', `✔ SDD Workspace: ${ws}`));
-      else console.log(ws);
+      if (!isQuiet) log(c('green', `✔ SDD Workspace: ${ws}`));
       return;
     }
 
     if (subcommand === 'brief') {
-      const taskRaw = getOption(args, ['--task', '-t']);
-      const taskNum = taskRaw ? parseInt(taskRaw, 10) : null;
+      const taskRaw = getOption(args, ['--task', '-t']) || (flags && flags.task);
+      const taskNum =
+        taskRaw !== null && taskRaw !== undefined ? parseInt(String(taskRaw), 10) : null;
       const briefPath = sddBrief(planArg, taskNum, outArg);
-      if (!quiet) log(c('green', `✔ SDD Task Brief: ${briefPath}`));
-      else console.log(briefPath);
+      if (!isQuiet) log(c('green', `✔ SDD Task Brief: ${briefPath}`));
       return;
     }
 
     if (subcommand === 'scratchpad') {
-      const taskRaw = getOption(args, ['--task', '-t']);
-      const taskNum = taskRaw ? parseInt(taskRaw, 10) : null;
+      const taskRaw = getOption(args, ['--task', '-t']) || (flags && flags.task);
+      const taskNum =
+        taskRaw !== null && taskRaw !== undefined ? parseInt(String(taskRaw), 10) : null;
       const scratchpadPath = sddScratchpad(planArg, taskNum, outArg);
-      if (!quiet) log(c('green', `✔ SDD Task Scratchpad: ${scratchpadPath}`));
-      else console.log(scratchpadPath);
+      if (!isQuiet) log(c('green', `✔ SDD Task Scratchpad: ${scratchpadPath}`));
       return;
     }
 
     if (subcommand === 'diff') {
-      const base = getOption(args, ['--base']);
-      const head = getOption(args, ['--head']);
+      const base = getOption(args, ['--base']) || (flags && flags.base);
+      const head = getOption(args, ['--head']) || (flags && flags.head);
       const diffPath = sddDiff(planArg, base, head, outArg);
-      if (!quiet) log(c('green', `✔ SDD Diff Package: ${diffPath}`));
-      else console.log(diffPath);
+      if (!isQuiet) log(c('green', `✔ SDD Diff Package: ${diffPath}`));
       return;
     }
 

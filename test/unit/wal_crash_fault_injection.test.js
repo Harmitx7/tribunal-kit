@@ -41,6 +41,11 @@ describe('Stage 2.4: WAL Fault-Injection & Windows Durability Gauntlet', () => {
 
   function simulateCrash(tm) {
     if (fs.existsSync(tm.lockPath)) {
+      const lockRec = JSON.parse(fs.readFileSync(tm.lockPath, 'utf8'));
+      lockRec.pid = 999999999;
+      lockRec.acquiredAtMs = Date.now() - 30000;
+      lockRec.heartbeatMs = Date.now() - 30000;
+      fs.writeFileSync(tm.lockPath, JSON.stringify(lockRec), 'utf8');
       const oldTime = new Date(Date.now() - 30000);
       fs.utimesSync(tm.lockPath, oldTime, oldTime);
     }

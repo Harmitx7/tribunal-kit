@@ -199,6 +199,7 @@ function checkPhantom(pkg, usedImports) {
   const allDeps = new Set([
     ...Object.keys(pkg.dependencies || {}),
     ...Object.keys(pkg.devDependencies || {}),
+    ...Object.keys(pkg.optionalDependencies || {}),
   ]);
 
   const phantom = [];

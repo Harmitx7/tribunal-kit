@@ -53,6 +53,7 @@ const {
 } = require('../../src/execution/canonical_registry');
 const { AgentRuntime } = require('../../src/execution/agent_runtime');
 const { ProviderAdapter } = require('../../src/execution/provider_adapter');
+const { startLocalReviewServer } = require('../helpers/local_review_server');
 const { EvidenceBus } = require('../../src/execution/evidence_bus');
 const { ConflictResolver } = require('../../src/execution/conflict_resolver');
 const { KernelScheduler } = require('../../src/execution/kernel_scheduler');
@@ -225,6 +226,7 @@ describe('Stage 3.5: Concurrency Analyst Specialist Persona & Runtime Verificati
 
     const runtime = new AgentRuntime({
       repoRoot: REPO_ROOT,
+      workspaceRoot: tempWorkspace,
       provider: mockProvider,
     });
 
@@ -791,6 +793,7 @@ describe('Stage 3.5: Concurrency Analyst Specialist Persona & Runtime Verificati
 
     const runtime = new AgentRuntime({
       repoRoot: REPO_ROOT,
+      workspaceRoot: tempWorkspace,
       provider: failingProvider,
     });
 
@@ -808,47 +811,50 @@ describe('Stage 3.5: Concurrency Analyst Specialist Persona & Runtime Verificati
 
   // ── Area 20: Human Approval Boundary ────────────────────────────────────────
   test('20. Human approval boundary: AI agents cannot self-authorize concurrency write proposals', async () => {
-    const controlledWrite = new ControlledWriteService({
-      workspaceRoot: tempWorkspace,
-      approvalSecret: 'audit-secret-key-1234',
-      reviewExecutor: new ReviewExecutor({
-        provider: new ProviderAdapter({
-          mockHandler: async () => ({
-            verdict: 'APPROVED',
-            confidence: 1.0,
-            findings: [],
-          }),
+    const reviewServer = await startLocalReviewServer(() => ({
+      verdict: 'APPROVED',
+      confidence: 1.0,
+      findings: [],
+    }));
+    try {
+      const controlledWrite = new ControlledWriteService({
+        workspaceRoot: tempWorkspace,
+        approvalSecret: 'audit-secret-key-1234',
+        reviewExecutor: new ReviewExecutor({
+          provider: reviewServer.createProvider(),
+          repoRoot: REPO_ROOT,
         }),
-        repoRoot: REPO_ROOT,
-      }),
-    });
+      });
 
-    const req = {
-      workspaceId: 'ws-1',
-      requestId: 'req-conc-write-1',
-      reason: 'Remediate detected concurrency race condition in production core',
-      requiresHumanApproval: true,
-      files: [
-        {
-          path: 'src/concurrency_fix.js',
-          operation: 'CREATE',
-          content: 'module.exports = { safe: true };',
-        },
-      ],
-    };
+      const req = {
+        workspaceId: 'ws-1',
+        requestId: 'req-conc-write-1',
+        reason: 'Remediate detected concurrency race condition in production core',
+        requiresHumanApproval: true,
+        files: [
+          {
+            path: 'src/concurrency_fix.js',
+            operation: 'CREATE',
+            content: 'module.exports = { safe: true };',
+          },
+        ],
+      };
 
-    const reviewRes = await controlledWrite.requestWrite(req);
-    expect(reviewRes.status).toBe('HUMAN_APPROVAL_REQUIRED');
+      const reviewRes = await controlledWrite.requestWrite(req);
+      expect(reviewRes.status).toBe('HUMAN_APPROVAL_REQUIRED');
 
-    // Attempt self-approval by concurrency-analyst
-    expect(() => {
-      controlledWrite.approveWrite(reviewRes.token, 'concurrency-analyst', 'sig-fake');
-    }).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/i);
+      // Attempt self-approval by concurrency-analyst
+      expect(() => {
+        controlledWrite.approveWrite(reviewRes.token, 'concurrency-analyst', 'sig-fake');
+      }).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/i);
 
-    // Attempt approval with unauthorized automated identity
-    expect(() => {
-      controlledWrite.approveWrite(reviewRes.token, 'agent-concurrency', 'sig-fake');
-    }).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/i);
+      // Attempt approval with unauthorized automated identity
+      expect(() => {
+        controlledWrite.approveWrite(reviewRes.token, 'agent-concurrency', 'sig-fake');
+      }).toThrow(/Security Violation: AI agents and automated callers cannot self-approve/i);
+    } finally {
+      await reviewServer.close();
+    }
   });
 
   // ── Area 21: Path Containment ───────────────────────────────────────────────
@@ -926,6 +932,7 @@ describe('Stage 3.5: Concurrency Analyst Specialist Persona & Runtime Verificati
 
     const runtime = new AgentRuntime({
       repoRoot: REPO_ROOT,
+      workspaceRoot: tempWorkspace,
       provider: mockProvider,
     });
 

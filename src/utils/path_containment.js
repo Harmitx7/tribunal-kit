@@ -132,7 +132,67 @@ function validateLexicalPath(candidate, options = {}) {
   return cleaned === '.' ? '' : cleaned;
 }
 
-const canonicalRootCache = new Map();
+/**
+ * Resolves a path candidate that may not yet exist to its canonical filesystem path
+ * by canonicalizing the nearest existing ancestor and rebasing the remaining tail.
+ * Fails closed on dangling symlink ancestors or non-ENOENT filesystem errors.
+ *
+ * @param {string} targetPath
+ * @returns {string}
+ */
+function resolveCanonicalAncestorPath(targetPath) {
+  const resolved = path.resolve(targetPath);
+  const tailSegments = [];
+  let curr = resolved;
+
+  while (true) {
+    try {
+      const stat = fs.lstatSync(curr);
+      if (stat.isSymbolicLink()) {
+        try {
+          const canon =
+            typeof fs.realpathSync.native === 'function'
+              ? fs.realpathSync.native(curr)
+              : fs.realpathSync(curr);
+          return tailSegments.length > 0 ? path.join(canon, ...tailSegments) : canon;
+        } catch (symErr) {
+          if (symErr && symErr.code === 'ENOENT') {
+            throw new PathSecurityError(
+              'Path security violation: Dangling symlink ancestor cannot be verified',
+              'ERR_SYMLINK_PARENT_ESCAPE',
+            );
+          }
+          throw new PathSecurityError(
+            `Path security violation: Symlink verification failed (${symErr ? symErr.message : symErr})`,
+            'ERR_FS_ERROR',
+          );
+        }
+      }
+      const canon =
+        typeof fs.realpathSync.native === 'function'
+          ? fs.realpathSync.native(curr)
+          : fs.realpathSync(curr);
+      return tailSegments.length > 0 ? path.join(canon, ...tailSegments) : canon;
+    } catch (err) {
+      if (err instanceof PathSecurityError) {
+        throw err;
+      }
+      if (err && err.code === 'ENOENT') {
+        const parent = path.dirname(curr);
+        if (!parent || parent === curr) {
+          return resolved;
+        }
+        tailSegments.unshift(path.basename(curr));
+        curr = parent;
+        continue;
+      }
+      throw new PathSecurityError(
+        `Path security violation: Filesystem verification failed (${err ? err.message : err})`,
+        'ERR_FS_ERROR',
+      );
+    }
+  }
+}
 
 /**
  * Resolves the authorized repository root to its canonical filesystem location.
@@ -147,23 +207,7 @@ function resolveCanonicalRoot(rootPath) {
       'ERR_INVALID_ROOT',
     );
   }
-  const resolved = path.resolve(rootPath);
-  if (canonicalRootCache.has(resolved)) {
-    return canonicalRootCache.get(resolved);
-  }
-  let real = resolved;
-  try {
-    if (fs.existsSync(resolved)) {
-      real =
-        typeof fs.realpathSync.native === 'function'
-          ? fs.realpathSync.native(resolved)
-          : fs.realpathSync(resolved);
-    }
-  } catch (_e) {
-    // Return resolved if filesystem check fails (e.g. synthetic test environments)
-  }
-  canonicalRootCache.set(resolved, real);
-  return real;
+  return resolveCanonicalAncestorPath(path.resolve(rootPath));
 }
 
 /**
@@ -317,11 +361,68 @@ function assertContainedPath(candidatePath, rootPath, options = {}) {
     fs.lstatSync(resolvedCandidate);
     isExisting = true;
 
-    // Resolve realpath
-    canonicalPath =
+    // Resolve realpath (retrying transient Windows NTFS \$Extend\$Deleted POSIX-unlink races)
+    const readNativeRealpath = p =>
       typeof fs.realpathSync.native === 'function'
-        ? fs.realpathSync.native(resolvedCandidate)
-        : fs.realpathSync(resolvedCandidate);
+        ? fs.realpathSync.native(p)
+        : fs.realpathSync(p);
+
+    for (let pRetry = 0; pRetry < 5; pRetry++) {
+      try {
+        canonicalPath = readNativeRealpath(resolvedCandidate);
+        break;
+      } catch (rpErr) {
+        const winTransient =
+          process.platform === 'win32' &&
+          rpErr &&
+          (rpErr.code === 'EPERM' || rpErr.code === 'EACCES' || rpErr.code === 'EBUSY');
+        if (!winTransient || pRetry === 4) {
+          throw rpErr;
+        }
+        try {
+          const lstCur = fs.lstatSync(resolvedCandidate);
+          if (lstCur.isSymbolicLink()) {
+            throw new PathSecurityError(
+              'Path security violation: Target realpath escapes repository root (symlink traversal)',
+              'ERR_SYMLINK_ESCAPE',
+            );
+          }
+        } catch (lstErr) {
+          if (lstErr instanceof PathSecurityError) throw lstErr;
+          if (lstErr && lstErr.code === 'ENOENT') {
+            throw lstErr;
+          }
+        }
+        const waitUntil = Date.now() + 4 + pRetry * 4;
+        while (Date.now() < waitUntil) {
+          // brief synchronous yield for NTFS DELETE_PENDING completion
+        }
+      }
+    }
+
+    if (process.platform === 'win32') {
+      for (
+        let winRetry = 0;
+        winRetry < 3 && /^[a-z]:\\\$extend\\\$deleted\\/i.test(canonicalPath);
+        winRetry++
+      ) {
+        const lstRetry = fs.lstatSync(resolvedCandidate);
+        if (lstRetry.isSymbolicLink()) {
+          throw new PathSecurityError(
+            'Path security violation: Target realpath escapes repository root (symlink traversal)',
+            'ERR_SYMLINK_ESCAPE',
+          );
+        }
+        canonicalPath = readNativeRealpath(resolvedCandidate);
+      }
+      if (/^[a-z]:\\\$extend\\\$deleted\\/i.test(canonicalPath)) {
+        const enoentErr = /** @type {any} */ (
+          new Error('Target unlinked concurrently during realpath resolution')
+        );
+        enoentErr.code = 'ENOENT';
+        throw enoentErr;
+      }
+    }
 
     // Verify canonical path is contained in canonicalRoot
     if (!isPathContained(canonicalRoot, canonicalPath, { allowRoot })) {
@@ -341,43 +442,88 @@ function assertContainedPath(candidatePath, rootPath, options = {}) {
         throw new PathSecurityError('File does not exist: Target file not found', 'ERR_NOT_FOUND');
       }
 
-      // If candidate does NOT exist, inspect nearest existing ancestor to prevent symlink parent escapes on writes
-      if (operation === 'write' || operation === 'delete') {
+      // If candidate does NOT exist, inspect nearest existing ancestor to prevent symlink/dangling parent escapes
+      if (operation !== 'lexical') {
         let curr = path.dirname(resolvedCandidate);
+        const tailSegments = [path.basename(resolvedCandidate)];
 
         while (curr && curr !== path.dirname(curr)) {
           try {
-            if (fs.existsSync(curr)) {
-              const canonicalAncestor =
-                typeof fs.realpathSync.native === 'function'
-                  ? fs.realpathSync.native(curr)
-                  : fs.realpathSync(curr);
-
+            const aStat = fs.lstatSync(curr);
+            if (aStat.isSymbolicLink()) {
+              let canonicalAncestor;
+              try {
+                canonicalAncestor =
+                  typeof fs.realpathSync.native === 'function'
+                    ? fs.realpathSync.native(curr)
+                    : fs.realpathSync(curr);
+              } catch (symErr) {
+                if (symErr && symErr.code === 'ENOENT') {
+                  throw new PathSecurityError(
+                    'Path security violation: Dangling symlink parent directory is forbidden',
+                    'ERR_SYMLINK_PARENT_ESCAPE',
+                  );
+                }
+                throw new PathSecurityError(
+                  `Path security violation: Ancestor symlink verification failed (${symErr ? symErr.message : symErr})`,
+                  'ERR_FS_ERROR',
+                );
+              }
               if (!isPathContained(canonicalRoot, canonicalAncestor, { allowRoot: true })) {
                 throw new PathSecurityError(
                   'Path security violation: Parent directory resolves outside repository root (symlink traversal)',
                   'ERR_SYMLINK_PARENT_ESCAPE',
                 );
               }
-
-              const aStat = fs.statSync(curr);
-              if (!aStat.isDirectory()) {
+              const targetStat = fs.statSync(curr);
+              if (!targetStat.isDirectory()) {
                 throw new PathSecurityError(
                   'Path security violation: Parent path component is not a directory',
                   'ERR_NOT_A_DIRECTORY',
                 );
               }
+              canonicalPath = path.join(canonicalAncestor, ...tailSegments);
               break;
             }
+
+            if (!aStat.isDirectory()) {
+              throw new PathSecurityError(
+                'Path security violation: Parent path component is not a directory',
+                'ERR_NOT_A_DIRECTORY',
+              );
+            }
+
+            const canonicalAncestor =
+              typeof fs.realpathSync.native === 'function'
+                ? fs.realpathSync.native(curr)
+                : fs.realpathSync(curr);
+
+            if (!isPathContained(canonicalRoot, canonicalAncestor, { allowRoot: true })) {
+              throw new PathSecurityError(
+                'Path security violation: Parent directory resolves outside repository root (symlink traversal)',
+                'ERR_SYMLINK_PARENT_ESCAPE',
+              );
+            }
+            canonicalPath = path.join(canonicalAncestor, ...tailSegments);
+            break;
           } catch (ancestorErr) {
             if (ancestorErr instanceof PathSecurityError) throw ancestorErr;
+            if (ancestorErr && ancestorErr.code === 'ENOENT') {
+              tailSegments.unshift(path.basename(curr));
+              curr = path.dirname(curr);
+              continue;
+            }
+            throw new PathSecurityError(
+              `Path security violation: Ancestor verification failed (${ancestorErr ? ancestorErr.message : ancestorErr})`,
+              'ERR_FS_ERROR',
+            );
           }
-          curr = path.dirname(curr);
         }
       }
 
-      // When target does not exist, use resolvedCandidate as canonicalPath representation
-      canonicalPath = resolvedCandidate;
+      if (!canonicalPath) {
+        canonicalPath = resolvedCandidate;
+      }
     } else {
       // EACCES, EPERM, or unexpected filesystem error
       throw new PathSecurityError(

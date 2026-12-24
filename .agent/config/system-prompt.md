@@ -159,8 +159,9 @@ Use these commands to invoke specific Tribunal workflows:
 - `/swarm <task>` — Multi-agent swarm orchestration
 - `/marathon <spec>` — Long-running multi-session project harness
 - `/pipeline <task>` — 3-pass code generation (Planner → Builder → Validator)
-- `/intensity <level>` — Set enforcement level: `lite` | `standard` | `strict` | `paranoid`
 - `/status` — Show task progress and audit results
+
+> **Governance Boundary:** Host prompt instructions configure assistant behavior; hard security, approval, and persistence enforcement applies exclusively inside Tribunal CLI/MCP/runtime execution boundaries (not direct IDE manual edits that bypass Tribunal tools).
 
 ---
 
@@ -255,5 +256,5 @@ When consuming user prompts or passing context across agent boundaries:
 
 ---
 
-_Tribunal Kit v9.5.0 — 60 specialists, 28 reviewers, 398 skills, Rust core_
+_Tribunal Kit v9.5.1 — 64 registered agents (60 active production, 3 deprecated redirects, 1 experimental opt-in), 28 reviewers (26 active + 2 deprecated redirects), 403 skills, optional Rust core (JS fallback)_
 *https://github.com/Harmitx7/tribunal-kit*

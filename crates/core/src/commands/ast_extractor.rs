@@ -29,17 +29,28 @@ pub struct ExtractedComment {
 #[derive(Serialize, Debug)]
 pub struct AstExtractionResult {
     pub success: bool,
+    pub partial: bool,
     pub file_path: String,
     pub imports: Vec<ExtractedImport>,
     pub exports: Vec<ExtractedSymbol>,
     pub types: Vec<ExtractedSymbol>,
     pub landmines: Vec<ExtractedComment>,
+    pub parse_errors: Vec<String>,
 }
 
 pub fn extract_ast(file_path: &str) -> Result<String> {
-    let path = Path::new(file_path);
+    let verified_path = crate::commands::security::contain_cli_path(file_path)?;
+    extract_ast_verified(&verified_path, file_path)
+}
+
+pub fn extract_ast_in_root(root: &Path, file_path: &str) -> Result<String> {
+    let verified_path = crate::commands::security::contain_path_in_root(root, file_path)?;
+    extract_ast_verified(&verified_path, file_path)
+}
+
+fn extract_ast_verified(path: &Path, display_path: &str) -> Result<String> {
     if !path.exists() || !path.is_file() {
-        anyhow::bail!("File not found: {file_path}");
+        anyhow::bail!("File not found: {display_path}");
     }
 
     let source_text = fs::read_to_string(path).context("Failed to read file")?;
@@ -48,6 +59,8 @@ pub fn extract_ast(file_path: &str) -> Result<String> {
 
     // Parse the file
     let ret = Parser::new(&allocator, &source_text, source_type).parse();
+    let parse_errors: Vec<String> = ret.errors.iter().map(|e| e.to_string()).collect();
+    let partial = !parse_errors.is_empty();
 
     let mut imports = Vec::new();
     let mut exports = Vec::new();
@@ -206,11 +219,13 @@ pub fn extract_ast(file_path: &str) -> Result<String> {
 
     let result = AstExtractionResult {
         success: true,
-        file_path: file_path.to_string(),
+        partial,
+        file_path: display_path.to_string(),
         imports,
         exports,
         types,
         landmines,
+        parse_errors,
     };
 
     Ok(serde_json::to_string(&result)?)
@@ -258,11 +273,13 @@ mod tests {
         f.write_all(code.as_bytes()).unwrap();
         drop(f);
 
-        let res_json = extract_ast(file_path.to_str().unwrap()).unwrap();
+        let res_json = extract_ast_in_root(&temp_dir, "sample.ts").unwrap();
         let res: serde_json::Value = serde_json::from_str(&res_json).unwrap();
 
         assert_eq!(res["success"], true);
-        assert_eq!(res["file_path"], file_path.to_str().unwrap());
+        assert_eq!(res["partial"], false);
+        assert_eq!(res["parse_errors"].as_array().unwrap().len(), 0);
+        assert_eq!(res["file_path"], "sample.ts");
 
         // Verify imports
         let imports = res["imports"].as_array().unwrap();
@@ -326,10 +343,12 @@ mod tests {
         let file_path = temp_dir.join("empty.js");
         fs::write(&file_path, "").unwrap();
 
-        let res_json = extract_ast(file_path.to_str().unwrap()).unwrap();
+        let res_json = extract_ast_in_root(&temp_dir, "empty.js").unwrap();
         let res: serde_json::Value = serde_json::from_str(&res_json).unwrap();
 
         assert_eq!(res["success"], true);
+        assert_eq!(res["partial"], false);
+        assert_eq!(res["parse_errors"].as_array().unwrap().len(), 0);
         assert_eq!(res["imports"].as_array().unwrap().len(), 0);
         assert_eq!(res["exports"].as_array().unwrap().len(), 0);
         assert_eq!(res["types"].as_array().unwrap().len(), 0);
@@ -356,14 +375,34 @@ mod tests {
         )
         .unwrap();
 
-        let res_json = extract_ast(file_path.to_str().unwrap()).unwrap();
+        let res_json = extract_ast_in_root(&temp_dir, "broken.js").unwrap();
         let res: serde_json::Value = serde_json::from_str(&res_json).unwrap();
 
         assert_eq!(res["success"], true);
+        assert_eq!(res["partial"], true);
+        assert!(!res["parse_errors"].as_array().unwrap().is_empty());
         let landmines = res["landmines"].as_array().unwrap();
         assert!(landmines
             .iter()
             .any(|l| l["content"].as_str().unwrap().contains("VERIFY:")));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_extract_ast_rejects_outside_and_traversal() {
+        let temp_dir = std::env::temp_dir().join(format!("ast_test_sec_{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let file_path = temp_dir.join("secret.ts");
+        fs::write(&file_path, "export const x = 1;").unwrap();
+
+        let err_out = extract_ast(file_path.to_str().unwrap())
+            .expect_err("Outside workspace file must be rejected");
+        assert!(err_out.to_string().contains("Path security violation"));
+
+        let err_trav = extract_ast_in_root(&temp_dir, "../../etc/passwd")
+            .expect_err("Traversal must be rejected");
+        assert!(err_trav.to_string().contains("Path security violation"));
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

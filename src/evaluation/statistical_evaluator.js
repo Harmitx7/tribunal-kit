@@ -87,6 +87,7 @@ class StatisticalEvaluator {
    * @param {number} [options.confidenceZ=1.96] - Z-score for CI (default 95%)
    * @param {BenchmarkOracle} [options.oracle] - Custom oracle instance
    * @param {object} [options.sandboxOptions] - Additional sandbox config
+   * @param {boolean} [options.trustedCode=false] - Explicitly allow execution of trusted candidate code
    */
   constructor(options = {}) {
     this.repoRoot = options.repoRoot || process.cwd();
@@ -94,6 +95,7 @@ class StatisticalEvaluator {
     this.confidenceZ = options.confidenceZ || 1.96;
     this.oracle = options.oracle || null;
     this.sandboxOptions = options.sandboxOptions || {};
+    this.trustedCode = options.trustedCode === true;
   }
 
   /**
@@ -116,6 +118,7 @@ class StatisticalEvaluator {
         oracle: this.oracle,
         scenarios: [scenario],
         sandboxOptions: this.sandboxOptions,
+        trustedCode: this.trustedCode,
       });
 
       const report = await runner.evaluateCandidate(scenario, candidateCode, options);

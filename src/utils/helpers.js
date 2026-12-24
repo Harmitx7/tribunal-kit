@@ -11,24 +11,153 @@ const child_process_1 = require('child_process');
 const fs_1 = __importDefault(require('fs'));
 const path_1 = __importDefault(require('path'));
 const logger_1 = require('./logger');
+function ignoreLateChildError() {}
+
+/**
+ * Execute a subprocess cleanly without shell injection and with deterministic timer/abort cleanup.
+ * @param {string} command
+ * @param {string[]} [args]
+ * @param {Record<string, any>} [options]
+ * @returns {Promise<void>}
+ */
 function runShellAsync(command, args = [], options = {}) {
   return new Promise((resolve, reject) => {
-    const timeoutMs = (options && options.timeout) || 120000;
-    const child = (0, child_process_1.spawn)(command, args, { ...options, shell: false });
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      reject(new Error(`Command timed out after ${timeoutMs}ms: ${command}`));
-    }, timeoutMs);
-    timer.unref();
-    child.on('close', code => {
-      clearTimeout(timer);
-      if (code !== 0) reject(new Error(`Command failed with exit code ${code}`));
-      else resolve();
-    });
-    child.on('error', err => {
-      clearTimeout(timer);
+    /** @type {Record<string, any>} */
+    const opts = options && typeof options === 'object' ? options : {};
+    const rawTimeout = opts.timeout;
+    const timeoutMs =
+      rawTimeout === undefined || rawTimeout === null ? 120000 : rawTimeout;
+    if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      reject(new Error(`Invalid timeoutMs for ${command}: ${rawTimeout}`));
+      return;
+    }
+
+    const signal = opts.signal;
+    if (signal && signal.aborted) {
+      const abortErr =
+        signal.reason instanceof Error
+          ? signal.reason
+          : new Error(String(signal.reason || `Command aborted: ${command}`));
+      reject(abortErr);
+      return;
+    }
+
+    let child;
+    try {
+      child = (0, child_process_1.spawn)(command, args, { ...opts, shell: false });
+    } catch (spawnErr) {
+      reject(spawnErr);
+      return;
+    }
+
+    if (!child || typeof child.on !== 'function') {
+      reject(new Error(`Failed to spawn command (${command}): invalid child process handle`));
+      return;
+    }
+
+    let settled = false;
+    let timer = null;
+
+    const detach = (target, event, handler) => {
+      if (!target || !handler) return;
+      if (typeof target.removeListener === 'function') {
+        target.removeListener(event, handler);
+      } else if (typeof target.off === 'function') {
+        target.off(event, handler);
+      } else if (typeof target.removeEventListener === 'function') {
+        target.removeEventListener(event, handler);
+      }
+    };
+
+    const cleanup = (guardLateError = false) => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      detach(child, 'close', onClose);
+      detach(child, 'error', onError);
+      if (signal && onAbort) {
+        detach(signal, 'abort', onAbort);
+      }
+      if (guardLateError && typeof child.on === 'function') {
+        // Prevent Node ERR_UNHANDLED_ERROR if child emits async 'error' while terminating,
+        // and clean up the static no-op handler once 'close' arrives.
+        child.on('error', ignoreLateChildError);
+        const onLateClose = () => {
+          detach(child, 'close', onLateClose);
+          detach(child, 'error', ignoreLateChildError);
+        };
+        child.on('close', onLateClose);
+      }
+    };
+
+    const terminateChild = () => {
+      if (!child || typeof child.kill !== 'function') return null;
+      try {
+        child.kill('SIGTERM');
+        return null;
+      } catch (killErr) {
+        return killErr;
+      }
+    };
+
+    const settleResolve = () => {
+      if (settled) return;
+      settled = true;
+      cleanup(false);
+      resolve();
+    };
+
+    const settleReject = (err, guardLateError = false) => {
+      if (settled) return;
+      settled = true;
+      cleanup(guardLateError);
       reject(err);
-    });
+    };
+
+    const onClose = code => {
+      if (code !== 0) {
+        settleReject(new Error(`Command failed with exit code ${code}`), false);
+      } else {
+        settleResolve();
+      }
+    };
+
+    const onError = err => {
+      settleReject(err, false);
+    };
+
+    const onAbort = signal
+      ? () => {
+          const killErr = terminateChild();
+          const baseErr =
+            signal.reason instanceof Error
+              ? signal.reason
+              : new Error(String(signal.reason || `Command aborted: ${command}`));
+          if (killErr) {
+            baseErr.message = `${baseErr.message}; failed to terminate child: ${killErr.message}`;
+          }
+          settleReject(baseErr, true);
+        }
+      : null;
+
+    child.on('close', onClose);
+    child.on('error', onError);
+    if (signal && onAbort && typeof signal.addEventListener === 'function') {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    timer = setTimeout(() => {
+      const killErr = terminateChild();
+      const suffix = killErr ? `; failed to terminate child: ${killErr.message}` : '';
+      settleReject(
+        new Error(`Command timed out after ${timeoutMs}ms: ${command}${suffix}`),
+        true,
+      );
+    }, timeoutMs);
+    if (timer && typeof timer.unref === 'function') {
+      timer.unref();
+    }
   });
 }
 function getKitAgent() {

@@ -27,7 +27,7 @@ Before auditing React components or frontend UI logic, you MUST inspect:
 
 1. Design Tokens & Styling Context (`globals.css`, `tailwind.config`) → Verify OKLCH color palettes, typography scale, and dark mode classes
 2. Active UI Skill Pack (`.agent/skills/ui-skill-packs/SKILL.md`) → Load mandatory UI skill pack (Pack 1: Foundations, Pack 2: Motion, Pack 3: Systems)
-3. 28-Reviewer Frontend Gate → Run logic, security, frontend-reviewer, type-safety, ui-ux-auditor, motion-reviewer, and visual-auditor before approving UI diffs
+3. 28-Reviewer Frontend Gate → Run logic, security, frontend-reviewer (subsuming deprecated ui-ux-auditor / ui-visual-auditor), type-safety, ux-reviewer, interaction-reviewer, and visual-reviewer before approving UI diffs
 
 ---
 
@@ -77,14 +77,14 @@ Before auditing React components or frontend UI logic, you MUST inspect:
 - Server Component async props typed without Promise<> (Next.js 15 params)
 - No explicit return type on custom hooks
 
-### ui-ux-auditor
+### ux-reviewer & visual-reviewer (replacing deprecated `ui-ux-auditor` / `ui-visual-auditor`, subsumed by `frontend-reviewer`)
 
 - Generic AI Aesthetics (purple gradients, standard hero layouts)
 - Missing hover/focus states on interactive elements
 - Color contrast below WCAG AA (4.5:1)
 - Typography and spacing not following design system logic
 
-### ui-visual-auditor (Closed-Loop Visual Gate)
+### Closed-Loop Visual Gate (`visual-reviewer` / `frontend-reviewer`)
 
 - Runs `node scripts/visual_audit.js --file <target>` to verify OKLCH color compliance, surface depth layering (hairline borders + ambient shadows), and interactive state polish.
 - Rejects flat card containers lacking depth or hex hacks without design tokens.
