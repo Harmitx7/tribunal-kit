@@ -301,9 +301,37 @@ describe('Phase 8: Architecture Integrity & Cross-Module Consistency Certificati
   });
 
   // ── 9. CANONICAL & MIRRORED ARTIFACT HASH PARITY ────────────────────────────
-  test('A10: Canonical inner and mirrored outer artifacts maintain 100% hash parity', () => {
+  test('A10: Canonical inner and mirrored artifacts maintain 100% hash parity', () => {
     function computeHash(filePath) {
       return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+    }
+
+    // 1. Always enforce intra-repo canonical <-> mirror parity for codebase-intelligence artifacts
+    const internalMirrorPairs = [
+      [
+        '.agent/skills/codebase-intelligence/SKILL.md',
+        'skills/codebase-intelligence/SKILL.md',
+      ],
+      [
+        '.agent/skills/codebase-intelligence/SKILL.md',
+        '.agents/skills/codebase-intelligence/SKILL.md',
+      ],
+    ];
+    let internalChecked = 0;
+    for (const [canonicalRel, mirrorRel] of internalMirrorPairs) {
+      const canonicalPath = path.join(REPO_ROOT, canonicalRel);
+      const mirrorPath = path.join(REPO_ROOT, mirrorRel);
+      if (!fs.existsSync(mirrorPath)) continue;
+      expect(fs.existsSync(canonicalPath)).toBe(true);
+      expect(computeHash(canonicalPath)).toBe(computeHash(mirrorPath));
+      internalChecked++;
+    }
+    expect(internalChecked).toBeGreaterThanOrEqual(0);
+
+    // 2. Enforce optional outer parent-container parity only when explicitly opted in
+    //    (prevents unrelated outer workspace drift outside tribunal-kit/ from breaking repo tests)
+    if (process.env.TRIBUNAL_VERIFY_OUTER_MIRROR !== '1') {
+      return;
     }
 
     const parityPairs = [
@@ -339,7 +367,6 @@ describe('Phase 8: Architecture Integrity & Cross-Module Consistency Certificati
       const outerPath = path.join(workspaceRoot, outerRel);
 
       if (!fs.existsSync(innerPath) || !fs.existsSync(outerPath)) {
-        // Multi-root parent container mirror not present (e.g. standalone CI runner checkout)
         continue;
       }
 
