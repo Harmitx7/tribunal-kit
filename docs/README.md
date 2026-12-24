@@ -47,13 +47,4 @@ In-depth technical whitepapers and articles in [`docs/articles/`](articles/):
 
 ## 🔒 Historical Security & Audit Archive
 
-Tribunal Kit maintains an immutable audit archive of security assessments, vulnerability remediation reports, and adversarial verification results in [`docs/archive/security/`](archive/security/):
-
-- [**Security Archive Index (`docs/archive/security/README.md`)**](archive/security/README.md): Master chronological audit log and release status.
-- **Phase Reports**:
-  - `SECURITY_PHASE_3_VERIFICATION_REPORT.md`: Independent adversarial verification of TK-SEC-01 through TK-SEC-10.
-  - `SECURITY_PHASE_4_REMEDIATION_REPORT.md`: Transaction isolation, context compiler security, and browser SSRF detection.
-  - `SECURITY_PHASE_4_1_DNS_REBINDING_VERIFICATION.md`: Browser SSRF boundary, DNS resolution fail-closed behavior, and dynamic rebinding.
-  - `SECURITY_PHASE_4_2_NETWORK_CONTAINMENT_REPORT.md`: `tk-proxy` forward proxy network containment.
-  - `SECURITY_PHASE_5_FINAL_RELEASE_AUDIT.md`: Pre-release security audit across all 12 findings and packaging.
-  - `SECURITY_PHASE_5_1_REVALIDATION_REPORT.md`: Recovery of 18 JavaScript modules from Istanbul test coverage and 180 test suites.
+Historical Phase 3–5.1 security verification and remediation reports were archived out of the production repository to keep the active docs tree focused on current behavior. See the external development archive (`tribunal-kit-development-archive/repo-hygiene/docs/archive/security/`) and its SHA-256 manifest for full provenance.

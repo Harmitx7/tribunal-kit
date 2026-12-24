@@ -53,12 +53,12 @@ Modern LLM-powered software engineering agents exhibit common failure modes:
 
 | Layer                       | Technologies / Packages                                                                                                                 | Source Evidence                                                                                                     |
 | :-------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
-| **Node Runtime**            | Node.js `>=18.0.0` (CommonJS & ESM Dual Export)                                                                                         | [package.json](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/package.json)                   |
-| **Production Dependencies** | `zod` (^4.6.7), `ws` (^8.21.3)                                                                                                          | [package.json](file:///c:/Users/sunrise/Desktop/pfojects/cli project/tribunal-kit/package.json#L171-L174)           |
-| **Rust Core Workspace**     | Rust 2021, `tokio` (1.37), `oxc_parser` (0.13.1), `oxc_ast`, `clap` (4.5), `serde`, `serde_json`, `sha2`, `chrono`, `walkdir`, `ignore` | [crates/core/Cargo.toml](file:///c:/Users/sunrise/Desktop/pfojects/cli project/tribunal-kit/crates/core/Cargo.toml) |
-| **Dev & Verification**      | Jest (30.4.2), ESLint (9.1.1), TypeScript (5.4.5), Prettier (3.2.5)                                                                     | [package.json](file:///c:/Users/sunrise/Desktop/pfojects/cli project/tribunal-kit/package.json#L139-L144)           |
-| **Optional ML / Inference** | `onnxruntime-node` (^1.22.0), `@receptron/laya` (^0.1.2)                                                                                | [package.json](file:///c:/Users/sunrise/Desktop/pfojects/cli project/tribunal-kit/package.json#L145-L154)           |
-| **Platform Binaries**       | `@tribunal-kit/core-{darwin,linux,win32}-{arm64,x64}`                                                                                   | [package.json](file:///c:/Users/sunrise/Desktop/pfojects/cli project/tribunal-kit/package.json#L148-L153)           |
+| **Node Runtime**            | Node.js `>=18.0.0` (CommonJS & ESM Dual Export)                                                                                         | [package.json](package.json)                   |
+| **Production Dependencies** | `zod` (^4.6.7), `ws` (^8.21.3)                                                                                                          | [package.json](package.json#L171-L174)           |
+| **Rust Core Workspace**     | Rust 2021, `tokio` (1.37), `oxc_parser` (0.13.1), `oxc_ast`, `clap` (4.5), `serde`, `serde_json`, `sha2`, `chrono`, `walkdir`, `ignore` | [crates/core/Cargo.toml](crates/core/Cargo.toml) |
+| **Dev & Verification**      | Jest (30.4.2), ESLint (9.1.1), TypeScript (5.4.5), Prettier (3.2.5)                                                                     | [package.json](package.json#L139-L144)           |
+| **Optional ML / Inference** | `onnxruntime-node` (^1.22.0), `@receptron/laya` (^0.1.2)                                                                                | [package.json](package.json#L145-L154)           |
+| **Platform Binaries**       | `@tribunal-kit/core-{darwin,linux,win32}-{arm64,x64}`                                                                                   | [package.json](package.json#L148-L153)           |
 
 ---
 

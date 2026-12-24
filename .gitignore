@@ -105,6 +105,7 @@ logs/
 .windsurfrules
 
 /skills/
+/references/
 .agents/
 .agent_session.json
 .aider.conf.yml

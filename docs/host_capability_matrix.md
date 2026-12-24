@@ -84,12 +84,12 @@ When an execution environment does not support a high-level presentation feature
 
 ## 4. Verification Evidence & Source References
 
-- **Canonical Event Types & Glyphs**: [`src/activity/types.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/activity/types.js)
-- **Sanitization & Secret Redaction**: [`src/activity/schema.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/activity/schema.js)
-- **Markdown Presentation System**: [`src/activity/renderers/markdown.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/activity/renderers/markdown.js)
-- **Terminal Presentation System**: [`src/activity/renderers/terminal.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/activity/renderers/terminal.js)
-- **PlainText Presentation System**: [`src/activity/renderers/plaintext.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/activity/renderers/plaintext.js)
-- **Structured JSON Presentation System**: [`src/activity/renderers/structured.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/activity/renderers/structured.js)
-- **Terminal Theme & Geometry**: [`src/tui/theme.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/tui/theme.js)
-- **MCP Response Optimization**: [`src/mcp/response_optimizer.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/mcp/response_optimizer.js)
-- **Bridge Generation**: [`src/commands/init.js`](file:///c:/Users/sunrise/Desktop/pfojects/cli%20project/tribunal-kit/src/commands/init.js)
+- **Canonical Event Types & Glyphs**: [`src/activity/types.js`](../src/activity/types.js)
+- **Sanitization & Secret Redaction**: [`src/activity/schema.js`](../src/activity/schema.js)
+- **Markdown Presentation System**: [`src/activity/renderers/markdown.js`](../src/activity/renderers/markdown.js)
+- **Terminal Presentation System**: [`src/activity/renderers/terminal.js`](../src/activity/renderers/terminal.js)
+- **PlainText Presentation System**: [`src/activity/renderers/plaintext.js`](../src/activity/renderers/plaintext.js)
+- **Structured JSON Presentation System**: [`src/activity/renderers/structured.js`](../src/activity/renderers/structured.js)
+- **Terminal Theme & Geometry**: [`src/tui/theme.js`](../src/tui/theme.js)
+- **MCP Response Optimization**: [`src/mcp/response_optimizer.js`](../src/mcp/response_optimizer.js)
+- **Bridge Generation**: [`src/commands/init.js`](../src/commands/init.js)
