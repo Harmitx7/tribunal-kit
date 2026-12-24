@@ -246,8 +246,12 @@ function syncRoutingIndex() {
     };
   });
 
+  const pkgVersion = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'),
+  ).version;
+
   const routingIndex = {
-    version: '9.4.0',
+    version: pkgVersion,
     last_updated: new Date().toISOString().split('T')[0],
     summary: {
       total_agents: agents.length,

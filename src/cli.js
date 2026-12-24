@@ -43,8 +43,8 @@ exports.cmdGuardrail = (flags, argv, quiet) =>
 exports.cmdRsi = (flags, argv, quiet) => loadCmd('./commands/rsi', 'cmdRsi')(flags, argv, quiet);
 exports.cmdContract = (flags, argv, quiet) =>
   loadCmd('./commands/contract', 'cmdContract')(flags, argv, quiet);
-exports.cmdValidate = (flags, argv, quiet) =>
-  loadCmd('./commands/validate', 'cmdValidate')(flags, argv, quiet);
+exports.cmdValidate = (flags, quiet = false) =>
+  loadCmd('./commands/validate', 'cmdValidate')(flags, quiet);
 exports.cmdMinContext = (argv, quiet) => loadCmd('./commands/native', 'cmdMinContext')(argv, quiet);
 exports.cmdDagSchedule = (argv, quiet) =>
   loadCmd('./commands/native', 'cmdDagSchedule')(argv, quiet);
@@ -190,6 +190,13 @@ function parseArgs(argv) {
         process.exit(1);
       }
       args.flags.file = nextVal;
+    } else if (arg === '--schema' || arg.startsWith('--schema=')) {
+      const nextVal = arg === '--schema' ? raw[++i] : arg.slice('--schema='.length);
+      if (!nextVal || nextVal.startsWith('--')) {
+        (0, logger_1.err)('--schema requires an argument');
+        process.exit(1);
+      }
+      args.flags.schema = nextVal;
     } else if (arg.startsWith('--target=')) {
       args.flags.target = arg.split('=').slice(1).join('=');
     } else if (arg === '--target') {

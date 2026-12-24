@@ -10,21 +10,135 @@ Object.defineProperty(exports, '__esModule', { value: true });
 exports.cmdValidate = cmdValidate;
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const {
+  assertContainedPath,
+  validateLexicalPath,
+} = require('../utils/path_containment');
 const { color, bold, RGB, GLYPHS, renderReviewerGrid, ActionTree } = require('../tui');
+
+function validateProjectRootOption(rawPath) {
+  if (!rawPath) return process.cwd();
+  if (typeof rawPath !== 'string' || rawPath.includes('\0')) {
+    throw new Error('Security Violation: Invalid --path argument.');
+  }
+  if (!path.isAbsolute(rawPath)) {
+    const check = assertContainedPath(rawPath, process.cwd(), {
+      operation: 'read',
+      allowRoot: true,
+      mustExist: false,
+      strictChars: false,
+    });
+    return check.resolvedPath;
+  }
+  const stripped = rawPath.replace(/^[a-zA-Z]:/, '').replace(/^[/\\]+/, '');
+  if (stripped) {
+    validateLexicalPath(stripped, { strictChars: false });
+  }
+  return path.resolve(rawPath);
+}
+
+function resolveSafeValidateTarget(rawTarget, projectRoot) {
+  if (!rawTarget || typeof rawTarget !== 'string' || rawTarget.includes('\0')) {
+    throw new Error('Security Violation: Invalid target path specified.');
+  }
+  if (!path.isAbsolute(rawTarget)) {
+    const check = assertContainedPath(rawTarget, projectRoot, {
+      operation: 'read',
+      allowRoot: false,
+      mustExist: false,
+      strictChars: false,
+    });
+    return {
+      fullPath: check.canonicalPath || check.resolvedPath,
+      exists: fs.existsSync(check.resolvedPath),
+    };
+  }
+
+  const allowedRoots = [projectRoot, process.cwd(), os.tmpdir()];
+  for (const root of allowedRoots) {
+    try {
+      const check = assertContainedPath(rawTarget, root, {
+        operation: 'read',
+        allowRoot: false,
+        mustExist: false,
+        strictChars: false,
+      });
+      const resolved = check.canonicalPath || check.resolvedPath;
+      return {
+        fullPath: resolved,
+        exists: fs.existsSync(resolved),
+      };
+    } catch (err) {
+      if (
+        err &&
+        (err.code === 'ERR_SYMLINK_ESCAPE' ||
+          err.code === 'ERR_NULL_BYTE' ||
+          err.code === 'ERR_RESERVED_DEVICE')
+      ) {
+        throw err;
+      }
+    }
+  }
+  throw new Error(
+    `Security Violation: Validation target "${rawTarget}" escapes authorized workspace roots.`,
+  );
+}
 
 async function cmdValidate(flags, quiet = false) {
   const isJson = Boolean(flags && flags.json);
-  const projectRoot = flags && flags.path ? path.resolve(flags.path) : process.cwd();
-  const agentDir = path.join(projectRoot, '.agent');
   const g = GLYPHS;
+  let projectRoot;
+  try {
+    projectRoot = validateProjectRootOption(flags && flags.path);
+  } catch (pathErr) {
+    if (isJson) {
+      console.log(
+        JSON.stringify({
+          valid: false,
+          target: (flags && flags.path) || '',
+          error: pathErr.message,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    } else {
+      console.error(
+        `  ${color(RGB.ROSE, g.failure)} ${bold('Validation blocked:')} ${pathErr.message}`,
+      );
+    }
+    process.exit(1);
+  }
+  const agentDir = path.join(projectRoot, '.agent');
   const tree = new ActionTree();
 
   const fileToValidate = (flags && (flags.file || flags.target)) || null;
 
   if (fileToValidate) {
-    const fullPath = path.resolve(fileToValidate);
-    if (!fs.existsSync(fullPath)) {
+    let fullPath;
+    let targetExists = false;
+    try {
+      const resolvedTarget = resolveSafeValidateTarget(fileToValidate, projectRoot);
+      fullPath = resolvedTarget.fullPath;
+      targetExists = resolvedTarget.exists;
+    } catch (secErr) {
+      if (isJson) {
+        console.log(
+          JSON.stringify({
+            valid: false,
+            target: fileToValidate,
+            error: secErr.message,
+            timestamp: new Date().toISOString(),
+          }),
+        );
+      } else {
+        console.error(
+          `  ${color(RGB.ROSE, g.failure)} ${bold('Validation blocked:')} ${secErr.message}`,
+        );
+      }
+      process.exit(1);
+    }
+    if (!targetExists) {
       if (isJson) {
         console.log(
           JSON.stringify({
@@ -49,20 +163,38 @@ async function cmdValidate(flags, quiet = false) {
 
         // Auto-detect or explicit schema validation
         const requestedSchema = flags && (flags.schema || flags.type);
+        if (requestedSchema && !['swarm', 'dag', 'micro-worker', 'microworker'].includes(requestedSchema)) {
+          throw new Error('Unsupported payload schema: ' + requestedSchema);
+        }
         let schemasModule = null;
         const candidateSchemaPaths = [
-          path.join(projectRoot, '.agent', 'scripts', 'payload_schemas.js'),
-          path.resolve(__dirname, '../../.agent/scripts/payload_schemas.js'),
+          {
+            filePath: path.join(projectRoot, '.agent', 'scripts', 'payload_schemas.js'),
+            root: projectRoot,
+          },
+          {
+            filePath: path.resolve(__dirname, '../../.agent/scripts/payload_schemas.js'),
+            root: path.resolve(__dirname, '../..'),
+          },
         ];
-        for (const p of candidateSchemaPaths) {
-          if (fs.existsSync(p)) {
+        for (const candidate of candidateSchemaPaths) {
+          if (fs.existsSync(candidate.filePath)) {
             try {
-              schemasModule = require(p);
+              assertContainedPath(candidate.filePath, candidate.root, {
+                operation: 'read',
+                allowRoot: false,
+                mustExist: true,
+                strictChars: false,
+              });
+              schemasModule = require(candidate.filePath);
               break;
             } catch (_) {}
           }
         }
 
+        if (requestedSchema && !schemasModule) {
+          throw new Error('Requested payload schema could not be loaded');
+        }
         if (schemasModule) {
           const { SwarmPayloadSchema, DAGPayloadSchema, validatePayloadOrThrow } = schemasModule;
           if (requestedSchema === 'swarm' || (!requestedSchema && parsed && parsed.workers)) {
@@ -72,6 +204,7 @@ async function cmdValidate(flags, quiet = false) {
             validatePayloadOrThrow(parsed, DAGPayloadSchema);
             schemaName = 'DAG';
           } else if (
+            requestedSchema === 'micro-worker' ||
             requestedSchema === 'microworker' ||
             (!requestedSchema && parsed && parsed.dispatch_micro_workers)
           ) {
@@ -163,9 +296,48 @@ async function cmdValidate(flags, quiet = false) {
     process.exit(1);
   }
 
+  try {
+    assertContainedPath('.agent', projectRoot, {
+      operation: 'read',
+      allowRoot: false,
+      mustExist: true,
+      strictChars: false,
+    });
+  } catch (secErr) {
+    if (isJson) {
+      console.log(
+        JSON.stringify({
+          valid: false,
+          target: agentDir,
+          error: secErr.message,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    } else {
+      console.error(
+        `  ${color(RGB.ROSE, g.failure)} ${bold('Validation blocked:')} ${secErr.message}`,
+      );
+    }
+    process.exit(1);
+  }
+
   // General .agent structural validation
   const requiredSubdirs = ['agents', 'workflows', 'skills', 'scripts', 'rules'];
-  const missing = requiredSubdirs.filter(sub => !fs.existsSync(path.join(agentDir, sub)));
+  const missing = requiredSubdirs.filter(sub => {
+    const subPath = path.join(agentDir, sub);
+    if (!fs.existsSync(subPath)) return true;
+    try {
+      assertContainedPath(path.join('.agent', sub), projectRoot, {
+        operation: 'read',
+        allowRoot: false,
+        mustExist: true,
+        strictChars: false,
+      });
+      return false;
+    } catch {
+      return true;
+    }
+  });
   if (missing.length > 0) {
     if (isJson) {
       console.log(
@@ -186,8 +358,22 @@ async function cmdValidate(flags, quiet = false) {
   }
 
   const rulesFile = path.join(agentDir, 'rules', 'GEMINI.md');
-  const kernelFile = path.join(agentDir, 'rules', 'kernel.md');
-  if (!fs.existsSync(rulesFile) && !fs.existsSync(kernelFile)) {
+  let validRulePresent = false;
+  for (const relRule of ['.agent/rules/GEMINI.md', '.agent/rules/kernel.md']) {
+    const absRule = path.join(projectRoot, relRule);
+    if (fs.existsSync(absRule)) {
+      try {
+        assertContainedPath(relRule, projectRoot, {
+          operation: 'read',
+          allowRoot: false,
+          mustExist: true,
+          strictChars: false,
+        });
+        validRulePresent = true;
+      } catch {}
+    }
+  }
+  if (!validRulePresent) {
     if (isJson) {
       console.log(
         JSON.stringify({
