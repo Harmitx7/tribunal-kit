@@ -908,6 +908,19 @@ function _resolveProposalApplyTarget(proposal, resolvedAgentDir) {
       throw new Error('Security Violation: Proposal missing proposed_change string.');
     }
     const dest = resolveContainedSkillTarget(proposal.target_file, resolvedAgentDir);
+    const base = proposal.metadata?.base_sha256;
+    if (base) {
+      // The proposal is a whole file. Applying it would undo a change made in the meantime.
+      const current = fs.existsSync(dest) ? fs.readFileSync(dest) : Buffer.alloc(0);
+      if (
+        !current.equals(Buffer.from(proposal.proposed_change)) &&
+        crypto.createHash('sha256').update(current).digest('hex') !== base
+      ) {
+        throw new Error(
+          `"${proposal.target_file}" has changed since the proposal was made. Make a new proposal.`,
+        );
+      }
+    }
     return { dest, nextContent: proposal.proposed_change };
   }
   if (proposal.proposed_change === undefined || proposal.proposed_change === null) {

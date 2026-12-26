@@ -16,6 +16,10 @@
 
 **Limit of `tk learn --approve`:** the trusted key and approvers come only from `TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY` and `TRIBUNAL_WRITE_APPROVERS`; a key, secret or name list given with the command is refused. This does not protect against someone who can set these variables for the command, or change this program or the files in `.agent/evolution/`. Set them outside the reach of agents, and keep the private key away from the computer that agents work on.
 
+**Content sent to an AI provider:** Skill Evolution (`tk learn`, also started by the pre-push hook) sends nothing without a signed consent for this project. The consent names the provider, the kinds of data, the project (folder and first commit) and an end date (90 days at most), and is checked directly before sending. An API key in the environment is no consent, and no other provider is tried. Removing known secrets from the text is an additional protection and does not replace the consent. The consent is checked with the same key and approvers as `tk learn --approve` and has the same limit; it is stored in the Git folder. An older `skill_evolution.js` in `.agent/` does not know the consent, so `tk learn` starts it without API keys and `tk hook` refuses to install; this does not cover a project where the older Tribunal-kit itself is still in use. How to give one: [API Reference](../API_REFERENCE.md#consent-to-use-an-ai-provider). Commands that a person starts to use a provider, such as `tk review --execute` and `tk optimize-skill`, do not ask for this consent.
+
+**Skill reconstruction:** `skill_reconstruction_engine.js` never writes a `SKILL.md`. It returns a preview, or saves a proposal with `--propose`, which only `tk learn --approve` applies, and only if the skill has not changed since.
+
 ---
 
 ## 2. Comprehensive Threat Matrix (13 Attack Vectors)

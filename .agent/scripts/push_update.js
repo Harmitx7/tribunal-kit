@@ -4,7 +4,7 @@
 /**
  * The learn and sync steps of the pre-push hook, for the project this file is installed in.
  * They run from the project's own copy of Tribunal-kit, without npx, and work without a network.
- * If the environment has an API key for a language model, learning sends it the pushed changes.
+ * Learning sends nothing to a language model without the signed consent of the maintainer.
  *
  * The last line is the result: "   Update: DONE", "   Update: INCOMPLETE" (Skill Evolution was
  * skipped, nothing failed) or "   Update: FAILED". Without such a line this program did not run

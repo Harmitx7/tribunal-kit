@@ -147,6 +147,43 @@ tk <command> [subcommand] [flags]
 | `dag-schedule`     | Native       | Compute parallel execution waves from DAG             | None                                          |
 | `context-compress` | Native       | Compress context while preserving `// VERIFY`         | None                                          |
 
+### Consent to Use an AI Provider
+
+`tk learn` and the pre-push hook send nothing to an AI provider unless the maintainer has signed a consent for the project. `TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY` and `TRIBUNAL_WRITE_APPROVERS` must be set, as for `tk learn --approve`.
+
+1. Make a request. `--data` takes one or more of `last-commit`, `staged-changes` and `log-file`. A push uses `last-commit`. `--days` is 30 unless you give another number, up to 90.
+
+   ```bash
+   node .agent/scripts/skill_evolution.js consent request --provider=anthropic --data=last-commit --approver=alice --file=consent.json
+   ```
+
+2. The approver reads `textToSign` in this file. It names the data, the project and the provider in plain words, and it is the only part that is signed. If it is right, the approver signs it with the private Ed25519 key, on the computer that holds the key:
+
+   ```bash
+   node -e "const fs=require('fs'),c=require('crypto'),r=JSON.parse(fs.readFileSync('consent.json','utf8'));r.signature=c.sign(null,Buffer.from(r.textToSign),fs.readFileSync('private.pem')).toString('base64');fs.writeFileSync('consent.json',JSON.stringify(r))"
+   ```
+
+3. Store it, look at it, or end it:
+
+   ```bash
+   node .agent/scripts/skill_evolution.js consent grant --file=consent.json
+   node .agent/scripts/skill_evolution.js consent status
+   node .agent/scripts/skill_evolution.js consent revoke
+   ```
+
+A new consent replaces the older one of the same folder. Each linked worktree needs its own, but `revoke` ends the consents of all worktrees of this clone that were issued until then. Both are stored in the Git folder, not in `.agent/`, so they are never committed and stay after `tk uninstall`. Another clone is not affected. A consent needs a repository with `.agent/` in its top folder and at least one commit. A consent does not apply while the folder is somewhere else. If a grant or revoke fails, it says so and ends with exit code 1. From commits and staged changes, only the text that Git stores for this project is sent, without the code of submodules. A log file can contain anything, so agree to `log-file` only if you know your logs.
+
+The provider's API key must be set too. If the consent is missing, expired, revoked or for something else, the command says so, sends nothing and goes on. An answer that arrives during a push is not saved, because nobody can confirm it there. Run `tk learn --head` in a terminal to save idioms.
+
+### Skill Reconstruction
+
+```bash
+node .agent/scripts/skill_reconstruction_engine.js reconstruct <skill>            # preview, writes nothing
+node .agent/scripts/skill_reconstruction_engine.js reconstruct <skill> --propose  # saves a proposal
+```
+
+Only a signed `tk learn --approve=<proposal>` changes the skill. At present the command answers `REJECTED` for the skills in this kit: it does not run a skill, so it has no evidence for a change. A preview or proposal is made when a program calls `reconstructSkill()` with results of its own.
+
 ---
 
 ## 4. Model Context Protocol (MCP) Tools Reference

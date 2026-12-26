@@ -365,9 +365,6 @@ cases:
     const writeSpy = jest.spyOn(fs, 'writeFileSync');
     const res = reconstructionEngine.reconstructSkill('rec-skill', {
       agentDir,
-      skillsDir,
-      historyPath: path.join(ws, 'history.jsonl'),
-      evidenceHistoryPath: path.join(ws, 'ev.jsonl'),
       behavioralRunner() {
         return {
           status: 'PASS',
@@ -390,12 +387,9 @@ cases:
     expect(sha256(fs.readFileSync(liveSkillFile, 'utf8'))).toBe(baselineHash);
     writeSpy.mockRestore();
 
-    // Passing evaluation commits cleanly
+    // Passing evaluation gives a preview. Only a signed approval changes the live skill (U77).
     const ok = reconstructionEngine.reconstructSkill('rec-skill', {
       agentDir,
-      skillsDir,
-      historyPath: path.join(ws, 'history.jsonl'),
-      evidenceHistoryPath: path.join(ws, 'ev.jsonl'),
       behavioralRunner() {
         return {
           status: 'PASS',
@@ -408,8 +402,12 @@ cases:
         };
       },
     });
-    expect(ok.status).toBe('RECONSTRUCTED');
-    expect(fs.readFileSync(liveSkillFile, 'utf8')).toContain('verification:');
+    expect(ok.status).toBe('PREVIEW');
+    expect(ok.proposed_change).toContain('verification:');
+    expect(sha256(fs.readFileSync(liveSkillFile, 'utf8'))).toBe(baselineHash);
+    expect(fs.readdirSync(ws, { recursive: true }).sort()).toEqual(
+      ['.agent', 'skills', 'rec-skill', 'SKILL.md'].map((_, i, all) => path.join(...all.slice(0, i + 1))),
+    );
   });
 
   test('DEF-037.1: mutation_runner executes strictly inside isolated sandbox with zero host mutations or .bak files', () => {

@@ -14,6 +14,7 @@ const {
   applyEvolutionProposal,
   rejectEvolutionProposal,
 } = require('../evolution/engine');
+const { asksForConsent, withoutApiKeys } = require('../evolution/external_ai_consent');
 
 // Whoever asks for a change must not choose who may approve it.
 const APPROVAL_AUTHORITY_OPTIONS = [
@@ -176,7 +177,14 @@ async function cmdLearn(flags, ...rest) {
       const args = [evoScript, 'digest'];
       if (dryRun) args.push('--dry-run');
       if (useHead) args.push('--head');
-      await (0, helpers_1.runShellAsync)('node', args, { stdio: 'inherit', cwd: targetDir });
+      const options = { stdio: 'inherit', cwd: targetDir };
+      if (!asksForConsent(evoScript)) {
+        options.env = withoutApiKeys(process.env);
+        (0, logger_1.warn)(
+          'Skill Evolution in .agent/ is an older version that does not ask before it sends code to an AI provider. It gets no API key. Run: npx tribunal-kit update',
+        );
+      }
+      await (0, helpers_1.runShellAsync)('node', args, options);
     } catch (e) {
       if (e && e.exitCode === EXIT_NOTHING_LEARNED) {
         skippedEvolution = true;

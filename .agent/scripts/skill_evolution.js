@@ -4,7 +4,8 @@
  * =========================================================
  * Analyzes the delta between what the AI proposed and what the developer
  * actually committed, then distills those decisions into evolving
- * project-specific SKILL idioms — WITHOUT sending full files to any LLM.
+ * project-specific SKILL idioms. Nothing is sent to an LLM without the
+ * signed consent of the maintainer (see "consent" below), and never full files.
  *
  * Core Strategy: Semantic Delta Extraction
  *   1. Read the raw git diff of staged/recent changes
@@ -20,6 +21,7 @@
  *   node .agent/scripts/skill_evolution.js show
  *   node .agent/scripts/skill_evolution.js reset
  *   node .agent/scripts/skill_evolution.js status
+ *   node .agent/scripts/skill_evolution.js consent [request|grant|revoke]
  */
 
 'use strict';
@@ -37,6 +39,8 @@ const { GREEN, YELLOW, CYAN, RED, BLUE, BOLD, DIM, RESET } = require('./_colors'
 // ── Shared Utilities ──────────────────────────────────────────────────────────
 const { findAgentDir, assertWithinRoot } = require('./_utils');
 const { redactSecrets } = require('./secret_redactor');
+const { requireKit } = require('./_kit');
+const externalAi = requireKit('src/evolution/external_ai_consent');
 
 function getPaths(startDir = process.cwd()) {
   const agentDir = findAgentDir(startDir);
@@ -183,10 +187,11 @@ function semanticDelta(diffText, minWeight = 2) {
  * (the default limit of execFileSync) is too much to learn from.
  */
 function getGitDiff(mode = 'staged') {
-  let args = [];
-  if (mode === 'staged') args = ['diff', '--cached', '--unified=3'];
-  else if (mode === 'head') args = ['diff', 'HEAD~1', 'HEAD', '--unified=3'];
-  else args = ['diff', '--unified=3'];
+  // Only what Git has stored: no text from settings or their programs, no code of a submodule.
+  const args = ['diff', '--unified=3', '--no-textconv', '--no-ext-diff', '--submodule=short'];
+  args.push('--src-prefix=a/', '--dst-prefix=b/');
+  if (mode === 'staged') args.push('--cached');
+  else if (mode === 'head') args.push('HEAD~1', 'HEAD');
   return execFileSync('git', args, {
     encoding: 'utf8',
     timeout: 10000,
@@ -360,28 +365,27 @@ function saveLog(log, startDir = process.cwd()) {
 }
 
 // ── Auto-LLM API Integration ─────────────────────────────────────────────────
-// GENERATE: Eliminates the manual copy-paste loop by auto-detecting an API key
-// and calling the LLM directly. Falls back to manual mode if no key is found.
-// Supported providers (checked in order): Anthropic → OpenAI → Gemini.
-
-function detectLlmProvider() {
-  if (process.env.ANTHROPIC_API_KEY)
-    return { provider: 'anthropic', key: process.env.ANTHROPIC_API_KEY };
-  if (process.env.OPENAI_API_KEY) return { provider: 'openai', key: process.env.OPENAI_API_KEY };
-  if (process.env.GEMINI_API_KEY) return { provider: 'gemini', key: process.env.GEMINI_API_KEY };
-  return null;
-}
+// Replaces the manual copy-paste loop, but only with the consent of the maintainer. The consent
+// decides the provider. If that one cannot be used, no other one is tried.
 
 /**
- * Call an LLM API with the reflection prompt. Returns the raw text response.
- * Uses only built-in Node.js `https` — zero external dependencies.
+ * Sends the reflection prompt to the provider in the consent. This is the only place in this file
+ * that uses the network, so the consent is checked here.
  *
- * @param {string} prompt    - The reflection prompt to send
- * @param {string} provider  - 'anthropic' | 'openai' | 'gemini'
- * @param {string} apiKey    - The API key
- * @returns {Promise<string|null>} LLM response text or null on failure
+ * @param {string} prompt - The reflection prompt to send
+ * @param {string} kind   - What it contains: 'last-commit' | 'staged-changes' | 'log-file'
+ * @returns {Promise<string|null>} LLM response text, or null if nothing was sent or received
  */
-async function callLlmApi(prompt, provider, apiKey) {
+async function callLlmApi(prompt, kind) {
+  let provider;
+  let apiKey;
+  try {
+    ({ provider, apiKey } = externalAi.requireConsent(getPaths().agentDir, kind, process.cwd()));
+  } catch (error) {
+    console.log(`  ${DIM}Nothing is sent to an AI provider: ${error.message}${RESET}`);
+    return null;
+  }
+  console.log(`  ${DIM}[3/5] LLM Reflection — sending the delta to ${provider}...${RESET}`);
   const timeout = 30000; // 30s max — skill evolution is non-blocking
   const safePrompt = redactSecrets(prompt).text;
 
@@ -413,6 +417,7 @@ async function callLlmApi(prompt, provider, apiKey) {
     });
   }
 
+  let answer;
   try {
     if (provider === 'anthropic') {
       const raw = await httpsPost(
@@ -430,7 +435,7 @@ async function callLlmApi(prompt, provider, apiKey) {
         },
       );
       const json = JSON.parse(raw);
-      return json?.content?.[0]?.text ?? null;
+      answer = json?.content?.[0]?.text;
     }
 
     if (provider === 'openai') {
@@ -449,7 +454,7 @@ async function callLlmApi(prompt, provider, apiKey) {
         },
       );
       const json = JSON.parse(raw);
-      return json?.choices?.[0]?.message?.content ?? null;
+      answer = json?.choices?.[0]?.message?.content;
     }
 
     if (provider === 'gemini') {
@@ -466,10 +471,13 @@ async function callLlmApi(prompt, provider, apiKey) {
         },
       );
       const json = JSON.parse(raw);
-      return json?.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
+      answer = json?.candidates?.[0]?.content?.parts?.[0]?.text;
     }
-  } catch {
-    return null; // Network/parse failure — caller falls back to manual mode
+    if (!answer) throw new Error('it returned no text. Check the API key and the model.');
+    return answer;
+  } catch (error) {
+    // The caller falls back to manual mode.
+    console.log(`  ${YELLOW}⚠ No answer from ${provider}: ${error.message}${RESET}`);
   }
   return null;
 }
@@ -708,7 +716,7 @@ async function cmdDigest(args) {
 
   if (dryRun) {
     console.log(
-      `\n  ${YELLOW}[DRY RUN] Would send ${deltaTokens} tokens to LLM for reflection.${RESET}`,
+      `\n  ${YELLOW}[DRY RUN] The reflection would use ${deltaTokens} tokens. Nothing was sent.${RESET}`,
     );
     console.log(`  ${DIM}Run without --dry-run to complete the digest.${RESET}\n`);
     return;
@@ -718,30 +726,19 @@ async function cmdDigest(args) {
   const reflectionPrompt = isLogMode
     ? generateLogReflectionPrompt(delta)
     : generateReflectionPrompt(delta);
-  let llmResponse = '';
-
-  let llmCreds = detectLlmProvider();
-  if (llmCreds) {
-    console.log(`  ${DIM}[3/5] LLM Reflection — auto-calling ${llmCreds.provider} API...${RESET}`);
-    const autoResponse = await callLlmApi(reflectionPrompt, llmCreds.provider, llmCreds.key);
-    if (autoResponse) {
-      llmResponse = autoResponse;
-      console.log(
-        `  ${GREEN}✔ Auto-response received (${llmCreds.provider}) — ${llmResponse.split('\n').length} lines${RESET}`,
-      );
-    } else {
-      console.log(`  ${YELLOW}⚠ API call failed — falling back to manual mode${RESET}`);
-      llmCreds = null;
-    }
-  }
-
-  if (!llmCreds || !llmResponse) {
+  const diffKind = diffMode === 'head' ? 'last-commit' : 'staged-changes';
+  let llmResponse = await callLlmApi(reflectionPrompt, isLogMode ? 'log-file' : diffKind);
+  if (llmResponse) {
+    console.log(
+      `  ${GREEN}✔ Auto-response received — ${llmResponse.split('\n').length} lines${RESET}`,
+    );
+  } else {
     // Manual fallback: copy-paste mode
     console.log(
       `\n  ${DIM}[3/5] LLM Reflection — copy the prompt below and paste the response${RESET}`,
     );
     console.log(
-      `  ${DIM}  Tip: Set ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY to automate this step.${RESET}`,
+      `  ${DIM}  Tip: A signed consent can automate this step: skill_evolution.js consent${RESET}`,
     );
     console.log(`\n  ${BOLD}${'─'.repeat(60)}${RESET}`);
     console.log(reflectionPrompt);
@@ -1048,8 +1045,49 @@ function cmdStatus() {
   console.log(`${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}\n`);
 }
 
+/** Shows, prepares, stores or ends the consent to send content to an AI provider. */
+function cmdConsent([action = 'status', ...args]) {
+  const options = {};
+  for (const arg of args) {
+    const [, name, value] = /^--(provider|data|approver|days|file)=(.+)$/.exec(arg) || [];
+    if (!name) throw new Error(`Unknown or empty option: ${arg}`);
+    options[name] = value;
+  }
+  const { agentDir } = getPaths();
+
+  if (action === 'status') {
+    try {
+      const { provider, data, approver, expiresAt } = externalAi.readConsent(agentDir);
+      console.log(
+        `Consent for ${provider}: ${data.join(', ')}. Given by ${approver}, until ${expiresAt}.`,
+      );
+    } catch (error) {
+      console.log(`Nothing is sent to an AI provider: ${error.message}`);
+    }
+  } else if (action === 'request') {
+    const { provider, data = '', approver, days } = options;
+    const request = externalAi.createConsentRequest(
+      { provider, data: data.split(','), approver, days: days && Number(days) },
+      agentDir,
+    );
+    const text = JSON.stringify(request, null, 2);
+    if (options.file) fs.writeFileSync(options.file, `${text}\n`);
+    else console.log(text);
+  } else if (action === 'grant') {
+    if (!options.file) throw new Error('Usage: consent grant --file=<signed request>');
+    externalAi.grantConsent(JSON.parse(fs.readFileSync(options.file, 'utf8')), agentDir);
+    cmdConsent(['status']);
+  } else if (action === 'revoke') {
+    externalAi.revokeConsent(agentDir);
+    cmdConsent(['status']);
+  } else {
+    throw new Error(`Unknown action: ${action}. Use status, request, grant or revoke.`);
+  }
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────────
 const COMMANDS = {
+  consent: cmdConsent,
   digest: cmdDigest,
   show: cmdShow,
   reset: cmdReset,
@@ -1069,6 +1107,12 @@ ${BOLD}Commands:${RESET}
   show                           Print current project-idioms/SKILL.md
   status                         Show digest history and token savings
   reset                          Clear all idioms and start fresh
+  consent                        Show whether content may be sent to an AI provider
+  consent request --provider=<anthropic|openai|gemini> --approver=<name> [--days=30]
+                  --data=<last-commit,staged-changes,log-file> [--file=<file>]
+                                 Make a request. The approver signs its "textToSign"
+  consent grant --file=<file>    Store the request with its "signature"
+  consent revoke                 End the consent at once
 
 ${BOLD}Token Budget:${RESET}
   Raw diff -> Semantic Filter -> Only architectural lines -> LLM
@@ -1099,12 +1143,11 @@ module.exports = {
   confirmAtTerminal,
   applyEvolutionCommit,
   parseEvolutionYaml,
-  detectLlmProvider,
 };
 
 if (require.main === module) {
   main().catch(err => {
-    console.error(err);
+    console.error(process.argv[2] === 'consent' ? `✖ ${err.message}` : err);
     process.exit(1);
   });
 }

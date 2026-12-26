@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const logger = require('../utils/logger');
+const { asksForConsent } = require('../evolution/external_ai_consent');
 
 const OWNERSHIP_MARKER = '# tribunal-kit:managed-hook';
 // Added next to a hook the user already has. Holds the Tribunal checks for that hook.
@@ -446,6 +447,15 @@ function cmdHook(flags = {}) {
     process.exit(1);
   }
 
+  const skillEvolution = path.join(targetDir, '.agent', 'scripts', 'skill_evolution.js');
+  if (!isUninstall && fs.existsSync(skillEvolution) && !asksForConsent(skillEvolution)) {
+    logger.err(
+      'Skill Evolution in .agent/ is an older version. With every push it would send code to an AI provider without asking, if an API key is set.',
+    );
+    logger.err('Nothing was changed. Run this first: npx tribunal-kit update');
+    process.exit(1);
+  }
+
   const hooks = [
     ['pre-push', generateHookScript()],
     ['pre-commit', generatePreCommitHookScript()],
@@ -534,6 +544,9 @@ function cmdHook(flags = {}) {
     keepsUserPush
       ? `  ${logger.c('gray', '▸')} Skill Evolution and IDE Sync are not added to your own pre-push hook. Run them with: tk learn --head, tk sync`
       : `  ${logger.c('gray', '▸')} Skill Evolution and IDE Sync run automatically every time you git push.`,
+  );
+  logger.log(
+    `  ${logger.c('gray', '▸')} No code is sent to an AI provider without a signed consent: node .agent/scripts/skill_evolution.js consent`,
   );
   console.log();
 }
