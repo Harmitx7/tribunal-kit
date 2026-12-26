@@ -28,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const { execFileSync } = require('child_process');
+const crypto = require('crypto');
 const readline = require('readline');
 
 // ── Colours ──────────────────────────────────────────────────────────────────
@@ -177,20 +178,20 @@ function semanticDelta(diffText, minWeight = 2) {
 }
 
 // ── Git helpers ────────────────────────────────────────────────────────────────
+/**
+ * Throws if the changes cannot be read: the first commit has no earlier one, and more than 1 MB
+ * (the default limit of execFileSync) is too much to learn from.
+ */
 function getGitDiff(mode = 'staged') {
-  try {
-    let args = [];
-    if (mode === 'staged') args = ['diff', '--cached', '--unified=3'];
-    else if (mode === 'head') args = ['diff', 'HEAD~1', 'HEAD', '--unified=3'];
-    else args = ['diff', '--unified=3'];
-    return execFileSync('git', args, {
-      encoding: 'utf8',
-      timeout: 10000,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-  } catch {
-    return '';
-  }
+  let args = [];
+  if (mode === 'staged') args = ['diff', '--cached', '--unified=3'];
+  else if (mode === 'head') args = ['diff', 'HEAD~1', 'HEAD', '--unified=3'];
+  else args = ['diff', '--unified=3'];
+  return execFileSync('git', args, {
+    encoding: 'utf8',
+    timeout: 10000,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
 }
 
 function countTokensEstimate(text) {
@@ -583,6 +584,10 @@ function parseEvolutionYaml(response) {
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
+// Tells "tk learn" that this ended before anything was learned, without an error of the program.
+const EXIT_NOTHING_LEARNED = 75;
+const NOTHING_LEARNED = ['NO_DIFF', 'NO_RESPONSE', 'HUMAN_GATE_PENDING'];
+
 async function cmdDigest(args) {
   const dryRun = args.includes('--dry-run');
   const diffMode = args.includes('--head') ? 'head' : 'staged';
@@ -655,7 +660,15 @@ async function cmdDigest(args) {
     deltaTokens = countTokensEstimate(delta);
   } else {
     console.log(`  ${DIM}[1/5] Fetching git diff (${diffMode})...${RESET}`);
-    rawDiff = redactSecrets(getGitDiff(diffMode)).text;
+    try {
+      rawDiff = getGitDiff(diffMode);
+    } catch (error) {
+      console.log(
+        `  ${YELLOW}⚠ The changes could not be read, so nothing was learned: ${error.message.split('\n').slice(0, 2).join(' ')}${RESET}\n`,
+      );
+      return { status: 'NO_DIFF', persisted: false };
+    }
+    rawDiff = redactSecrets(rawDiff).text;
     if (!rawDiff.trim()) {
       console.log(`  ${YELLOW}⚠ No diff found. Commit or stage changes first.${RESET}`);
       console.log(`  ${DIM}Tip: Use --head to diff against the last commit.${RESET}\n`);
@@ -740,33 +753,68 @@ async function cmdDigest(args) {
       output: process.stdout,
     });
     const responseLines = [];
-    await new Promise(resolve => {
+    const isAnswered = await new Promise(resolve => {
       const listener = line => {
         if (line.trim() === 'END_RESPONSE') {
           rl.removeListener('line', listener);
-          resolve();
+          resolve(true);
         } else responseLines.push(line);
       };
       rl.on('line', listener);
+      // The input ends without an answer, for example in a git hook.
+      rl.once('close', () => resolve(false));
     });
     rl.close();
+    if (!isAnswered) {
+      console.log(
+        `\n  ${YELLOW}⚠ Skill Evolution was skipped: no response was entered. Nothing was learned.${RESET}\n`,
+      );
+      return { status: 'NO_RESPONSE', persisted: false };
+    }
     llmResponse = responseLines.join('\n');
   }
 
-  return applyEvolutionCommit(llmResponse, {
-    args,
+  const commit = {
     isLogMode,
     rawTokens,
     deltaTokens,
     savedTokens,
     startDir: process.cwd(),
-  });
+  };
+  const proposal = applyEvolutionCommit(llmResponse, commit);
+  if (proposal.status !== 'HUMAN_GATE_PENDING') return proposal;
+
+  const summary = `${proposal.proposedIdioms} idiom(s) and ${proposal.proposedCases} case(s)`;
+  if (!(await confirmAtTerminal(summary))) {
+    console.log(`  ${YELLOW}Nothing was saved.${RESET}\n`);
+    return proposal;
+  }
+  return applyEvolutionCommit(llmResponse, { ...commit, confirmedAtTerminal: true });
+}
+
+/**
+ * Asks the person at the terminal to type a one-time code. Flags, environment variables and
+ * piped input can all be supplied by a program, so none of them count as approval.
+ */
+async function confirmAtTerminal(summary, { input = process.stdin, output = process.stdout } = {}) {
+  if (!input.isTTY || !output.isTTY) return false;
+  const code = crypto.randomBytes(4).toString('hex');
+  const rl = readline.createInterface({ input, output });
+  try {
+    const answer = await new Promise(resolve => {
+      rl.once('close', () => resolve(''));
+      rl.question(`  To save ${summary}, type ${code} and press Enter: `, resolve);
+    });
+    return answer.trim() === code;
+  } finally {
+    rl.close();
+  }
 }
 
 function applyEvolutionCommit(
   llmResponse,
   {
-    args = [],
+    confirmedAtTerminal = false,
     isLogMode = false,
     rawTokens = 0,
     deltaTokens = 0,
@@ -830,14 +878,10 @@ function applyEvolutionCommit(
   }
 
   const hasPendingMutations = added > 0 || (newCases && newCases.length > 0);
-  const isApproved =
-    args.includes('--approved') ||
-    process.env.TRIBUNAL_APPROVE_IDIOMS === '1' ||
-    args.some(a => typeof a === 'string' && a.startsWith('--approval-token=HUMAN-APPROVED-'));
 
-  if (hasPendingMutations && !isApproved) {
+  if (hasPendingMutations && confirmedAtTerminal !== true) {
     console.log(
-      `  ${YELLOW}⏸ Human Gate: Writing idioms, Case Law, or evolution logs requires explicit approval (--approved or --approval-token=HUMAN-APPROVED-*).${RESET}`,
+      `  ${YELLOW}⏸ Human Gate: Writing idioms, Case Law, or evolution logs requires a person to confirm at the terminal.${RESET}`,
     );
     console.log(`  ${DIM}Proposed idioms and cases staged in memory with ZERO persistent disk writes.${RESET}\n`);
     return {
@@ -1039,7 +1083,8 @@ ${BOLD}Token Budget:${RESET}
     console.log(`${RED}✖ Unknown command: '${cmd}'${RESET}`);
     process.exit(1);
   }
-  await COMMANDS[cmd](rest);
+  const result = await COMMANDS[cmd](rest);
+  if (result && NOTHING_LEARNED.includes(result.status)) process.exitCode = EXIT_NOTHING_LEARNED;
 }
 
 module.exports = {
@@ -1051,6 +1096,7 @@ module.exports = {
   callLlmApi,
   renderSkillMd,
   cmdDigest,
+  confirmAtTerminal,
   applyEvolutionCommit,
   parseEvolutionYaml,
   detectLlmProvider,

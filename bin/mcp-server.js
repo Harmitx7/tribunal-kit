@@ -246,6 +246,7 @@ function runTribunalAudit() {
     const lines = [
       'Tribunal audit complete.',
       `Agents: ${manifest.agents.total} (${manifest.agents.reviewer_count} reviewers)`,
+      'Reviewers run: 0. This audit checks files, references and counts.',
       `Skills: ${manifest.skills.total}`,
       `Scripts: ${manifest.scripts.total}`,
       `Workflows: ${manifest.workflows.total}`,
@@ -320,6 +321,25 @@ function getAgentDir() {
   const local = path.join(process.cwd(), '.agent');
   if (fs.existsSync(local)) return local;
   return PACKAGE_AGENT_DIR;
+}
+
+/** Memory belongs to the current project, never to the installed package that projects share. */
+function getWorkspaceMemoryDir() {
+  const fs = require('fs');
+  const agentDir = path.join(process.cwd(), '.agent');
+  return fs.existsSync(agentDir) ? agentDir : null;
+}
+
+function missingWorkspaceMemory() {
+  return {
+    content: [
+      {
+        type: 'text',
+        text: 'Error: this project has no .agent/ directory, so it has no memory. Run `tk init` first.',
+      },
+    ],
+    isError: true,
+  };
 }
 
 function resolveMcpWorkspaceRoot({
@@ -760,7 +780,7 @@ async function handleRequest(req) {
         },
         {
           name: 'run_tribunal_audit',
-          description: 'Runs a full anti-hallucination audit across the workspace.',
+          description: 'Checks the files, references and counts in .agent/ for invented entries. Runs no reviewers.',
           inputSchema: {
             type: 'object',
             properties: {},
@@ -825,12 +845,18 @@ async function handleRequest(req) {
         },
         {
           name: 'tribunal_run_validation',
-          description: 'Run a specific validation command securely.',
+          description:
+            "Runs the project's own npm test or lint script. Arguments cannot turn on fixing, snapshot updates or other output, but the project's own code runs with normal permissions and can still change files.",
           inputSchema: {
             type: 'object',
             properties: {
-              validationId: { type: 'string' },
-              customArgs: { type: 'array', items: { type: 'string' } },
+              validationId: { type: 'string', enum: ['unit_tests', 'lint'] },
+              customArgs: {
+                type: 'array',
+                items: { type: 'string' },
+                description:
+                  'Relative workspace paths and, for unit_tests, -t <test name>. Other options are refused.',
+              },
             },
             required: ['validationId'],
           },
@@ -1303,7 +1329,6 @@ async function handleRequest(req) {
             type: 'object',
             properties: {
               args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
-              approvalToken: { type: 'string' },
             },
           },
         },
@@ -1314,7 +1339,6 @@ async function handleRequest(req) {
             type: 'object',
             properties: {
               args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
-              approvalToken: { type: 'string' },
             },
           },
         },
@@ -1325,7 +1349,6 @@ async function handleRequest(req) {
             type: 'object',
             properties: {
               args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
-              approvalToken: { type: 'string' },
             },
           },
         },
@@ -1336,7 +1359,6 @@ async function handleRequest(req) {
             type: 'object',
             properties: {
               args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
-              approvalToken: { type: 'string' },
             },
           },
         },
@@ -1347,7 +1369,6 @@ async function handleRequest(req) {
             type: 'object',
             properties: {
               args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
-              approvalToken: { type: 'string' },
             },
           },
         },
@@ -1358,7 +1379,6 @@ async function handleRequest(req) {
             type: 'object',
             properties: {
               args: { type: 'array', items: { type: 'string' }, description: 'Arguments to pass.' },
-              approvalToken: { type: 'string' },
             },
           },
         },
@@ -2129,15 +2149,15 @@ async function handleRequest(req) {
             path.resolve(__dirname, '../src/commands/init.js'),
           );
           // generateIDEBridges is async
-          await generateIDEBridges(cwd, agentDest, false, false, { force: true });
-          return {
-            content: [
-              {
-                type: 'text',
-                text: 'Sync complete',
-              },
-            ],
-          };
+          const written = await generateIDEBridges(cwd, agentDest, false, false, {
+            force: true,
+            quiet: true,
+          });
+          const saved = written.filter(bridge => bridge.backup);
+          const text = ['Sync complete']
+            .concat(saved.map(b => `Previous ${b.relPath} saved to ${b.backup}`))
+            .join('\n');
+          return { content: [{ type: 'text', text }] };
         } catch (e) {
           return {
             content: [
@@ -2146,6 +2166,7 @@ async function handleRequest(req) {
                 text: `Sync failed: ${e.message}`,
               },
             ],
+            isError: true,
           };
         }
       }
@@ -2390,15 +2411,8 @@ async function handleRequest(req) {
           throw new RpcError(-32602, 'Missing or invalid required argument: query (string)');
         }
         const budget = req.params?.arguments?.budget || 2000;
-        const agentDest = getAgentDir();
-        const fs = require('fs');
-        if (!fs.existsSync(agentDest)) {
-          return {
-            content: [
-              { type: 'text', text: 'Error: .agent/ directory not found. Run `tk init` first.' },
-            ],
-          };
-        }
+        const agentDest = getWorkspaceMemoryDir();
+        if (!agentDest) return missingWorkspaceMemory();
         try {
           const { _memoryRecall } = require('../src/commands/memory.js');
           const readOnly = Boolean(
@@ -2437,15 +2451,8 @@ async function handleRequest(req) {
             `Invalid memory type: "${memType}". Must be one of: ${validTypes.join(', ')}`,
           );
         }
-        const agentDest = getAgentDir();
-        const fs = require('fs');
-        if (!fs.existsSync(agentDest)) {
-          return {
-            content: [
-              { type: 'text', text: 'Error: .agent/ directory not found. Run `tk init` first.' },
-            ],
-          };
-        }
+        const agentDest = getWorkspaceMemoryDir();
+        if (!agentDest) return missingWorkspaceMemory();
         try {
           const { _memoryStore } = require('../src/commands/memory.js');
           const result = _memoryStore(agentDest, memType, content, tags, null);
@@ -2577,22 +2584,22 @@ async function handleRequest(req) {
       }
 
       if (toolName === 'tribunal_run_audit') {
-        return executeLegacySyscall('run_audit', argsObj, req);
+        return executeLegacySyscall('run_audit', argsObj);
       }
       if (toolName === 'tribunal_security_scan') {
-        return executeLegacySyscall('security_scan', argsObj, req);
+        return executeLegacySyscall('security_scan', argsObj);
       }
       if (toolName === 'tribunal_lint_runner') {
-        return executeLegacySyscall('lint_runner', argsObj, req);
+        return executeLegacySyscall('lint_runner', argsObj);
       }
       if (toolName === 'tribunal_schema_validator') {
-        return executeLegacySyscall('schema_validator', argsObj, req);
+        return executeLegacySyscall('schema_validator', argsObj);
       }
       if (toolName === 'tribunal_test_runner') {
-        return executeLegacySyscall('test_runner', argsObj, req);
+        return executeLegacySyscall('test_runner', argsObj);
       }
       if (toolName === 'tribunal_dependency_analyzer') {
-        return executeLegacySyscall('dependency_analyzer', argsObj, req);
+        return executeLegacySyscall('dependency_analyzer', argsObj);
       }
       if (toolName === 'tribunal_dispatch_dag') {
         return executeLegacyDispatchDag(argsObj);
@@ -2708,18 +2715,15 @@ function stopServer() {
   }
 }
 
-function executeLegacySyscall(syscall, argsObj, req) {
+function executeLegacySyscall(syscall, argsObj) {
   const { executeSyscall } = require(path.join(PACKAGE_AGENT_DIR, 'scripts', 'syscall_registry.js'));
   const syscallArgs = (argsObj && argsObj.args) || [];
+  // Nothing sent over MCP can prove that a human approved this change, so it is always refused.
   if (syscallArgs.includes('--fix')) {
-    const token =
-      (argsObj && argsObj.approvalToken) || (req && req.params && req.params.approvalToken);
-    if (!token || typeof token !== 'string' || !token.startsWith('HUMAN-APPROVED-')) {
-      throw new RpcError(
-        -32001,
-        'Approval Required: Mutating operations (--fix) require a verified human approval token.',
-      );
-    }
+    throw new RpcError(
+      -32001,
+      'Approval Required: --fix changes files, and human approval cannot be verified for this tool. Ask the user to run the command with --fix in their own terminal.',
+    );
   }
   const result = executeSyscall(syscall, syscallArgs);
   if (result.exitCode === 0) {
@@ -2830,7 +2834,7 @@ class McpServer {
         const result =
           toolName === 'tribunal_dispatch_dag'
             ? executeLegacyDispatchDag(argsObj)
-            : executeLegacySyscall(syncSyscallTools[toolName], argsObj, req);
+            : executeLegacySyscall(syncSyscallTools[toolName], argsObj);
         if (!isNotification) {
           this.send({ jsonrpc: '2.0', id: req.id, result });
         }

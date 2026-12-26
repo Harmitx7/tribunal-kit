@@ -100,7 +100,7 @@ Canonical 28-reviewer total: 26 active reviewers listed across Waves 1–3 above
 
 ## Active Reviewers by Code Type
 
-Not all 28 reviewers produce meaningful findings on all code types. Active reviewers detect their first finding immediately — inactive reviewers auto-pass with "N/A for this code type."
+Not all 28 reviewers produce meaningful findings on all code types. Active reviewers detect their first finding immediately — inactive reviewers report `SKIPPED` with "N/A for this code type." A skipped reviewer is not a pass: count only reviewers that ran.
 
 | Code Under Review   | Critical Reviewers                                                |
 | :------------------ | :---------------------------------------------------------------- |
@@ -118,11 +118,15 @@ Not all 28 reviewers produce meaningful findings on all code types. Active revie
 ## Verdict Aggregation
 
 ```
-All 28 verdicts are collected. Aggregated result:
+The verdicts of all reviewers that ran are collected. Aggregated result, first match counts:
 
 If ANY reviewer = ❌ REJECTED → Global verdict: ❌ REJECTED (must fix before Human Gate)
+If an active reviewer gave no verdict (error, timeout, not started) → ❌ REJECTED (run it again)
 If any reviewer = ⚠️ WARNING  → Global verdict: ⚠️ WARNINGS (proceed with attention)
-If all reviewers = ✅ APPROVED → Global verdict: ✅ APPROVED (proceed to Human Gate)
+If all reviewers that ran = ✅ APPROVED → Global verdict: ✅ APPROVED (proceed to Human Gate)
+If no reviewer ran → no verdict
+
+SKIPPED is not an approval. Always report it next to the verdict: "<n> of 28 ran, <n> SKIPPED".
 ```
 
 ---
@@ -156,7 +160,7 @@ After 3 failed attempts:
 
 | Outcome                    | Next Command                                   |
 | :------------------------- | :--------------------------------------------- |
-| All 28 reviewers approve   | → `/deploy` — highest confidence state         |
+| All active ones approve    | → `/deploy` — highest confidence state         |
 | Reject with multiple fixes | → `/fix` for simple issues, `/debug` for logic |
 | Performance rejection      | → `/tribunal-speed` for granular profiling     |
 | Security rejection         | → Immediate `/tribunal-backend` to resolve     |

@@ -135,14 +135,21 @@ async function generateManifest(dir, baseDir, options = {}) {
 
 /**
  * Read an existing manifest from the .agent directory.
- * Returns null if no manifest exists.
+ * Returns null if there is no manifest or it is not a map of paths to hashes.
+ * The paths are untrusted: contain them before using them on disk.
  */
 function readManifest(agentDir) {
   const manifestPath = path_1.default.join(agentDir, MANIFEST_FILE);
   try {
     if (!fs_1.default.existsSync(manifestPath)) return null;
     const raw = fs_1.default.readFileSync(manifestPath, 'utf8');
-    return JSON.parse(raw);
+    const manifest = JSON.parse(raw);
+    const isPathMap =
+      manifest !== null &&
+      typeof manifest === 'object' &&
+      !Array.isArray(manifest) &&
+      Object.values(manifest).every(hash => typeof hash === 'string');
+    return isPathMap ? manifest : null;
   } catch {
     return null;
   }

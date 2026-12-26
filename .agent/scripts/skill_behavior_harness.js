@@ -1,3 +1,4 @@
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -5,19 +6,7 @@ const crypto = require('crypto');
 const { execSync: _execSync } = require('child_process');
 const { assertWithinRoot } = require('./_utils');
 
-let validateResourceId;
-try {
-  ({ validateResourceId } = require('../../src/security/boundary'));
-} catch {
-  validateResourceId = id => {
-    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(id)) {
-      throw new Error(
-        `Invalid resource identifier: "${id}". Only alphanumeric characters, dashes, and underscores are permitted.`,
-      );
-    }
-    return id;
-  };
-}
+const { validateResourceId } = requireKit('src/security/boundary');
 
 function generateHash(content) {
   return crypto.createHash('sha256').update(content).digest('hex');

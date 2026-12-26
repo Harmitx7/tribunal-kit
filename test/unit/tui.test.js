@@ -126,13 +126,11 @@ describe('TUI System & Brainless Components', () => {
     });
 
     test('renders reviewer status board (TTY or fallback)', () => {
-      renderReviewerGrid(28);
+      renderReviewerGrid(ALL_REVIEWERS.map(([name]) => ({ name, status: 'PASSED' })));
       const logs = logSpy.mock.calls.map(c => c[0]).join('\n');
       // In non-TTY mode, the grid renders a static fallback message
       // In TTY mode, it renders the full multi-column reviewer matrix
-      const hasSwarm = logs.includes('Tribunal Parallel Reviewer Swarm');
-      const hasFallback = logs.includes('28/28 Reviewers passed');
-      expect(hasSwarm || hasFallback).toBe(true);
+      expect(logs).toContain('28/28 reviewers passed, 28 run (PASSED)');
     });
   });
 

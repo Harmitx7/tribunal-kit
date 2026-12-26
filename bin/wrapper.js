@@ -408,8 +408,8 @@ function main() {
     return;
   }
 
-  // Extract the command (the first non-flag argument)
-  const command = args.find(a => !a.startsWith('-'));
+  // Extract the command. Must match src/cli.js, which skips the values of options.
+  const command = args[require('../src/utils/cli_contract').findCommandIndex(args)];
 
   // Backward-compatible explicit JS UI routing & context-delivery mode:
   // `tribunal-kit context-broker --js --task "..." [--file ...] [--output prompt|json|names|report]`

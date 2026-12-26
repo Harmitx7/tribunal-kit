@@ -324,6 +324,7 @@ pub fn score_skill(skill_path: &str) -> Result<String> {
     score_skill_verified(&verified_path, skill_path)
 }
 
+#[cfg(test)]
 pub fn score_skill_in_root(root: &Path, skill_path: &str) -> Result<String> {
     let verified_path = crate::commands::security::contain_path_in_root(root, skill_path)?;
     score_skill_verified(&verified_path, skill_path)

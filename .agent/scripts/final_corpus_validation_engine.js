@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { verifyEvidenceRecord } = require('./skill_certification_engine');
 
 const TERMINAL_STATES = {
   BEHAVIORALLY_CERTIFIED: 'BEHAVIORALLY_CERTIFIED',
@@ -183,12 +184,13 @@ function validateSourceFreshness(_skills = [], evidenceRegistry = [], agentDir =
       }
     }
 
-    if (currentHash && currentHash !== recordedHash) {
+    // A file that is not found cannot show that the evidence is still current.
+    if (currentHash !== recordedHash) {
       staleRecords.push({
         evidence_id: ev.evidence_id,
         skill_id: ev.skill_id,
         recorded_hash: recordedHash,
-        current_hash: currentHash,
+        current_hash: currentHash || null,
       });
     }
   }
@@ -240,6 +242,17 @@ function validateReviewerAuthority(evidenceRegistry = [], reviewPackages = []) {
         });
       }
     }
+
+    // A reviewer's name is only text: the signatures decide.
+    const checked = verifyEvidenceRecord(ev);
+    if (!checked.verified) {
+      invalidReviews.push({
+        evidence_id: ev.evidence_id,
+        reviewer,
+        error: 'UNVERIFIED_HUMAN_APPROVAL',
+        reason: checked.reason,
+      });
+    }
   }
 
   return {
@@ -248,6 +261,41 @@ function validateReviewerAuthority(evidenceRegistry = [], reviewPackages = []) {
     invalid_count: invalidReviews.length,
     invalid_reviews: invalidReviews,
   };
+}
+
+// The share of claims with verified evidence that evaluateSkillCertification asks for.
+const REQUIRED_COVERAGE = { BEHAVIORALLY_CERTIFIED: 95, HIGH_CONFIDENCE: 75 };
+
+/** Skills that are listed as certified without verified evidence for enough of their claims. */
+function validateCertificationSupport(
+  terminalClassifications = [],
+  evidenceRegistry = [],
+  claimRegistry = [],
+) {
+  const verified = evidenceRegistry.filter(ev => verifyEvidenceRecord(ev).verified);
+  // The registry may use either name, as in validateClaimUniqueness.
+  const statementOf = claim => claim.statement ?? claim.claim_statement;
+  const coverageOf = skillId => {
+    const claims = claimRegistry.filter(
+      c => c.skill_id === skillId && c.testability !== 'UNTESTABLE',
+    );
+    const covered = claims.filter(claim =>
+      verified.some(
+        ev =>
+          ev.skill_id === skillId &&
+          ev.claim_id === claim.claim_id &&
+          [undefined, ev.claim_statement].includes(statementOf(claim)),
+      ),
+    );
+    const countOf = list =>
+      new Set(list.map(c => JSON.stringify([c.claim_id, statementOf(c)]))).size;
+    return claims.length === 0 ? 0 : Math.round((countOf(covered) / countOf(claims)) * 100);
+  };
+  const unsupported = terminalClassifications
+    .filter(item => Object.hasOwn(REQUIRED_COVERAGE, item.terminal_state))
+    .filter(item => coverageOf(item.skill_id) < REQUIRED_COVERAGE[item.terminal_state])
+    .map(item => item.skill_id);
+  return { valid: unsupported.length === 0, unsupported_skills: unsupported };
 }
 
 // ─── 5. Terminal Classification Validation ───────────────────────────────────
@@ -371,6 +419,11 @@ function runFullCorpusValidation(corpusData = {}, options = {}) {
   const reviewerAuth = validateReviewerAuthority(evidenceRegistry, reviewPackages);
   const terminals = validateTerminalClassifications(terminalClassifications, totalCorpusCount);
   const crossPhase = validateCrossPhaseConsistency(phaseSnapshots);
+  const support = validateCertificationSupport(
+    terminalClassifications,
+    evidenceRegistry,
+    claimRegistry,
+  );
 
   const allChecks = [
     skillUnique.valid,
@@ -381,6 +434,7 @@ function runFullCorpusValidation(corpusData = {}, options = {}) {
     reviewerAuth.valid,
     terminals.valid,
     crossPhase.valid,
+    support.valid,
   ];
 
   const valid = allChecks.every(Boolean);
@@ -408,6 +462,7 @@ function runFullCorpusValidation(corpusData = {}, options = {}) {
       reviewer_authority: reviewerAuth,
       terminal_classifications: terminals,
       cross_phase_consistency: crossPhase,
+      certification_support: support,
     },
   };
 }

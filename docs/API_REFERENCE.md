@@ -93,7 +93,7 @@ Subagent-Driven Development (SDD) workspace management, task brief slicing, and 
 
 ### `cmdValidate(flags, argv, quiet)`
 
-Validates workspace integrity, rule structure, and Serde/Zod schemas across the `.agent/` payload using the 28-reviewer grid.
+Validates workspace integrity, rule structure, and Serde/Zod schemas across the `.agent/` payload. It counts the available reviewers and runs none of them.
 
 - **Returns:** `boolean | Promise<void>`
 
@@ -118,7 +118,7 @@ tk <command> [subcommand] [flags]
 | `understand`       | Intelligence | Codebase intelligence (overview, trace, impact)       | `--depth`, `--focus`, `--json`                |
 | `arch`             | Architecture | Architecture intelligence (map, verify, impact)       | `--json`                                      |
 | `graph`            | Architecture | Build and visualize dependency graph                  | `--json`                                      |
-| `validate`         | Governance   | Verify JSON payloads or code with 28 reviewers        | `--file`, `--profile`                         |
+| `validate`         | Governance   | Check JSON payloads or the structure of `.agent/`     | `--file`, `--profile`                         |
 | `contract`         | Governance   | Behavioral contract testing and replay                | `--trace-id`                                  |
 | `impact-tier`      | Governance   | Classify task impact tier (0-3)                       | `--files`, `--lines`                          |
 | `minimal`          | Governance   | Minimal change analysis for current project           | `--quiet`                                     |
@@ -142,7 +142,7 @@ tk <command> [subcommand] [flags]
 | `deconstruct`      | Browser      | Reverse-engineer live DOM elements to React TSX       | `--url`, `--selector`                         |
 | `heal`             | Browser      | Runtime Sentinel error hunter & live fix verifier     | `--url`                                       |
 | `system1`          | System-1     | Fast-inference heuristic classification               | `--json`                                      |
-| `hook`             | Platform     | Install pre-push git hook for auto-learning           | None                                          |
+| `hook`             | Platform     | Install git hooks: check, learn, sync before a push   | None                                          |
 | `min-context`      | Native       | Remove empty lines from context file                  | None                                          |
 | `dag-schedule`     | Native       | Compute parallel execution waves from DAG             | None                                          |
 | `context-compress` | Native       | Compress context while preserving `// VERIFY`         | None                                          |
@@ -160,21 +160,21 @@ Registered in `bin/mcp-server.js` (45 tools):
 5. `tribunal_preview_write`: Inspect a planned write and its blast radius.
 6. `tribunal_commit_write`: Commit an approved write to disk.
 7. `tribunal_approve_write`: Human Gate approval token processor.
-8. `run_tribunal_audit`: Trigger the 28-reviewer audit across the repository.
+8. `run_tribunal_audit`: Check the files, references and counts in `.agent/`. Runs no reviewers.
 9. `sync_ide_bridges`: Re-synchronize `.cursorrules`, `.windsurfrules`, and `AGENTS.md`.
 10. `tribunal_analyze_finding`: Analyze a specific defect finding from an audit.
 11. `tribunal_plan_correction`: Generate a step-by-step remediation plan.
 12. `tribunal_execute_correction`: Execute the planned remediation.
 13. `tribunal_verify_correction`: Re-test and verify the fix.
-14. `tribunal_run_validation`: Run Serde and Zod schema validations.
+14. `tribunal_run_validation`: Run the project's own npm `test` or `lint` script. Accepts only workspace paths and a test name filter. The project's code runs with normal permissions, so it can still change files.
 15. `tribunal_get_resolution_certificate`: Retrieve cryptographic resolution proof.
 16. `search_case_law`: Query Case Law precedents by keyword or category.
 17. `list_tribunal_agents`: List all 64 registered specialist agents.
 18. `get_tribunal_agent`: Fetch system prompt and skills for a specific agent.
 19. `list_tribunal_skills`: List all 398 modular skills.
 20. `get_tribunal_skill`: Retrieve the complete `SKILL.md` for a skill.
-21. `recall_memory`: Query the 4-type persistent memory engine.
-22. `store_memory`: Store a new architectural precedent into memory.
+21. `recall_memory`: Query the current project's memory (`.agent/history/memory`), shared with `tk memory`.
+22. `store_memory`: Store a memory in the current project (requires `tk init`).
 23. `get_sparse_context`: Extract a token-bounded context slice for a file.
 24. `align_output`: Strip conversational slop and check code traps.
 25. `verify_contracts`: Verify agent behavioral contracts.

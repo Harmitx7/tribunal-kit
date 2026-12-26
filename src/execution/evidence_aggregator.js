@@ -45,9 +45,8 @@ class EvidenceAggregator {
 
   hasFailingEvidence(type) {
     const items = this.getEvidenceByType(type);
-    return items.some(
-      e => e.status === 'FAILED' || e.status === 'REJECTED' || e.status === 'CRASHED',
-    );
+    // Every other status means that the check did not pass, for example TIMEOUT or SKIPPED.
+    return items.some(e => e.status !== 'PASSED' && e.status !== 'VERIFIED');
   }
 }
 

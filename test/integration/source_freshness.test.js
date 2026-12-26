@@ -4,12 +4,20 @@ const fs = require('fs');
 const _path = require('path');
 const {
   promoteEvidence,
+  evidenceApprovalRequest,
   checkSourceFreshness: _checkSourceFreshness,
   readLedgerEvents,
   REPEATABILITY,
 } = require('../../.agent/scripts/skill_certification_engine');
+const { trustApprovers, approvedReview } = require('../helpers/signed_approvals');
 
 describe('Source Freshness Integration Tests', () => {
+  let people;
+  beforeAll(() => {
+    people = trustApprovers('QA Officer');
+  });
+  afterAll(() => people.restore());
+
   it('1. Blocks evidence promotion when source hash has drifted', () => {
     const testSpec = {
       id: 'TEST-stale-drift',
@@ -67,11 +75,7 @@ describe('Source Freshness Integration Tests', () => {
       evidence_sources: [{ source_hash: realHash }],
     };
 
-    const reviewPkg = {
-      review_decision: 'APPROVED',
-      reviewer: 'QA Officer',
-      review_date: new Date().toISOString(),
-    };
+    const reviewPkg = approvedReview(people, testSpec);
 
     const executionResult = {
       status: 'PASS',
@@ -80,7 +84,16 @@ describe('Source Freshness Integration Tests', () => {
       evidence: { hash: 'HASH-123' },
     };
 
-    const promo = promoteEvidence(testSpec, reviewPkg, executionResult);
+    const request = evidenceApprovalRequest(testSpec, reviewPkg, executionResult);
+    const promo = promoteEvidence(
+      testSpec,
+      reviewPkg,
+      executionResult,
+      {},
+      {
+        evidenceApprovals: { [testSpec.id]: people.approve(request) },
+      },
+    );
     expect(promo.promoted).toBe(true);
     expect(promo.evidence.source_freshness.verified).toBe(true);
   });

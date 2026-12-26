@@ -33,9 +33,10 @@ impl std::fmt::Display for MemoryType {
 // ── Memory Source ───────────────────────────────────────────────────────────
 // Tracks provenance of each memory while preserving additive/custom sources.
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub enum MemorySource {
     /// User explicitly stored via `tk memory store`
+    #[default]
     Manual,
     /// Auto-extracted by `tk learn`
     Learned,
@@ -45,12 +46,6 @@ pub enum MemorySource {
     Session,
     /// Custom string source preserved from JS or external writers
     Custom(String),
-}
-
-impl Default for MemorySource {
-    fn default() -> Self {
-        MemorySource::Manual
-    }
 }
 
 impl MemorySource {
@@ -66,13 +61,18 @@ impl MemorySource {
 }
 
 impl Serialize for MemorySource {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
 impl<'de> Deserialize<'de> for MemorySource {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
         let s = String::deserialize(deserializer)?;
         if s.trim().is_empty() {
             return Err(serde::de::Error::custom("memory source cannot be empty"));
@@ -323,8 +323,9 @@ pub fn load_tombstones(agent_dir: &Path) -> Result<TombstoneStore> {
                 std::thread::sleep(std::time::Duration::from_millis(5 + retry * 5));
             }
             Err(e) => {
-                return Err(e)
-                    .with_context(|| format!("Failed to read memory tombstones: {}", path.display()));
+                return Err(e).with_context(|| {
+                    format!("Failed to read memory tombstones: {}", path.display())
+                });
             }
         }
     }
@@ -369,7 +370,12 @@ pub fn record_tombstones_with_lock(
 
 pub fn acquire_memory_lock(agent_dir: &Path) -> Result<OwnershipLockGuard> {
     let lock_path = index_path(agent_dir).with_extension("idx.lock");
-    acquire_ownership_lock(&lock_path, DEFAULT_TTL_MS, DEFAULT_WAIT_TIMEOUT_MS, "memory")
+    acquire_ownership_lock(
+        &lock_path,
+        DEFAULT_TTL_MS,
+        DEFAULT_WAIT_TIMEOUT_MS,
+        "memory",
+    )
 }
 
 pub fn save_index_with_lock(
@@ -544,8 +550,7 @@ fn contains_prompt_injection(text: &str) -> bool {
     let words: Vec<&str> = lower.split_whitespace().collect();
     for i in 0..words.len() {
         if words[i] == "ignore" {
-            if words.get(i + 1) == Some(&"previous") && words.get(i + 2) == Some(&"instructions")
-            {
+            if words.get(i + 1) == Some(&"previous") && words.get(i + 2) == Some(&"instructions") {
                 return true;
             }
             if words.get(i + 1) == Some(&"all")
@@ -561,9 +566,7 @@ fn contains_prompt_injection(text: &str) -> bool {
         {
             return true;
         }
-        if words[i] == "you"
-            && words.get(i + 1) == Some(&"are")
-            && words.get(i + 2) == Some(&"now")
+        if words[i] == "you" && words.get(i + 1) == Some(&"are") && words.get(i + 2) == Some(&"now")
         {
             let next = words.get(i + 3).copied();
             if next == Some("unrestricted")
@@ -668,9 +671,13 @@ fn redact_sensitive_tokens(text: &str) -> String {
             i += 1;
             continue;
         }
-        let stripped_punct = tok.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_' && c != '@' && c != '.');
+        let stripped_punct = tok.trim_matches(|c: char| {
+            !c.is_alphanumeric() && c != '-' && c != '_' && c != '@' && c != '.'
+        });
         let sp_lower = stripped_punct.to_lowercase();
-        if (sp_lower.starts_with("sk-") || sp_lower.starts_with("key-")) && stripped_punct.len() >= 13 {
+        if (sp_lower.starts_with("sk-") || sp_lower.starts_with("key-"))
+            && stripped_punct.len() >= 13
+        {
             out_tokens.push("[REDACTED_SECRET]".to_string());
             i += 1;
             continue;
@@ -835,6 +842,7 @@ pub fn store_entry_with_options(
     Ok(StoreOutcome { id, evicted_ids })
 }
 
+#[cfg(test)]
 pub fn store_entry(
     index: &mut MemoryIndex,
     memory_type: MemoryType,
@@ -999,6 +1007,7 @@ pub fn recall_entries_with_options(
 }
 
 /// Budget-constrained recall. Returns entries ranked by score, fit within token budget.
+#[cfg(test)]
 pub fn recall_entries(
     index: &mut MemoryIndex,
     query: &str,
@@ -1060,6 +1069,7 @@ pub fn garbage_collect_with_ids(index: &mut MemoryIndex) -> (u32, u32, Vec<u32>)
 }
 
 /// Garbage collect: remove expired EPISODIC (>30 days) + all WORKING entries.
+#[cfg(test)]
 pub fn garbage_collect(index: &mut MemoryIndex) -> (u32, u32) {
     let (working_removed, episodic_removed, _) = garbage_collect_with_ids(index);
     (working_removed, episodic_removed)
@@ -1272,8 +1282,12 @@ mod tests {
         assert!(result.is_err(), "Empty source string must be rejected");
 
         let custom = r#"{"id":1,"memory_type":"semantic","content":"test","tags":[],"created_at":"2026-01-01T00:00:00.000Z","source":"audit_pipeline","priority":2.5,"trust_tier":"UNVERIFIED_ADVISORY","authoritative":false,"relations":[2,"5"],"custom_meta":"kept"}"#;
-        let parsed: MemoryEntry = serde_json::from_str(custom).expect("Custom JS schema must parse");
-        assert_eq!(parsed.source, MemorySource::Custom("audit_pipeline".to_string()));
+        let parsed: MemoryEntry =
+            serde_json::from_str(custom).expect("Custom JS schema must parse");
+        assert_eq!(
+            parsed.source,
+            MemorySource::Custom("audit_pipeline".to_string())
+        );
         assert_eq!(parsed.priority, Some(2.5));
         assert_eq!(parsed.relations.len(), 2);
         let reserialized = serde_json::to_string(&parsed).unwrap();
@@ -1729,7 +1743,8 @@ mod tests {
         .unwrap();
 
         // Session isolation: sess-a sees only sess-a working + non-working entries
-        let res_a = recall_entries_with_options(&mut index, "scratchpad", 2000, Some("sess-a"), false);
+        let res_a =
+            recall_entries_with_options(&mut index, "scratchpad", 2000, Some("sess-a"), false);
         assert_eq!(res_a.len(), 1);
         assert!(res_a[0].0.content.contains("session A"));
 
@@ -1743,7 +1758,8 @@ mod tests {
         assert_eq!(tied[1].0.id, id2);
 
         // 0.8 tag fallback when query not in content
-        let tag_only = recall_entries_with_options(&mut index, "guide", 2000, Some("sess-a"), false);
+        let tag_only =
+            recall_entries_with_options(&mut index, "guide", 2000, Some("sess-a"), false);
         assert!(!tag_only.is_empty());
 
         // Delete & clear working

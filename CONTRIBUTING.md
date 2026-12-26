@@ -49,7 +49,7 @@ tribunal-kit/
 │   ├── agents/             # 64 specialist and reviewer agent definitions
 │   ├── skills/             # 398 schema-validated engineering skills
 │   ├── workflows/          # 52 workflow definitions
-│   └── scripts/            # 105 automation scripts
+│   └── scripts/            # 107 automation scripts
 ├── test/
 │   ├── unit/               # Unit tests (Jest)
 │   └── integration/        # Integration tests

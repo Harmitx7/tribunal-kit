@@ -14,6 +14,7 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -96,22 +97,7 @@ function extractFileSkeleton(filePath, rawContent) {
       let corePath = null;
       let isQuarantined = false;
       try {
-        const wrapperCandidates = [
-          path.resolve(__dirname, '..', '..', 'bin', 'wrapper.js'),
-          path.resolve(__dirname, '..', 'bin', 'wrapper.js'),
-        ];
-        let wrapper = null;
-        for (const wc of wrapperCandidates) {
-          if (fs.existsSync(wc)) {
-            wrapper = require(wc);
-            break;
-          }
-        }
-        if (!wrapper) {
-          try {
-            wrapper = require('tribunal-kit/bin/wrapper.js');
-          } catch (_) {}
-        }
+        const wrapper = requireKit('bin/wrapper');
         if (wrapper) {
           if (
             (typeof wrapper.isCommandQuarantined === 'function' &&
@@ -123,7 +109,9 @@ function extractFileSkeleton(filePath, rawContent) {
             isQuarantined = true;
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        isQuarantined = true; // unknown, so the native command is not used
+      }
 
       if (!isQuarantined) {
         try {
@@ -587,7 +575,7 @@ function resolvePath(targetPath, workspaceRoot = process.cwd()) {
     throw new Error(`Security Violation: Flag injection detected in path target: "${clean}".`);
   }
 
-  const { assertWithinRoot } = require('../../src/security/boundary');
+  const { assertWithinRoot } = requireKit('src/security/boundary');
 
   let candidate = path.resolve(workspaceRoot, clean);
   if (
@@ -605,7 +593,7 @@ function resolvePath(targetPath, workspaceRoot = process.cwd()) {
 }
 
 function getDocsDir(workspaceRoot = process.cwd()) {
-  const { assertWithinRoot } = require('../../src/security/boundary');
+  const { assertWithinRoot } = requireKit('src/security/boundary');
   const local = path.join(workspaceRoot, 'docs', 'context');
   return assertWithinRoot(workspaceRoot, local);
 }
@@ -1142,7 +1130,7 @@ function main() {
     }
   }
 
-  const { assertWithinRoot } = require('../../src/security/boundary');
+  const { assertWithinRoot } = requireKit('src/security/boundary');
 
   if (multiArgs.length === 2) {
     const result = analyzeMultiFileBridge(multiArgs[0], multiArgs[1], workspaceRoot);

@@ -2,7 +2,8 @@
 
 /**
  * validate.js — CLI command handler for `tk validate` (JS Engine)
- * Validates JSON payloads or .agent/ structure against strict schemas with live reviewer grid.
+ * Validates JSON payloads or .agent/ structure against strict schemas. No reviewer runs here,
+ * so the result never counts as a review.
  * Provides machine-readable JSON envelopes when --json flag is supplied.
  */
 
@@ -16,7 +17,8 @@ const {
   assertContainedPath,
   validateLexicalPath,
 } = require('../utils/path_containment');
-const { color, bold, RGB, GLYPHS, renderReviewerGrid, ActionTree } = require('../tui');
+const { crawlAgents } = require('../../.agent/scripts/integrity_manifest');
+const { color, bold, RGB, GLYPHS, ActionTree } = require('../tui');
 
 function validateProjectRootOption(rawPath) {
   if (!rawPath) return process.cwd();
@@ -391,12 +393,16 @@ async function cmdValidate(flags, quiet = false) {
     process.exit(1);
   }
 
+  const availableReviewers = crawlAgents(agentDir).reviewer_count;
+
   if (isJson) {
     console.log(
       JSON.stringify({
         valid: true,
         target: agentDir,
-        reviewers: 28,
+        reviewers: availableReviewers,
+        reviewersExecuted: 0,
+        reviewerVerification: 'NOT_RUN',
         subdirectories: requiredSubdirs,
         rules: fs.existsSync(rulesFile) ? 'GEMINI.md' : 'kernel.md',
         timestamp: new Date().toISOString(),
@@ -406,7 +412,7 @@ async function cmdValidate(flags, quiet = false) {
   }
 
   if (!quiet) {
-    renderReviewerGrid(28);
-    tree.complete('.agent/ payload structure & 28 parallel reviewers verified successfully');
+    tree.complete('Structure check: PASSED (.agent/ folder)');
+    console.log(`  Reviewers: ${availableReviewers} available, 0 run (NOT_RUN)`);
   }
 }

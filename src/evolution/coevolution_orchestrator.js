@@ -14,6 +14,7 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { SCENARIOS } = require('../evaluation/scenario_registry');
@@ -139,10 +140,15 @@ class CoEvolutionOrchestrator {
     let currentSkillText = initialSkillText;
 
     let sandbox = null;
+    const isDryRun = this.harnessCmd === 'SIMULATED_DRY_RUN';
     let runDir = this.repoRoot;
     let runSkillPath = skillPath;
 
-    if (this.sandbox) {
+    // The red-team pass writes scenario files. A preview must not do that in the project,
+    // nor register a Git worktree.
+    const previewDir = isDryRun ? fs.mkdtempSync(path.join(os.tmpdir(), 'tk-evolve-preview-')) : null;
+
+    if (this.sandbox && !isDryRun) {
       try {
         sandbox = new WorktreeSandbox({ repoRoot: this.repoRoot });
         await sandbox.create();
@@ -165,15 +171,13 @@ class CoEvolutionOrchestrator {
     let converged = false;
     let roundsExecuted = 0;
 
-    const isDryRun = this.harnessCmd === 'SIMULATED_DRY_RUN';
-
     try {
       for (let round = 1; round <= this.maxRounds; round++) {
         roundsExecuted = round;
         const priorSkillText = currentSkillText;
 
         // ── WAVE A: Adversarial Red-Team Fuzzing (EvalOpt) ──────────────────
-        const redTeamResult = await this._executeRedTeamWave(round, runDir);
+        const redTeamResult = await this._executeRedTeamWave(round, previewDir || runDir);
         if (initialResilience === null) {
           initialResilience = redTeamResult.resilienceRate;
         }
@@ -320,6 +324,7 @@ class CoEvolutionOrchestrator {
         }
       }
     } finally {
+      if (previewDir) fs.rmSync(previewDir, { recursive: true, force: true, maxRetries: 5 });
       if (sandbox) {
         await sandbox.destroy();
       } else if (!isDryRun && initialSkillText !== undefined && fs.existsSync(skillPath)) {

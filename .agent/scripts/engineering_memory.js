@@ -20,13 +20,14 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const {
   computeRepositoryId,
   canonicalJsonStringify,
-} = require('../../src/system1/repository_cache_contract');
+} = requireKit('src/system1/repository_cache_contract');
 
 // Unforgeable internal provenance & verification seals (cannot be forged via JSON/DTO properties)
 const INTERNAL_SEED_SYMBOL = Symbol('TRIBUNAL_INTERNAL_CURATED_SEED');
@@ -188,12 +189,6 @@ function sanitizeContentAndEvidence(text) {
   return sanitized.trim();
 }
 
-/**
- * Validates a memory admission candidate for poisoning attempts and evidence gating.
- *
- * @param {Object} memoryRecord
- * @returns {{ valid: boolean, sanitizedRecord: Object, reason: string|null }}
- */
 function resolveMemoryWorkspaceId(workspaceInput = null) {
   if (typeof workspaceInput === 'string' && workspaceInput.trim()) {
     const trimmed = workspaceInput.trim();
@@ -629,6 +624,13 @@ function isRecordCryptographicallyVerified(record, context = {}) {
   return !evaluateMemoryStaleness(record, context).isStale;
 }
 
+/**
+ * Validates a memory admission candidate for poisoning attempts and evidence gating.
+ *
+ * @param {Object} memoryRecord
+ * @returns {{ valid: boolean, sanitizedRecord: Object, reason: string|null,
+ *   verifiedClaimRejected?: boolean, verificationMetadata?: Object }}
+ */
 function validateMemoryAdmission(memoryRecord, options = {}) {
   if (!memoryRecord || typeof memoryRecord !== 'object') {
     return { valid: false, sanitizedRecord: null, reason: 'Memory record must be an object' };
@@ -2254,12 +2256,7 @@ class ExecutionStateStore {
     const serialized = Object.fromEntries(this.states.entries());
     const payload = JSON.stringify(serialized, null, 2);
 
-    let ownershipLock = null;
-    try {
-      ownershipLock = require('../../src/utils/ownership_lock');
-    } catch (_) {
-      ownershipLock = null;
-    }
+    const ownershipLock = requireKit('src/utils/ownership_lock');
 
     if (ownershipLock) {
       const lockPath = `${this.storePath}.lock`;

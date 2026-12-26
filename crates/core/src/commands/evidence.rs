@@ -298,7 +298,9 @@ pub fn canonicalize_value(val: &Value) -> Value {
                 } else if f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 {
                     Value::Number(Number::from(f as i64))
                 } else {
-                    Number::from_f64(f).map(Value::Number).unwrap_or(Value::Null)
+                    Number::from_f64(f)
+                        .map(Value::Number)
+                        .unwrap_or(Value::Null)
                 }
             } else {
                 Value::Null
@@ -426,19 +428,31 @@ pub fn verify_envelope_integrity(env: &CanonicalEvidenceEnvelope) -> Result<()> 
 
     let encoded_len = canonical_stringify(&serde_json::to_value(env)?)?.len();
     if encoded_len > MAX_ENVELOPE_BYTES {
-        bail!("ERR_ENVELOPE_TOO_LARGE: {} bytes exceeds 256 KiB", encoded_len);
+        bail!("ERR_ENVELOPE_TOO_LARGE: {encoded_len} bytes exceeds 256 KiB");
     }
 
     let expected_payload_digest = sha256_hex(canonical_stringify(&env.payload)?.as_bytes());
-    if !env.integrity.payload_digest.eq_ignore_ascii_case(&expected_payload_digest) {
+    if !env
+        .integrity
+        .payload_digest
+        .eq_ignore_ascii_case(&expected_payload_digest)
+    {
         bail!("ERR_PAYLOAD_DIGEST_MISMATCH");
     }
     let expected_logical = compute_logical_idempotency_digest(env)?;
-    if !env.integrity.logical_digest.eq_ignore_ascii_case(&expected_logical) {
+    if !env
+        .integrity
+        .logical_digest
+        .eq_ignore_ascii_case(&expected_logical)
+    {
         bail!("ERR_LOGICAL_DIGEST_MISMATCH");
     }
     let expected_event = compute_event_integrity_digest(env)?;
-    if !env.integrity.event_digest.eq_ignore_ascii_case(&expected_event) {
+    if !env
+        .integrity
+        .event_digest
+        .eq_ignore_ascii_case(&expected_event)
+    {
         bail!("ERR_EVENT_DIGEST_MISMATCH");
     }
     Ok(())
@@ -583,8 +597,14 @@ mod tests {
             vectors[3].integrity.event_digest,
             "96a01d0bf7392b6423f9af03d199a8f2427e637f27146537bb4f15b4f4ba9f57"
         );
-        assert_eq!(vectors[4].integrity.logical_digest, vectors[0].integrity.logical_digest);
-        assert_ne!(vectors[4].integrity.event_digest, vectors[0].integrity.event_digest);
+        assert_eq!(
+            vectors[4].integrity.logical_digest,
+            vectors[0].integrity.logical_digest
+        );
+        assert_ne!(
+            vectors[4].integrity.event_digest,
+            vectors[0].integrity.event_digest
+        );
         assert_eq!(
             vectors[4].integrity.event_digest,
             "9b55ec59bdbd3c03e46a2361b8178b08b571c9e41fd6730aa0078e96974371cf"

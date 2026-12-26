@@ -73,9 +73,9 @@
   - Header divider uses `├` (1 char) + `─` repeat (`innerWidth` chars) + `┤` (1 char), maintaining exact character-for-character parity with `╭` + `─` + `╮`.
   - ANSI stripping uses complete sequence regex `/\x1b\[[0-9;?]*[a-zA-Z]/g` to ensure accurate visual width calculations.
 
-#### 3. `renderReviewerGrid(completedCount, options)`
+#### 3. `renderReviewerGrid(records)`
 
-- **Purpose:** Visualizes all 28 Tribunal reviewers running concurrently in an auto-responsive matrix.
+- **Purpose:** Shows the recorded result of each Tribunal reviewer in an auto-responsive matrix. A reviewer without a record is `NOT_RUN`.
 - **Width adaptation:**
   - Width ≥ 110 cols: 3 columns (10 rows).
   - 72 cols ≤ Width < 110 cols: 2 columns (14 rows).

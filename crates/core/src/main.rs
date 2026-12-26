@@ -842,7 +842,17 @@ async fn main() -> Result<()> {
             write,
             dry_run,
             quiet,
-        } => cmd_fitness(&skills_dir, skill.as_deref(), &repo_path, write, dry_run, quiet).await,
+        } => {
+            cmd_fitness(
+                &skills_dir,
+                skill.as_deref(),
+                &repo_path,
+                write,
+                dry_run,
+                quiet,
+            )
+            .await
+        }
 
         Commands::TelemetryRecord { event, repo_path } => {
             cmd_telemetry_record(&event, &repo_path).await
@@ -858,7 +868,10 @@ async fn main() -> Result<()> {
 
         Commands::Heatmap { repo_path, json } => cmd_heatmap(&repo_path, json).await,
 
-        Commands::Pollinate { skills_dir, dry_run } => cmd_pollinate(&skills_dir, dry_run).await,
+        Commands::Pollinate {
+            skills_dir,
+            dry_run,
+        } => cmd_pollinate(&skills_dir, dry_run).await,
 
         Commands::Leaderboard {
             skills_dir,
@@ -1476,7 +1489,9 @@ fn validate_dag_payload(parsed: &DagPayloadSchema) -> Result<()> {
     }
     for (idx, task) in parsed.tasks.iter().enumerate() {
         if task.id.trim().is_empty() {
-            anyhow::bail!("DAG payload validation failed: task at index {idx} must have a non-empty id");
+            anyhow::bail!(
+                "DAG payload validation failed: task at index {idx} must have a non-empty id"
+            );
         }
         if let Some(ref agent) = task.agent {
             if !is_valid_agent_slug(agent) {
@@ -1522,14 +1537,14 @@ fn validate_payload_or_agent_dir(
             let rules_gemini = agent_dir.join("rules").join("GEMINI.md");
             let rules_kernel = agent_dir.join("rules").join("kernel.md");
             if !rules_gemini.exists() && !rules_kernel.exists() {
-                anyhow::bail!(
-                    "No master rules found in .agent/rules/ (GEMINI.md or kernel.md)."
-                );
+                anyhow::bail!("No master rules found in .agent/rules/ (GEMINI.md or kernel.md).");
             }
             let output = serde_json::json!({
                 "valid": true,
                 "target": agent_dir.display().to_string(),
                 "subdirectories": subdirs,
+                "reviewersExecuted": 0,
+                "reviewerVerification": "NOT_RUN",
             });
             Ok((
                 output,
@@ -1710,7 +1725,11 @@ async fn cmd_validate(
                 });
                 println!("{}", serde_json::to_string(&err_out)?);
             } else if !quiet {
-                eprintln!("{} {}", "✖".red(), format!("Validation failed: {e:#}").bold());
+                eprintln!(
+                    "{} {}",
+                    "✖".red(),
+                    format!("Validation failed: {e:#}").bold()
+                );
             }
             std::process::exit(1);
         }
@@ -1777,16 +1796,22 @@ async fn cmd_min_context(file: &str, max_lines: Option<usize>, quiet: bool) -> R
     }
 }
 
+/// The native dashboard reads no reviewer results, so it must not claim any.
+fn cockpit_payload(path: &str) -> serde_json::Value {
+    serde_json::json!({
+        "command": "cockpit",
+        "path": path,
+        "swarm_status": "UNAVAILABLE",
+        "reviewers_total": tui::ALL_REVIEWERS.len(),
+        "reviewers_passed": 0,
+        "reviewer_verification": "NOT_RUN",
+        "zero_hallucination_index": "UNAVAILABLE",
+    })
+}
+
 async fn cmd_cockpit(path: &str, json: bool, quiet: bool) -> Result<()> {
     if json {
-        let payload = serde_json::json!({
-            "command": "cockpit",
-            "path": path,
-            "swarm_status": "ACTIVE",
-            "reviewers_total": 28,
-            "reviewers_passed": 28,
-            "zero_hallucination_index": "100%",
-        });
+        let payload = cockpit_payload(path);
         println!("{}", serde_json::to_string_pretty(&payload)?);
         return Ok(());
     }
@@ -1796,7 +1821,7 @@ async fn cmd_cockpit(path: &str, json: bool, quiet: bool) -> Result<()> {
         tui::render_banner(&caps, env!("CARGO_PKG_VERSION"));
     }
     tui::render_section_header(&caps, "TRIBUNAL NATIVE SWARM COCKPIT & RUNTIME MONITOR");
-    tui::render_reviewer_grid(&caps, 28);
+    tui::render_reviewer_grid(&caps, 0);
     Ok(())
 }
 
@@ -1864,7 +1889,27 @@ fn count_non_symlink_dirs(dir: &Path) -> u32 {
     count
 }
 
-fn build_status_report(target: &Path) -> Result<(serde_json::Value, Vec<String>, bool, PathBuf, u32, u32, u32, u32, usize, usize, usize, usize, usize, u32, usize, u32, u32)> {
+type StatusReport = (
+    serde_json::Value,
+    Vec<String>,
+    bool,
+    PathBuf,
+    u32,
+    u32,
+    u32,
+    u32,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    u32,
+    usize,
+    u32,
+    u32,
+);
+
+fn build_status_report(target: &Path) -> Result<StatusReport> {
     let agent_dir = target.join(".agent");
     commands::security::assert_no_symlink(&agent_dir)?;
 
@@ -2546,9 +2591,9 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
         }
 
         MemoryAction::Get { id, positional_id } => {
-            let target_id = id
-                .or(positional_id)
-                .ok_or_else(|| anyhow::anyhow!("Missing required entry ID (`--id <ID>` or `<ID>`)"))?;
+            let target_id = id.or(positional_id).ok_or_else(|| {
+                anyhow::anyhow!("Missing required entry ID (`--id <ID>` or `<ID>`)")
+            })?;
             let index = commands::memory::load_index(&agent_dir)?;
             let entry = commands::memory::get_entry(&index, target_id);
             let output = serde_json::json!({
@@ -2560,9 +2605,9 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
         }
 
         MemoryAction::Delete { id, positional_id } => {
-            let target_id = id
-                .or(positional_id)
-                .ok_or_else(|| anyhow::anyhow!("Missing required entry ID (`--id <ID>` or `<ID>`)"))?;
+            let target_id = id.or(positional_id).ok_or_else(|| {
+                anyhow::anyhow!("Missing required entry ID (`--id <ID>` or `<ID>`)")
+            })?;
             let mut mem_lock = commands::memory::acquire_memory_lock(&agent_dir)?;
             let mut index = commands::memory::load_index(&agent_dir)?;
             let deleted = commands::memory::delete_entry(&mut index, target_id);
@@ -2575,7 +2620,11 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
                     Some(&mem_lock),
                 )?;
                 let projection = commands::memory::generate_projection(&index);
-                commands::memory::save_projection_with_lock(&agent_dir, &projection, Some(&mem_lock))?;
+                commands::memory::save_projection_with_lock(
+                    &agent_dir,
+                    &projection,
+                    Some(&mem_lock),
+                )?;
             }
             mem_lock.release()?;
 
@@ -2607,7 +2656,11 @@ async fn cmd_memory(path: &str, action: MemoryAction, quiet: bool) -> Result<()>
                     Some(&mem_lock),
                 )?;
                 let projection = commands::memory::generate_projection(&index);
-                commands::memory::save_projection_with_lock(&agent_dir, &projection, Some(&mem_lock))?;
+                commands::memory::save_projection_with_lock(
+                    &agent_dir,
+                    &projection,
+                    Some(&mem_lock),
+                )?;
             }
             mem_lock.release()?;
 
@@ -3052,6 +3105,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cockpit_does_not_claim_reviews_that_did_not_run() {
+        let payload = cockpit_payload("x");
+        assert_eq!(payload["reviewers_total"], 28);
+        assert_eq!(payload["reviewers_passed"], 0);
+        assert_eq!(payload["reviewer_verification"], "NOT_RUN");
+        assert_eq!(payload["swarm_status"], "UNAVAILABLE");
+        assert_eq!(payload["zero_hallucination_index"], "UNAVAILABLE");
+    }
+
+    #[test]
     fn test_init_result_serialization() {
         let result = InitResult {
             status: InitStatus::Success,
@@ -3156,7 +3219,10 @@ mod tests {
             "--quiet",
         ])
         .expect("impact-tier must accept --diff and --quiet");
-        assert!(matches!(it.command, Commands::ImpactTier { quiet: true, .. }));
+        assert!(matches!(
+            it.command,
+            Commands::ImpactTier { quiet: true, .. }
+        ));
 
         let opt = Cli::try_parse_from([
             "tribunal-core",
@@ -3276,9 +3342,18 @@ mod tests {
             }
         ));
 
-        let mc = Cli::try_parse_from(["tribunal-core", "min-context", "--file", "src/a.ts", "--quiet"])
-            .expect("min-context must accept --quiet");
-        assert!(matches!(mc.command, Commands::MinContext { quiet: true, .. }));
+        let mc = Cli::try_parse_from([
+            "tribunal-core",
+            "min-context",
+            "--file",
+            "src/a.ts",
+            "--quiet",
+        ])
+        .expect("min-context must accept --quiet");
+        assert!(matches!(
+            mc.command,
+            Commands::MinContext { quiet: true, .. }
+        ));
 
         let cc = Cli::try_parse_from([
             "tribunal-core",
@@ -3288,10 +3363,19 @@ mod tests {
             "--quiet",
         ])
         .expect("context-compress must accept --quiet");
-        assert!(matches!(cc.command, Commands::ContextCompress { quiet: true, .. }));
+        assert!(matches!(
+            cc.command,
+            Commands::ContextCompress { quiet: true, .. }
+        ));
 
-        let fit = Cli::try_parse_from(["tribunal-core", "fitness", "--skill", "clean-code", "--write"])
-            .expect("fitness must default --skills-dir when --skill is passed");
+        let fit = Cli::try_parse_from([
+            "tribunal-core",
+            "fitness",
+            "--skill",
+            "clean-code",
+            "--write",
+        ])
+        .expect("fitness must default --skills-dir when --skill is passed");
         match fit.command {
             Commands::Fitness {
                 skills_dir,
@@ -3310,7 +3394,10 @@ mod tests {
 
         let ts = Cli::try_parse_from(["tribunal-core", "telemetry-summary", "--write"])
             .expect("telemetry-summary must accept --write");
-        assert!(matches!(ts.command, Commands::TelemetrySummary { write: true, .. }));
+        assert!(matches!(
+            ts.command,
+            Commands::TelemetrySummary { write: true, .. }
+        ));
 
         let hm = Cli::try_parse_from(["tribunal-core", "heatmap", "--json"])
             .expect("heatmap must accept --json");
@@ -3391,6 +3478,20 @@ mod tests {
                 .to_string()
                 .contains("Security/Data-Integrity Quarantine"));
         }
+    }
+
+    #[test]
+    fn validating_the_agent_folder_reports_that_no_reviewer_ran() {
+        let dir = std::env::temp_dir().join(format!("tribunal_validate_{}", std::process::id()));
+        for name in ["agents", "workflows", "skills", "scripts", "rules"] {
+            std::fs::create_dir_all(dir.join(".agent").join(name)).expect("create folder");
+        }
+        std::fs::write(dir.join(".agent/rules/GEMINI.md"), "# Rules").expect("write rules");
+        let result = validate_payload_or_agent_dir(&dir, None, None);
+        std::fs::remove_dir_all(&dir).expect("remove temp dir");
+        let (report, _) = result.expect("a complete folder is valid");
+        assert_eq!(report["reviewersExecuted"], 0);
+        assert_eq!(report["reviewerVerification"], "NOT_RUN");
     }
 
     #[test]
@@ -3476,9 +3577,11 @@ mod tests {
         for sub in ["workflows", "skills", "scripts", "rules"] {
             std::fs::create_dir_all(agent_dir.join(sub)).expect("create subdir");
         }
-        std::fs::create_dir_all(agent_dir.join("agents").join("nested")).expect("create nested agents");
+        std::fs::create_dir_all(agent_dir.join("agents").join("nested"))
+            .expect("create nested agents");
         std::fs::write(agent_dir.join("rules").join("GEMINI.md"), "# Rules").expect("write GEMINI");
-        std::fs::write(agent_dir.join("agents").join("README.md"), "# Ignore").expect("write README");
+        std::fs::write(agent_dir.join("agents").join("README.md"), "# Ignore")
+            .expect("write README");
         std::fs::write(agent_dir.join("agents").join("index.md"), "# Ignore").expect("write index");
         std::fs::write(agent_dir.join("agents").join("orchestrator.md"), "# A1").expect("write A1");
         std::fs::write(

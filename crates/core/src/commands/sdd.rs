@@ -393,7 +393,9 @@ mod tests {
         // Scratchpad creation inside root succeeds
         let sp = sdd_scratchpad_in_root(&temp_dir, plan_file.to_str().unwrap(), 1, None).unwrap();
         assert!(sp.exists());
-        assert!(fs::read_to_string(&sp).unwrap().contains("# Scratchpad - Task 1"));
+        assert!(fs::read_to_string(&sp)
+            .unwrap()
+            .contains("# Scratchpad - Task 1"));
 
         // Public sdd_brief must reject out-of-repo plan_dir even when out_file sits next to plan_file
         let outside_out = temp_dir.join("outside-brief.md");

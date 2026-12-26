@@ -12,6 +12,7 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const { GREEN, YELLOW, RED, BOLD, RESET, banner, timer, formatMs } = require('./_colors');
 
 async function main() {
@@ -36,7 +37,7 @@ async function main() {
   }
 
   try {
-    const { auditURL } = require('../../src/browser');
+    const { auditURL } = requireKit('src/browser');
     const report = await auditURL(url);
 
     if (isJson) {

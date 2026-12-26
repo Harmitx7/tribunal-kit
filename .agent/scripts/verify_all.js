@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const {
   RED,
@@ -30,7 +30,7 @@ const {
   formatMs,
 } = require('./_colors');
 
-const { walkDir, hasNpm } = require('./_utils');
+const { walkDir, hasNpm, classifyTestRun, TEST_RUN_MESSAGES } = require('./_utils');
 
 // ── Results Tracking ────────────────────────────────────────────────────────
 
@@ -96,6 +96,28 @@ function run(label, cmd, cwd) {
     const fullArgs = [...extraPrefix, ...cmd.slice(1)];
     if (cmd[0] === 'npx' && !fullArgs.includes('--no-install')) {
       fullArgs.unshift('--no-install');
+    }
+
+    if (label === 'Test suite') {
+      const result = spawnSync(executable, fullArgs, {
+        cwd,
+        timeout: 120000,
+        encoding: 'utf8',
+        shell: false,
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      const output = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
+      const status = classifyTestRun(result.status, output, result.error, cwd);
+      if (status === 'PASSED') {
+        trackOk(label, elapsed());
+        return true;
+      }
+      trackFail(
+        label,
+        elapsed(),
+        `${status}: ${TEST_RUN_MESSAGES[status]}\n${output}`.slice(0, 500),
+      );
+      return false;
     }
 
     execFileSync(executable, fullArgs, {
@@ -203,7 +225,7 @@ function verifyAll(cwd, skipped) {
   console.log(sectionHeader('Unit Tests', 4));
   if (!skipped.includes('tests')) {
     if (hasNpm(cwd)) {
-      if (!run('Test suite', ['npm', 'test', '--', '--passWithNoTests'], cwd)) failures++;
+      if (!run('Test suite', ['npm', 'test'], cwd)) failures++;
     } else {
       trackSkip('Tests', 'no package.json found in project');
     }
@@ -263,7 +285,11 @@ function verifyAll(cwd, skipped) {
   );
 
   console.log();
-  if (failures === 0) {
+  if (failures === 0 && skipCount > 0) {
+    console.log(
+      `${YELLOW}${BOLD}  ⚠ No failures, but ${skipCount} check(s) were not checked.${RESET}`,
+    );
+  } else if (failures === 0) {
     console.log(`${GREEN}${BOLD}  ✔ All checks passed — safe to deploy.${RESET}`);
   } else {
     console.log(`${RED}${BOLD}  ✖ ${failures} check(s) failed — fix before deploying.${RESET}`);

@@ -51,6 +51,7 @@ pub fn compute_integrity_hash(report: &BenchmarkReport) -> Result<String> {
         .collect::<String>())
 }
 
+#[cfg(test)]
 pub fn run_benchmark(skills_dir: &str, repo_path: &str, publish: bool) -> Result<String> {
     run_benchmark_with_options(skills_dir, repo_path, publish, false)
 }
@@ -66,6 +67,7 @@ pub fn run_benchmark_with_options(
     run_benchmark_verified(&verified_skills, skills_dir, &verified_repo, publish, quiet)
 }
 
+#[cfg(test)]
 pub fn run_benchmark_in_root(
     root: &Path,
     skills_dir: &str,
@@ -75,6 +77,7 @@ pub fn run_benchmark_in_root(
     run_benchmark_in_root_with_options(root, skills_dir, repo_path, publish, false)
 }
 
+#[cfg(test)]
 pub fn run_benchmark_in_root_with_options(
     root: &Path,
     skills_dir: &str,
@@ -104,11 +107,8 @@ fn run_benchmark_verified(
         .context("Failed to run fitness scorer for benchmark")?;
         serde_json::from_str::<crate::commands::fitness_scorer::FitnessSummary>(&json)?
     } else {
-        crate::commands::fitness_scorer::compute_fitness_summary_in_root(
-            verified_skills,
-            ".",
-        )
-        .context("Failed to compute fitness summary for benchmark")?
+        crate::commands::fitness_scorer::compute_fitness_summary_in_root(verified_skills, ".")
+            .context("Failed to compute fitness summary for benchmark")?
     };
 
     // 2. Evaluate Telemetry safely (read-only, no directory creation, no symlinks)
@@ -197,7 +197,8 @@ fn run_benchmark_verified(
         if !quiet {
             println!(
                 "{}",
-                format!("✅ Benchmark published to .tribunal/benchmarks/{file_name}").bright_green()
+                format!("✅ Benchmark published to .tribunal/benchmarks/{file_name}")
+                    .bright_green()
             );
             println!("Integrity Hash: {}", report.integrity_hash.bright_yellow());
         }
@@ -251,7 +252,9 @@ routing:
             .join("benchmarks")
             .join(format!("benchmark-{}.json", report2.integrity_hash));
         assert!(pub_file.exists());
-        assert!(!temp_dir.join(".tribunal/benchmarks/.benchmark.lock").exists());
+        assert!(!temp_dir
+            .join(".tribunal/benchmarks/.benchmark.lock")
+            .exists());
 
         // 3. Verify telemetry measured rate when dispatches exist
         let tel_dir = temp_dir.join(".tribunal").join("telemetry");
@@ -277,7 +280,12 @@ routing:
         let temp_dir = std::env::temp_dir().join(format!("benchmark_sec_{}", std::process::id()));
         fs::create_dir_all(&temp_dir).unwrap();
 
-        assert!(run_benchmark(temp_dir.to_str().unwrap(), temp_dir.to_str().unwrap(), false).is_err());
+        assert!(run_benchmark(
+            temp_dir.to_str().unwrap(),
+            temp_dir.to_str().unwrap(),
+            false
+        )
+        .is_err());
         assert!(run_benchmark_in_root(&temp_dir, "../outside", ".", false).is_err());
         assert!(run_benchmark_in_root(&temp_dir, "skills", "../outside", false).is_err());
 

@@ -47,6 +47,7 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -55,8 +56,8 @@ const {
   stripBoilerplateLossless,
   extractKeyRulesDomain,
   buildProgressiveSkillLayers,
-} = require('../../src/context/markdown_section_parser');
-const { countTokens } = require('../../src/context/token_accounting');
+} = requireKit('src/context/markdown_section_parser');
+const { countTokens } = requireKit('src/context/token_accounting');
 const {
   CONTEXT_PROFILES,
   selectContextProfile,
@@ -65,7 +66,7 @@ const {
   estimateHeuristicTokens,
   createExpansionState,
   planExpansion,
-} = require('../../src/context/adaptive_profiles');
+} = requireKit('src/context/adaptive_profiles');
 
 // ── Colours & Shared Utilities ────────────────────────────────────────────────
 const { GREEN, YELLOW, CYAN, RED, BOLD, DIM, RESET } = require('./_colors');
@@ -75,19 +76,7 @@ const { findAgentDir } = require('./_utils');
  * Attempt native Rust context resolution for sub-15ms execution
  */
 function loadWrapperModule() {
-  const candidates = [path.resolve(__dirname, '..', '..', 'bin', 'wrapper.js')];
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        return require(candidate);
-      }
-    } catch (_) {}
-  }
-  try {
-    return require('tribunal-kit/bin/wrapper.js');
-  } catch (_) {
-    return null;
-  }
+  return requireKit('bin/wrapper');
 }
 
 function resolveUnquarantinedBinary(command) {
@@ -1109,10 +1098,7 @@ function loadSkills(agentDir, options = {}) {
     return _loadedSkillsCache;
   }
 
-  let responsibilities = {};
-  try {
-    responsibilities = require('../../phase14/baseline/responsibility.json');
-  } catch (_e) {}
+  const responsibilities = {};
 
   const skillsDir = path.join(agentDir, 'skills');
   if (!fs.existsSync(skillsDir)) return [];
@@ -1252,8 +1238,7 @@ function getProposedSpecialistsAdvisory(taskContext) {
   if (!taskContext || taskContext.isBackendOnly) return advisory;
   let resolveEntityFn = null;
   try {
-    const resPath = path.resolve(__dirname, '../../src/execution/canonical_entity_resolver.js');
-    if (fs.existsSync(resPath)) resolveEntityFn = require(resPath).resolveEntity;
+    resolveEntityFn = requireKit('src/execution/canonical_entity_resolver').resolveEntity;
   } catch {
     resolveEntityFn = null;
   }
@@ -1899,10 +1884,9 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
 
   let typedGraphClosure = null;
   try {
-    const resolverPath = path.resolve(__dirname, '../../src/execution/skill_graph_resolver.js');
-    if (fs.existsSync(resolverPath) && essential.length > 0) {
-      const repoRoot = path.resolve(resolverPath, '../../..');
-      const { resolveTypedSkillGraph } = require(resolverPath);
+    if (essential.length > 0) {
+      const repoRoot = path.resolve(__dirname, '../..');
+      const { resolveTypedSkillGraph } = requireKit('src/execution/skill_graph_resolver');
       const gr = resolveTypedSkillGraph(essential.map(s => s.name), {}, repoRoot);
       typedGraphClosure = {
         status: gr.status,

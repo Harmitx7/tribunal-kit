@@ -1,9 +1,9 @@
 ---
 version: 2.0.0
 source_file: "crates/core/src/commands/context_compress.rs"
-source_hash: "6b8d0af0e10eb535"
+source_hash: "8fb45a5ed9980a9f"
 interface_hash: "609c7c37428121cc"
-last_synced: "2026-12-08"
+last_synced: "2026-12-24"
 domain_layer: "Command / Dispatch Layer"
 associated_skills:
   - rust-pro
@@ -26,11 +26,11 @@ associated_tests:
 <!-- AI_QUICK_INJECT_END -->
 
 # 🧭 FILE DOSSIER: `context_compress.rs`
-`crates/core/src/commands/context_compress.rs` • **Command / Dispatch Layer** • **Hash:** `6b8d0af0e10eb535`
+`crates/core/src/commands/context_compress.rs` • **Command / Dispatch Layer** • **Hash:** `8fb45a5ed9980a9f`
 
 | Freshness | Blast Radius | Exports Count | Test Coverage | Primary Callers |
 | :--- | :--- | :--- | :--- | :--- |
-| 🟢 **Fresh** (`6b8d0af0e10eb535`) | **12 Callers** | **1 Symbols** | ⚠️ Unlinked | `.agent/scripts/guardrail_engine.js` |
+| 🟢 **Fresh** (`8fb45a5ed9980a9f`) | **12 Callers** | **1 Symbols** | ⚠️ Unlinked | `.agent/scripts/guardrail_engine.js` |
 
 ---
 
@@ -90,8 +90,8 @@ graph LR
 | `CHANGELOG.md:977` | `- **Native Context Compression Engine**: Developed `tribunal-core context-compress` (`crates/core/sr` | Symbol Reference |
 | `crates/core/src/commands/mod.rs:5` | `pub mod context_compress;` | Symbol Reference |
 | `crates/core/src/main.rs:819` | `} => cmd_context_compress(&file, max_lines, quiet).await,` | Symbol Reference |
-| `crates/core/src/main.rs:1214` | `async fn cmd_context_compress(file: &str, max_lines: Option<usize>, quiet: bool) -> Result<()> {` | Symbol Reference |
-| `crates/core/src/main.rs:1215` | `match commands::context_compress::compress_context(file, max_lines) {` | Symbol Reference |
+| `crates/core/src/main.rs:1227` | `async fn cmd_context_compress(file: &str, max_lines: Option<usize>, quiet: bool) -> Result<()> {` | Symbol Reference |
+| `crates/core/src/main.rs:1228` | `match commands::context_compress::compress_context(file, max_lines) {` | Symbol Reference |
 | `test/unit/context_compiler.test.js:19` | `const targetFile = path.resolve(__dirname, '../../crates/core/src/commands/context_compress.rs');` | Symbol Reference |
 | `test/unit/context_compiler.test.js:118` | `const outPath = path.resolve(workspaceRoot, 'docs/context/context_compress.context.md');` | Symbol Reference |
 | `test/unit/context_compiler.test.js:143` | `const targetFile = 'crates/core/src/commands/context_compress.rs';` | Symbol Reference |
@@ -105,10 +105,10 @@ graph LR
 > **Line 17:** `/// NOTE (extension parity): Native Rust strips `//` comments (preserving `// VERIFY`) for 21`
 
 > [!CAUTION]
-> **Line 81:** `if is_code && trimmed.starts_with("//") && !trimmed.contains("// VERIFY") {`
+> **Line 82:** `if is_code && trimmed.starts_with("//") && !trimmed.contains("// VERIFY") {`
 
 > [!CAUTION]
-> **Line 140:** `writeln!(file, "  // VERIFY: keep this comment").unwrap();`
+> **Line 141:** `writeln!(file, "  // VERIFY: keep this comment").unwrap();`
 
 ---
 

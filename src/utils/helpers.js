@@ -117,7 +117,8 @@ function runShellAsync(command, args = [], options = {}) {
 
     const onClose = code => {
       if (code !== 0) {
-        settleReject(new Error(`Command failed with exit code ${code}`), false);
+        const failure = new Error(`Command failed with exit code ${code}`);
+        settleReject(Object.assign(failure, { exitCode: code }), false);
       } else {
         settleResolve();
       }

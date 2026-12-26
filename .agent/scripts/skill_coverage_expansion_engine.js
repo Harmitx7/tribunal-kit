@@ -87,7 +87,8 @@ function analyzeCoverageGaps(skillId, existingInventory = [], options = {}) {
     } else {
       gaps.push({
         ...claim,
-        status: certEngine.CLAIM_STATUS.UNTESTED,
+        status:
+          status === certEngine.CLAIM_STATUS.UNVERIFIED ? status : certEngine.CLAIM_STATUS.UNTESTED,
         priority: assignClaimPriority(claim),
       });
     }
@@ -310,7 +311,7 @@ function authorExpansionTest(skillName, claim, testType = 'POSITIVE', _options =
 }
 
 // ─── Section 12: Review Gate ──────────────────────────────────────────────────
-function reviewExpansionTest(test, reviewerName, _options = {}) {
+function reviewExpansionTest(test, reviewerName, options = {}) {
   const isSecurity = test.risk === 'CRITICAL';
 
   if (isSecurity) {
@@ -325,25 +326,26 @@ function reviewExpansionTest(test, reviewerName, _options = {}) {
     }
   }
 
+  const checked = certEngine.approveTestReview(test, options.approval, reviewerName);
   const reviewPkg = {
-    test_id: test.id,
-    skill_id: test.skill_id,
-    review_decision: 'APPROVED',
-    reviewer: reviewerName || 'Tribunal Senior QA Reviewer',
-    review_reason:
-      'Specification independently authored from authoritative contract and verified for non-circularity',
+    ...certEngine.approvedReviewFields(test),
+    review_decision: checked.valid ? 'APPROVED' : 'UNVERIFIED',
+    reviewer: checked.approver || reviewerName || null,
+    review_reason: checked.valid ? 'Approved with a verified signature' : checked.reason,
     review_date: new Date().toISOString(),
-    source_evidence: test.evidence_sources,
-    independence_analysis: test.independence,
+    ...(checked.valid
+      ? { review_approval: checked.approval }
+      : { approval_request: checked.request }),
     quality_score: calculateTestQualityScore(test).score,
     hashes: {
       test_hash: crypto.createHash('sha256').update(JSON.stringify(test)).digest('hex'),
     },
   };
 
-  test.review.status = 'APPROVED';
+  test.review.status = checked.valid ? 'APPROVED' : 'REVIEW_REQUIRED';
+  test.review.approval = reviewPkg.review_approval;
   test.review.reviewer = reviewPkg.reviewer;
-  test.review.decision = 'APPROVED';
+  test.review.decision = reviewPkg.review_decision;
   test.review.review_date = reviewPkg.review_date;
 
   return reviewPkg;
@@ -354,6 +356,7 @@ function executeExpansionTest(test, _options = {}) {
   if (test.review.status !== 'APPROVED') {
     throw new Error(`Cannot execute test with status '${test.review.status}'. Must be 'APPROVED'`);
   }
+  certEngine.assertTestApproved(test);
 
   const repetitions = test.execution.repetitions || 3;
   const runs = [];
@@ -438,19 +441,20 @@ function executeExpansionTest(test, _options = {}) {
     }
   }
 
+  // Nothing above ran the skill: the outputs are written by this file. They show whether the test
+  // is consistent, and are never evidence that the skill behaves as claimed.
   const allPassed = runs.every(r => r.passed);
-  const repClass = allPassed
-    ? certEngine.REPEATABILITY.DETERMINISTIC
-    : certEngine.REPEATABILITY.FAILED;
 
   return {
     test_id: test.id,
     skill_id: test.skill_id,
-    status: allPassed ? 'PASS' : 'FAIL',
+    status: allPassed ? 'UNVERIFIED' : 'FAIL',
+    provenance: 'SIMULATED',
     repeatability: {
-      classification: repClass,
-      runs: runs.length,
-      passed_runs: runs.filter(r => r.passed).length,
+      classification: allPassed ? 'UNVERIFIED' : certEngine.REPEATABILITY.FAILED,
+      runs: 0,
+      passed_runs: 0,
+      simulated_runs: runs.length,
     },
     runs,
     evidence: {

@@ -54,7 +54,7 @@ it('reads an isolated Jest JSON result file and fails closed if it is missing', 
     expect(ok.testsPassed).toBe(13);
     expect(ok.testsSkipped).toBe(2);
     const missing = await runner.run('test_json', ['missing']);
-    expect(missing.status).toBe('CRASHED');
+    expect(missing.status).toBe('ERROR');
     expect(missing.testsPassed).toBeNull();
   } finally {
     delete VALIDATION_REGISTRY.test_json;

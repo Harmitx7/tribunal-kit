@@ -11,6 +11,7 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const { RED, RESET } = require('./_colors');
@@ -538,37 +539,212 @@ function getBinaryPath() {
   return null;
 }
 
-let assertWithinRoot;
-try {
-  ({ assertWithinRoot } = require('../../src/utils/path_containment'));
-} catch {
-  try {
-    ({ assertWithinRoot } = require('../src/utils/path_containment'));
-  } catch {
-    try {
-      ({ assertWithinRoot } = require(path.resolve(__dirname, '../../src/utils/path_containment')));
-    } catch {
-      assertWithinRoot = (root, targetPath) => {
-        const resRoot = path.resolve(root);
-        const resTarget = path.resolve(resRoot, targetPath);
-        const rel = path.relative(resRoot, resTarget);
-        if (
-          rel === '..' ||
-          rel.startsWith('..' + path.sep) ||
-          rel.startsWith('../') ||
-          path.isAbsolute(rel)
-        ) {
-          throw new Error(
-            `Path security violation: Target "${targetPath}" escapes authorized root "${root}".`,
-          );
-        }
-        return resTarget;
-      };
+const { assertWithinRoot } = requireKit('src/utils/path_containment');
+
+const COUNT_KINDS = {
+  passed: /^(?:pass(?:ed|ing)?|xfailed|xpassed|flaky)$/,
+  failed: /^(?:fail(?:ed|ing|ures?)?|errors?|cancelled)$/,
+  skipped: /^(?:skip(?:ped)?|pending|todo|ignored|incomplete)$/,
+};
+
+/** Reads "3 passed, 1 skipped" or "pass 3" from a summary line. */
+function readCounts(line, pattern = /(\d+) (?:(?:sub)?tests? )?([a-z]+)/gi, isWordFirst = false) {
+  const counts = { passed: 0, failed: 0, skipped: 0 };
+  for (const [, first, second] of line.matchAll(pattern)) {
+    const [count, word] = isWordFirst ? [second, first] : [first, second];
+    for (const [kind, words] of Object.entries(COUNT_KINDS)) {
+      if (words.test(word.toLowerCase())) counts[kind] += Number(count);
     }
   }
+  return counts;
 }
 
+/** For summaries that give a total, which also contains the failed and skipped tests. */
+function fromTotal(total, { failed, skipped }) {
+  return { passed: Math.max(0, Number(total) - failed - skipped), failed, skipped };
+}
+
+const WORD_THEN_COUNT = /([a-z]+)[:=]? +(\d+)/gi;
+const WORD_IS_COUNT = /([a-z]+)[:=] ?(\d+)/gi;
+
+/**
+ * The summaries of the known test runners. Each pattern matches whole lines, because test
+ * titles and text printed by tests can contain phrases such as "3 failed" too.
+ */
+const TEST_SUMMARIES = [
+  // Jest and Vitest. A file that cannot be loaded fails without a failed test.
+  [
+    /^[ \t]*Test (?:Suites:|Files ) *(.*)\n[ \t]*Tests:? +(.*)$/gm,
+    ([, files, tests]) => {
+      const counts = readCounts(tests);
+      return { ...counts, failed: counts.failed + readCounts(files).failed };
+    },
+  ],
+  // pytest
+  [
+    /^(?:=+ )?(?:no tests ran|\d+ (?:[a-z]+ )?[a-z]+(?:, \d+ (?:[a-z]+ )?[a-z]+)*) in [\d.]+s\b.*$/gm,
+    ([line]) => readCounts(line),
+  ],
+  // mocha
+  [/^[ \t]*\d+ passing \(.*\)(?:\n[ \t]*\d+ (?:pending|failing))*$/gm, ([text]) => readCounts(text)],
+  // cargo, deno, node-tap
+  [/^(?:test result: |(?:ok|FAILED) \| |Asserts: ).*$/gm, ([line]) => readCounts(line)],
+  // node --test and tape
+  [
+    /^(?:#|ℹ) tests +\d+(?:\n(?:#|ℹ) (?:suites|pass|fail|cancelled|skipped|todo) +\d+)*$/gm,
+    ([text]) => readCounts(text, WORD_THEN_COUNT, true),
+  ],
+  // Python unittest
+  [
+    /^Ran (\d+) tests? in .*\n+(?:OK|FAILED|NO TESTS RAN)(.*)$/gm,
+    // Expected failures are tests that did what they should.
+    ([, total, rest]) =>
+      fromTotal(
+        total,
+        readCounts(rest.replace(/expected failures=\d+/, ''), WORD_IS_COUNT, true),
+      ),
+  ],
+  // jasmine, rspec
+  [
+    /^(\d+) (?:specs?|examples?), (\d+ failures?.*)$/gm,
+    ([, total, rest]) => fromTotal(total, readCounts(rest)),
+  ],
+  // uvu
+  [
+    /^ +Total: +(\d+)\n +(Passed: +\d+)\n +(Skipped: +\d+)$/gm,
+    ([, total, passed, skipped]) => {
+      const counts = readCounts(`${passed} ${skipped}`, WORD_THEN_COUNT, true);
+      return { ...counts, failed: Number(total) - counts.passed };
+    },
+  ],
+  // PHPUnit
+  [/^OK \((\d+) tests?, \d+ assertions?\)$/gm, ([, total]) => fromTotal(total, readCounts(''))],
+  [
+    /^Tests: (\d+), Assertions: \d+(.*)\.$/gm,
+    ([, total, rest]) => fromTotal(total, readCounts(rest, WORD_THEN_COUNT, true)),
+  ],
+];
+
+/**
+ * node --test reports a file in which no test ran as one passed test with the file's name.
+ * Node 18 also lists files that did run tests; those come after an indented plan ("1..3").
+ * A name counts as a file if it exists, or looks like the test files that node searches for:
+ * in a monorepo the name is relative to a package, which is not known here.
+ */
+function countFilesWithoutTests(text, cwd) {
+  const entries = /(?<!\n[ ]+1\.\.\d+\n)^(?:✔ (.+) \([\d.]+ms\)|ok \d+ - (.+))$/gm;
+  const looksLikeTestFile = /(?:^|[\\/])(?:test(?:-[^\\/]*)?|[^\\/]*[.\-_]test)\.[cm]?[jt]sx?$/;
+  const isInTestFolder = /^(?:\S*[\\/])?test[\\/]\S*\.[cm]?[jt]sx?$/;
+  const suites = new Set([...text.matchAll(/^▶ (.+)$/gm)].map(match => match[1]));
+  return [...text.matchAll(entries)].filter(([, spec, tap]) => {
+    if (suites.has(spec)) return false;
+    const name = spec || tap.replace(/\\([\\#])/g, '$1');
+    if (looksLikeTestFile.test(name) || isInTestFolder.test(name)) return true;
+    // Titles can be any text. One like //server/share must not make Windows contact a server.
+    const file = path.resolve(cwd, name);
+    const relative = path.relative(cwd, file);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) return false;
+    try {
+      return fs.statSync(file).isFile();
+    } catch {
+      return false; // not a usable path, so it is a title
+    }
+  }).length;
+}
+
+/**
+ * Turbo ("web:test: ") and pnpm ("packages/web test: ") put the package before each line, and
+ * mix the lines of several packages. Returns the other lines, then the lines of each package.
+ * A single line is no output of a package: "smoke test: 5 passed" is a sentence.
+ */
+function withoutPackageNames(text) {
+  const packages = new Map();
+  const lines = text.split('\n').map(line => {
+    const [, name, rest] = line.match(/^([\w@./-]+[: ]test[\w:.-]*): ?(.*)$/) || [];
+    if (!name) return { line };
+    if (!packages.has(name)) packages.set(name, []);
+    packages.get(name).push(rest);
+    return { line, name };
+  });
+  const isPackage = name => name !== undefined && packages.get(name).length > 1;
+  const others = lines.filter(({ name }) => !isPackage(name)).map(({ line }) => line);
+  const runs = [...packages.values()].filter(run => run.length > 1);
+  return [...others, ...runs.flat()].join('\n');
+}
+
+/** @returns {{passed: number, failed: number, skipped: number}|null} null: no known summary */
+function countTests(text, cwd) {
+  const found = TEST_SUMMARIES.flatMap(([pattern, read]) => [...text.matchAll(pattern)].map(read));
+  const goTests = text.match(/^[ \t]*--- (?:PASS|FAIL|SKIP): /gm);
+  if (goTests) {
+    const count = word => goTests.filter(line => line.includes(word)).length;
+    found.push({ passed: count('PASS'), failed: count('FAIL'), skipped: count('SKIP') });
+  } else {
+    // Without -v, go names only the packages.
+    const packages = text.match(
+      /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)(?!.*\[no tests to run\])/gm,
+    );
+    if (packages) found.push({ passed: packages.length, failed: 0, skipped: 0 });
+  }
+  if (found.length === 0) {
+    // Jest without its first line, and runners that print one count per line.
+    const lines =
+      text.match(/^[ \t]*Tests:? +\d.*(?:total|\(\d+\))[ \t]*$/gm) ||
+      text.match(
+        /^[ \t]*\d+ (?:tests? )?(?:passed(?: \(.*\))?|pass|failed|fail|skipped|skip|todo|flaky)[ \t]*$/gm,
+      );
+    if (!lines) return null;
+    found.push(readCounts(lines.join('\n')));
+  }
+  const total = { passed: 0, failed: 0, skipped: 0 };
+  for (const counts of found) {
+    for (const kind of Object.keys(total)) total[kind] += counts[kind];
+  }
+  if (/^(?:#|ℹ) tests +\d+$/m.test(text)) {
+    total.passed = Math.max(0, total.passed - countFilesWithoutTests(text, cwd));
+  }
+  return total;
+}
+
+/**
+ * Tells what a test command proved, from its exit code and text output.
+ * @param {number|null} exitCode
+ * @param {string} output
+ * @param {Error & {code?: string}} [error] - the error of spawnSync, if any
+ * @param {string} [cwd] - the folder in which the command ran
+ * @returns {'PASSED'|'FAILED'|'NO_TESTS_EXECUTED'|'SKIPPED'|'TIMEOUT'|'ERROR'|'UNSUPPORTED'}
+ *   UNSUPPORTED: it ended without an error, but its output does not show that a test ran
+ */
+function classifyTestRun(exitCode, output, error, cwd = process.cwd()) {
+  if (error && error.code === 'ETIMEDOUT') return 'TIMEOUT';
+  if (!Number.isInteger(exitCode)) return 'ERROR';
+  const text = String(output)
+    .replace(/\u001b\[[\d;]*m/g, '')
+    .replace(/\r\n/g, '\n');
+  const counts = countTests(withoutPackageNames(text), cwd);
+  const { passed, failed, skipped } = counts || { passed: 0, failed: 0, skipped: 0 };
+  const isEmpty =
+    passed + failed + skipped === 0 &&
+    (counts !== null || /\bno tests? (?:files?|found|ran|to run|specified)\b/i.test(text));
+  if (failed > 0) return 'FAILED';
+  if (isEmpty) return 'NO_TESTS_EXECUTED';
+  if (exitCode !== 0) return 'FAILED';
+  if (passed > 0) return 'PASSED';
+  return skipped > 0 ? 'SKIPPED' : 'UNSUPPORTED';
+}
+
+const TEST_RUN_MESSAGES = {
+  FAILED: 'test failures detected',
+  NO_TESTS_EXECUTED: 'no tests were executed',
+  SKIPPED: 'every test was skipped',
+  TIMEOUT: 'the test command was stopped after its time limit',
+  ERROR: 'the test command did not finish',
+  UNSUPPORTED: 'the output does not show that any test ran',
+};
+
 module.exports = {
+  classifyTestRun,
+  TEST_RUN_MESSAGES,
   // Agent discovery
   findAgentDir,
   // Package.json

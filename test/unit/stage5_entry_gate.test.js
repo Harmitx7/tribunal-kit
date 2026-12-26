@@ -35,12 +35,12 @@ describe('Stage 5 Mandatory Entry Gate (Distribution Hygiene & Ownership Safety)
     expect(Array.isArray(pkg.files)).toBe(true);
     expect(pkg.files).not.toContain('.agent/');
     expect(pkg.files).not.toContain('.agent');
-    expect(pkg.files).toContain('.agent/scripts/');
-    expect(pkg.files).toContain('.agent/skills/');
-    expect(pkg.files).toContain('.agent/agents/');
-    expect(pkg.files).toContain('.agent/workflows/');
-    expect(pkg.files).toContain('.agent/rules/');
-    expect(pkg.files).toContain('.agent/references/');
+    // Each directory is limited to the file types it ships, so a bare directory entry is too broad.
+    for (const dir of ['scripts', 'skills', 'agents', 'workflows', 'rules', 'references']) {
+      const entries = pkg.files.filter(entry => entry.startsWith(`.agent/${dir}/`));
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatch(/\*\.(\w+|\{[\w,]+\})$/);
+    }
     expect(pkg.files).toContain('.agent/data/skill_ontology.json');
 
     // No test/dev script relies on --forceExit

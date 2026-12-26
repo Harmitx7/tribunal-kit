@@ -120,10 +120,11 @@ class VerdictAggregator {
         continue;
       }
       const revId = r.reviewerId || r.reviewer || 'unknown';
-      reviewersExecuted.push(revId);
 
       const trusted = getTrustedReviewResult(r);
       const effectiveMode = trusted ? trusted.executionMode : r.executionMode || 'UNVERIFIED';
+      // Without a provider there was nobody to ask, so this reviewer did not run.
+      if (effectiveMode !== EXECUTION_MODES.UNCONFIGURED) reviewersExecuted.push(revId);
       if (!providerIdentity && trusted?.provider) providerIdentity = trusted.provider;
       if (endpointTrust === 'NONE' && trusted?.endpointTrust) endpointTrust = trusted.endpointTrust;
 
@@ -200,8 +201,15 @@ class VerdictAggregator {
       }
     }
 
+    // A check that was skipped, timed out or ran nothing proves nothing.
     const claimCorrectnessVerified =
-      checks.length > 0 && checks.every(c => c && c.result !== 'FAILED' && c.passed !== false);
+      checks.length > 0 &&
+      checks.every(
+        c =>
+          c &&
+          c.passed !== false &&
+          (c.result === 'PASSED' || (c.result === undefined && c.passed === true)),
+      );
 
     // Verify Tier 0 Fast-Pass decision authenticity when 0 reviewers ran
     const trustedDecision = decision ? getTrustedDecision(decision) : null;

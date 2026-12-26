@@ -265,7 +265,7 @@ flowchart TD
     Router -->|Memory| C3["case • memory • rsi • learn"]
     Router -->|Agentic| C4["sdd • marathon • skill-intel • context"]
 
-    C2 --> Swarm["28 Parallel Reviewers Swarm"]
+    User -->|"/tribunal-full"| Swarm["28 Parallel Reviewers Swarm"]
 
     subgraph Waves [Stage-Partitioned Review Waves]
         W1["Wave 1: Core Integrity & Precedences"]
@@ -454,7 +454,7 @@ tk <command> [subcommand] [flags]
 
 ## 04 // The 28-Reviewer Verification Swarm
 
-When code is checked via `tk validate`, `/tribunal-full`, or git pre-push hooks, Tribunal Kit invokes **28 specialized domain reviewers**. To eliminate context window dilution, reviewers execute in three stage-partitioned waves.
+When code is reviewed with `/tribunal-full`, Tribunal Kit starts **28 specialized domain reviewers**. The git hooks and `tk validate` check the structure of `.agent/` and run no reviewers. To eliminate context window dilution, reviewers execute in three stage-partitioned waves.
 
 <a id="3-wave-execution-stage-partitioning"></a>
 
@@ -518,7 +518,7 @@ graph TD
 
 ### Domain Activation Matrix
 
-Reviewers automatically adapt to the code under review. Unrelated reviewers auto-pass with `N/A`, maximizing pipeline throughput:
+Reviewers automatically adapt to the code under review. Unrelated reviewers are skipped and reported as `SKIPPED`, not as passed:
 
 | Target File / Context            | Active Critical Reviewers                                                                        |
 | :------------------------------- | :----------------------------------------------------------------------------------------------- |
@@ -600,7 +600,7 @@ claude mcp add tribunal-kit -- cmd /c npx -y tribunal-kit mcp
 - `search_case_law`: Queries historical code rejections and legal precedents.
 - `recall_memory`: Recalls budget-constrained memories ranked by relevance, recency, and priority.
 - `store_memory`: Persists a validated memory entry across sessions (`semantic`, `procedural`, `episodic`, `working`).
-- `run_tribunal_audit`: Executes workspace-wide anti-hallucination audits.
+- `run_tribunal_audit`: Checks the files, references and counts in `.agent/` for invented entries. Runs no reviewers.
 
 ---
 

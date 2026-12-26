@@ -6,6 +6,9 @@ const crypto = require('crypto');
 
 const certEngine = require('./skill_certification_engine');
 
+// Percent of the claims of a skill that must be verified, as in evaluateSkillCertification.
+const REQUIRED_COVERAGE = { BEHAVIORALLY_CERTIFIED: 95, HIGH_CONFIDENCE: 75 };
+
 // ─── Section 19: Evidence Lineage Validation ──────────────────────────────────
 function validateEvidenceLineage(evidenceRecord, testSpec, reviewPkg = null, execResult = null) {
   if (!evidenceRecord || !testSpec) {
@@ -64,6 +67,12 @@ function validateEvidenceLineage(evidenceRecord, testSpec, reviewPkg = null, exe
       valid: false,
       reason: `INVALID_TRUST_LEVEL: Unexpected trust level '${evidenceRecord.trust_level}'`,
     };
+  }
+
+  // 5. The names above are only text: the signatures decide.
+  const checked = certEngine.verifyEvidenceRecord(evidenceRecord);
+  if (!checked.verified) {
+    return { valid: false, reason: `UNVERIFIED_HUMAN_APPROVAL: ${checked.reason}` };
   }
 
   return { valid: true };
@@ -271,6 +280,10 @@ function detectCrossWaveRegression(baselineSnapshot, currentSnapshot) {
 function validateWave(waveData, previousSnapshot, options = {}) {
   const errors = [];
   const warnings = [];
+  const evidence = [
+    ...(waveData.promotedEvidence || []),
+    ...(waveData.lineageRecords || []).map(record => record.evidence),
+  ];
 
   // 1. Lineage check
   if (waveData.lineageRecords) {
@@ -289,17 +302,85 @@ function validateWave(waveData, previousSnapshot, options = {}) {
 
   // 2. Source freshness check
   if (waveData.promotedEvidence) {
-    const freshness = checkCrossWaveSourceFreshness(waveData.promotedEvidence, options.agentDir);
-    if (!freshness.fresh) {
-      errors.push(
-        `STALE_EVIDENCE_ERROR: ${freshness.stale_count} evidence records have stale source hashes`,
+    for (const record of waveData.promotedEvidence) {
+      const checked = certEngine.verifyEvidenceRecord(record);
+      if (!checked.verified) {
+        errors.push(`UNVERIFIED_EVIDENCE [${record?.evidence_id}]: ${checked.reason}`);
+      }
+    }
+  }
+  const freshness = checkCrossWaveSourceFreshness(
+    evidence.filter(record => record?.skill_id),
+    options.agentDir,
+  );
+  if (!freshness.fresh) {
+    errors.push(
+      `STALE_EVIDENCE_ERROR: ${freshness.stale_count} evidence records have stale source hashes`,
+    );
+  }
+
+  // 3. A snapshot that raises a skill needs evidence from this wave
+  const currSnap = waveData.currentSnapshot || waveData.current_snapshot;
+  const verifiedClaims = skillId =>
+    new Set(
+      evidence
+        .filter(e => e?.skill_id === skillId && certEngine.verifyEvidenceRecord(e).verified)
+        .map(e => e.claim_id),
+    ).size;
+  const wasRevoked = skillId =>
+    certEngine.withLedger(
+      () => certEngine.revocationState(skillId) !== null,
+      () => true,
+    );
+  const statusIn = (snapshot, skillId) => {
+    const profile = snapshot?.skills?.[skillId];
+    return profile?.status || profile?.certification_status;
+  };
+  for (const skillId of Object.keys(currSnap?.skills || {})) {
+    const status = statusIn(currSnap, skillId);
+    const profile = currSnap.skills[skillId];
+    if (
+      ![undefined, status].includes(profile?.certification_status) ||
+      (profile?.behavioral_certified === true && status !== 'BEHAVIORALLY_CERTIFIED')
+    ) {
+      errors.push(`CONTRADICTORY_STATUS [${skillId}]: its fields state different results`);
+      continue;
+    }
+    if (!Object.hasOwn(REQUIRED_COVERAGE, String(status))) continue;
+    const summary = profile.claims_summary;
+    const before = previousSnapshot?.skills?.[skillId]?.claims_summary;
+    const isUnchanged =
+      status === statusIn(previousSnapshot, skillId) &&
+      summary?.verified === before?.verified &&
+      summary?.total === before?.total;
+    if (isUnchanged && !wasRevoked(skillId)) {
+      warnings.push(
+        `NOT_CHECKED_AGAIN [${skillId}]: ${status} is taken from the previous snapshot`,
       );
+      continue;
+    }
+    const { verified, total } = summary || { verified: 1 };
+    const isCount = value => Number.isSafeInteger(value) && value > 0;
+    if (!isCount(verified) || (total !== undefined && !(isCount(total) && total >= verified))) {
+      errors.push(`INVALID_SUMMARY [${skillId}]: ${status} needs numbers of claims above zero`);
+      continue;
+    }
+    const found = verifiedClaims(skillId);
+    if (found < verified) {
+      errors.push(
+        `UNVERIFIED_CERTIFICATION [${skillId}]: ${status} needs verified evidence for ${verified} claim(s) in this wave, found ${found}`,
+      );
+    }
+    if (total === undefined) {
+      warnings.push(`NO_CLAIM_TOTAL [${skillId}]: ${status} cannot be compared with its coverage`);
+    } else if (Math.round((verified / total) * 100) < REQUIRED_COVERAGE[status]) {
+      const coverage = Math.round((verified / total) * 100);
+      errors.push(`COVERAGE_TOO_LOW [${skillId}]: ${status} with ${coverage}% of its claims`);
     }
   }
 
-  // 3. Cross-wave regression check
+  // 4. Cross-wave regression check
   let regCheck = { regressed: false, regressions: [], regressions_detected: 0 };
-  const currSnap = waveData.currentSnapshot || waveData.current_snapshot;
   if (previousSnapshot && currSnap) {
     regCheck = detectCrossWaveRegression(previousSnapshot, currSnap);
     if (regCheck.regressed) {

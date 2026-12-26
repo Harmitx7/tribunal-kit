@@ -22,7 +22,7 @@ const crypto = require('crypto');
 const { validateResourceId, assertWithinRoot } = require('../security/boundary');
 const { validateLexicalPath } = require('../utils/path_containment');
 const { computeRepositoryId } = require('../system1/repository_cache_contract');
-const { TribunalLedger } = require('../evidence');
+const { TribunalLedger, buildCanonicalEnvelope } = require('../evidence');
 
 function _resolveEvolutionLedger(agentDir, options = {}) {
   if (options.ledger) return options.ledger;
@@ -38,7 +38,10 @@ function _resolveEvolutionLedger(agentDir, options = {}) {
       workspaceRoot: wsRoot,
       ledgerDir: options.ledgerDir,
     });
-  } catch (_) {
+  } catch (error) {
+    if (options.requireLedger) {
+      throw new Error(`The evidence ledger cannot be opened, so this run changed nothing: ${error.message}`);
+    }
     return null;
   }
 }
@@ -799,6 +802,31 @@ function loadEvolutionProposals(agentDir) {
   return proposals;
 }
 
+/** Windows also finds a file by another spelling, but the ledger would count that as another one. */
+function _assertExactProposalId(proposal, proposalId) {
+  if (proposal.proposal_id !== proposalId) {
+    throw new Error(`Evolution proposal not found: ${proposalId}`);
+  }
+}
+
+/** Everything about a proposal that has to be right before a person's approval is used up. */
+function _assertProposalCanBeApproved(proposal, agentDir) {
+  const validation = validateEvolutionProposal(proposal);
+  if (!validation.valid) {
+    throw new Error(`Security Violation: ${validation.reason}`);
+  }
+  if (proposal.target === 'skill-instructions' && proposal.target_file) {
+    resolveContainedSkillTarget(proposal.target_file, agentDir);
+  }
+  const candidateDigest = computeProposalCandidateDigest(proposal);
+  if (proposal.candidate_digest && proposal.candidate_digest !== candidateDigest) {
+    throw new Error(
+      `Integrity Violation: Proposal "${proposal.proposal_id}" candidate_digest mismatch before approval.`,
+    );
+  }
+  return candidateDigest;
+}
+
 /**
  * Human Gate: Explicitly approve an evolution proposal with cryptographic binding
  * and exclusive lock / replay protection.
@@ -817,6 +845,7 @@ function approveEvolutionProposal(proposalId, approverName, agentDir = path.join
   const lock = _acquireEvolutionLock(agentDir, proposalId);
   try {
     const proposal = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    _assertExactProposalId(proposal, proposalId);
 
     if (proposal.status === 'APPROVED' || proposal.status === 'APPLYING' || proposal.status === 'APPLIED') {
       throw new Error(
@@ -827,21 +856,7 @@ function approveEvolutionProposal(proposalId, approverName, agentDir = path.join
       throw new Error(`Cannot approve REJECTED evolution proposal: ${proposalId}`);
     }
 
-    const validation = validateEvolutionProposal(proposal);
-    if (!validation.valid) {
-      throw new Error(`Security Violation: ${validation.reason}`);
-    }
-
-    if (proposal.target === 'skill-instructions' && proposal.target_file) {
-      resolveContainedSkillTarget(proposal.target_file, agentDir);
-    }
-
-    const candidateDigest = computeProposalCandidateDigest(proposal);
-    if (proposal.candidate_digest && proposal.candidate_digest !== candidateDigest) {
-      throw new Error(
-        `Integrity Violation: Proposal "${proposalId}" candidate_digest mismatch before approval.`,
-      );
-    }
+    const candidateDigest = _assertProposalCanBeApproved(proposal, agentDir);
 
     const verifiedEnvelope = _verifyEvolutionAuthorization(proposal, approverName, agentDir, options);
 
@@ -980,6 +995,112 @@ function verifyApprovedProposalIntegrity(proposal, agentDir = path.join(process.
   return assertWithinRoot(evoDir, path.join(evoDir, 'active_config.json'));
 }
 
+/** The ledger entry for a change that was applied with an approval. */
+function _buildCommitEvent(ledger, proposal, approval, postSha) {
+  const proposalId = proposal.proposal_id;
+  const txId = `tx_${proposalId}`;
+  const event = {
+    evidenceClass: 'GOVERNED',
+    domain: 'WRITE_TX',
+    evidenceType: 'WRITE_COMMIT',
+    idempotencyKey: `evo:commit:${proposalId}`,
+    workspace: { workspaceId: ledger.workspaceId },
+    context: { proposalId, txId },
+    execution: {
+      executionMode: 'DETERMINISTIC_LOCAL',
+      executionEnvironment: 'PRODUCTION_WORKSPACE',
+      executionMethod: 'SYSTEM_TX',
+      authoritative: true,
+    },
+    producer: { producerId: 'evolution-engine', producerKind: 'SYSTEM' },
+    verification: {
+      verificationStatus: 'VERIFIED',
+      verificationMethod: 'SYSTEM_2PC',
+      checkOutcome: 'PASSED',
+      oracleDigest: postSha,
+    },
+    authorization: {
+      required: true,
+      granted: true,
+      authorityType: 'HUMAN_SIGNED',
+      approverId: approval.approved_by || null,
+      approvalId: approval.approval_id || null,
+      candidateDigest: approval.candidate_digest || null,
+      targetPath: proposal.target_file || null,
+    },
+    payload: { proposalId, txId, postSha, target: proposal.target, targetFile: proposal.target_file },
+  };
+  const trustedHandles = {
+    system2pcProof: { verified: true },
+    humanApprovalProof: { verified: Boolean(approval.approval_id) },
+  };
+  return { event, trustedHandles };
+}
+
+/** Refuses an approval whose use the ledger would not accept, before anything is changed. */
+function _assertCommitCanBeRecorded(ledger, proposal, approval, postSha) {
+  if (!ledger) return;
+  const { event, trustedHandles } = _buildCommitEvent(ledger, proposal, approval, postSha);
+  try {
+    buildCanonicalEnvelope(event, {
+      workspaceRoot: ledger.workspaceRoot,
+      workspaceId: ledger.workspaceId,
+      writerId: ledger.writerId,
+      trustedHandles,
+    });
+  } catch (error) {
+    throw new Error(
+      `This approval cannot be recorded in the evidence ledger, so nothing was changed: ${error.message}`,
+    );
+  }
+}
+
+function _computeApplyDigest(proposal, postSha) {
+  return crypto
+    .createHash('sha256')
+    .update(`${proposal.proposal_id}:${proposal.approval.candidate_digest}:${postSha}`)
+    .digest('hex');
+}
+
+/** Reserves the one application of a proposal. Throws if the ledger already has it. */
+function _reserveApply(ledger, proposal, postSha) {
+  const proposalId = proposal.proposal_id;
+  const logicalDigest = _computeApplyDigest(proposal, postSha);
+  const reservation = ledger.reserveIdempotency({
+    idempotencyKey: `evo:apply:${proposalId}`,
+    logicalDigest,
+    domain: 'WRITE_TX',
+    evidenceType: 'WRITE_INTENT',
+    producerId: 'evolution-engine',
+    allowRetryAfterAbort: true,
+  });
+  if (reservation.status === 'DUPLICATE_COMMITTED') {
+    throw new Error(
+      `Replay Violation: Evolution proposal "${proposalId}" commit already finalized in ledger.`,
+    );
+  }
+  return logicalDigest;
+}
+
+/** The change is already on disk, so a failure is returned for the caller to report. */
+function _recordCommit(ledger, proposalId, { event, trustedHandles }, applyLogicalDigest) {
+  let commitEv;
+  try {
+    commitEv = ledger.appendEvent(event, { trustedHandles });
+  } catch (error) {
+    return error;
+  }
+  try {
+    ledger.completeIdempotency(`evo:apply:${proposalId}`, applyLogicalDigest, {
+      status: 'COMMITTED',
+      eventId: commitEv.eventId,
+      segmentId: commitEv.segmentId,
+      writerSeq: commitEv.writerSeq,
+    });
+  } catch (_) {}
+  return null;
+}
+
 function recoverInterruptedEvolutionProposal(proposalId, agentDir = path.join(process.cwd(), '.agent'), options = {}) {
   validateResourceId(proposalId);
   const resolvedAgentDir = path.resolve(agentDir);
@@ -1014,6 +1135,13 @@ function recoverInterruptedEvolutionProposal(proposalId, agentDir = path.join(pr
     : null;
 
   if (tx.phase === 'COMPLETED' || proposal.status === 'APPLIED') {
+    // An apply marks the proposal before the journal, so a genuine one is APPLIED here.
+    if (proposal.status !== 'APPLIED') {
+      verifyApprovedProposalIntegrity(proposal, resolvedAgentDir, {
+        ...options,
+        allowRecoveryJournalMatch: true,
+      });
+    }
     return { recovered: true, state: 'ALREADY_COMPLETED', proposal };
   }
 
@@ -1040,46 +1168,14 @@ function recoverInterruptedEvolutionProposal(proposalId, agentDir = path.join(pr
     tx.recovered_at = new Date().toISOString();
     writeFileDurable(txPath, JSON.stringify(tx, null, 2), 'utf8', options.lockHandle || null);
     const evoLedgerRec = _resolveEvolutionLedger(resolvedAgentDir, options);
+    let ledgerError = null;
     if (evoLedgerRec) {
-      const commitEv = evoLedgerRec.appendEvent(
-        {
-          evidenceClass: 'GOVERNED',
-          domain: 'WRITE_TX',
-          evidenceType: 'WRITE_COMMIT',
-          idempotencyKey: `evo:commit:${proposalId}`,
-          workspace: { workspaceId: evoLedgerRec.workspaceId },
-          context: { proposalId, txId: tx.tx_id },
-          execution: {
-            executionMode: 'DETERMINISTIC_LOCAL',
-            executionEnvironment: 'PRODUCTION_WORKSPACE',
-            executionMethod: 'SYSTEM_TX',
-            authoritative: true,
-          },
-          producer: { producerId: 'evolution-engine', producerKind: 'SYSTEM' },
-          verification: {
-            verificationStatus: 'VERIFIED',
-            verificationMethod: 'SYSTEM_2PC',
-            checkOutcome: 'PASSED',
-            oracleDigest: tx.post_sha256 || liveHash,
-          },
-          payload: { proposalId, txId: tx.tx_id, recovered: true },
-        },
-        { trustedHandles: { system2pcProof: { verified: true } } },
-      );
-      try {
-        const applyLogical = crypto
-          .createHash('sha256')
-          .update(`${proposalId}:${proposal.approval.candidate_digest}:${tx.post_sha256}`)
-          .digest('hex');
-        evoLedgerRec.completeIdempotency(`evo:apply:${proposalId}`, applyLogical, {
-          status: 'COMMITTED',
-          eventId: commitEv.eventId,
-          segmentId: commitEv.segmentId,
-          writerSeq: commitEv.writerSeq,
-        });
-      } catch (_) {}
+      const commit = _buildCommitEvent(evoLedgerRec, proposal, proposal.approval, tx.post_sha256);
+      commit.event.payload.recovered = true;
+      const applyLogical = _computeApplyDigest(proposal, tx.post_sha256);
+      ledgerError = _recordCommit(evoLedgerRec, proposalId, commit, applyLogical);
     }
-    return { recovered: true, state: 'FINALIZED_INTERRUPTED_APPLY', proposal };
+    return { recovered: true, state: 'FINALIZED_INTERRUPTED_APPLY', proposal, ledgerError };
   }
 
   const matchesPreState =
@@ -1087,6 +1183,17 @@ function recoverInterruptedEvolutionProposal(proposalId, agentDir = path.join(pr
     (tx.pre_exists === true && liveExists && liveHash === tx.pre_sha256);
 
   if (matchesPreState) {
+    const evoLedgerRec = _resolveEvolutionLedger(resolvedAgentDir, options);
+    if (evoLedgerRec && proposal.approval?.candidate_digest && tx.post_sha256) {
+      try {
+        const applyLogical = _computeApplyDigest(proposal, tx.post_sha256);
+        // Refused if the ledger already has this change. Applying it then ends as a replay.
+        evoLedgerRec.completeIdempotency(`evo:apply:${proposalId}`, applyLogical, {
+          status: 'ABORTED',
+          error: 'Rolled back interrupted evolution apply before target write',
+        });
+      } catch (_) {}
+    }
     if (proposal.status === 'APPLYING') {
       proposal.status = 'APPROVED';
       writeFileDurable(filePath, JSON.stringify(proposal, null, 2), 'utf8', options.lockHandle || null);
@@ -1094,19 +1201,6 @@ function recoverInterruptedEvolutionProposal(proposalId, agentDir = path.join(pr
     tx.phase = 'ROLLED_BACK_TO_APPROVED';
     tx.recovered_at = new Date().toISOString();
     writeFileDurable(txPath, JSON.stringify(tx, null, 2), 'utf8', options.lockHandle || null);
-    const evoLedgerRec = _resolveEvolutionLedger(resolvedAgentDir, options);
-    if (evoLedgerRec && proposal.approval?.candidate_digest && tx.post_sha256) {
-      try {
-        const applyLogical = crypto
-          .createHash('sha256')
-          .update(`${proposalId}:${proposal.approval.candidate_digest}:${tx.post_sha256}`)
-          .digest('hex');
-        evoLedgerRec.completeIdempotency(`evo:apply:${proposalId}`, applyLogical, {
-          status: 'ABORTED',
-          error: 'Rolled back interrupted evolution apply before target write',
-        });
-      } catch (_) {}
-    }
     return { recovered: true, state: 'RESTORED_APPROVED_PREIMAGE', proposal };
   }
 
@@ -1132,6 +1226,7 @@ function applyEvolutionProposal(proposalId, agentDir = path.join(process.cwd(), 
   const lock = _acquireEvolutionLock(resolvedAgentDir, proposalId);
   try {
     let proposal = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    _assertExactProposalId(proposal, proposalId);
 
     if (proposal.status === 'APPLIED') {
       throw new Error(
@@ -1139,21 +1234,30 @@ function applyEvolutionProposal(proposalId, agentDir = path.join(process.cwd(), 
       );
     }
 
+    // Also before an interrupted change is finished, because that adds an entry too.
+    const evoLedger = _resolveEvolutionLedger(resolvedAgentDir, { ...options, requireLedger: true });
+
     if (proposal.status === 'APPLYING') {
       const rec = recoverInterruptedEvolutionProposal(proposalId, resolvedAgentDir, {
         ...options,
         lockHandle: lock,
       });
       if (rec.state === 'FINALIZED_INTERRUPTED_APPLY' || rec.state === 'ALREADY_COMPLETED') {
-        return { proposal: rec.proposal, dest: null, recovered: true };
+        return { proposal: rec.proposal, dest: null, recovered: true, ledgerError: rec.ledgerError };
       }
       proposal = rec.proposal;
     }
+
+    const sha256 = text => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 
     if (proposal.status === 'PROPOSED') {
       // Must supply genuine cryptographic approval options; fails closed otherwise leaving status PROPOSED
       const approverName = options.approverName || options.approver;
       const inlineVerified = _verifyEvolutionAuthorization(proposal, approverName, resolvedAgentDir, options);
+      // Everything that can refuse the change comes before the approval is used up.
+      _assertProposalCanBeApproved(proposal, resolvedAgentDir);
+      const { nextContent: approvedContent } = _resolveProposalApplyTarget(proposal, resolvedAgentDir);
+      _assertCommitCanBeRecorded(evoLedger, proposal, inlineVerified, sha256(approvedContent));
       _withConsumedJournalLock(resolvedAgentDir, (jPath, jLock) => {
         const journal = _readConsumedJournal(resolvedAgentDir);
         if (journal.consumedApprovals[inlineVerified.approval_id]) {
@@ -1189,8 +1293,10 @@ function applyEvolutionProposal(proposalId, agentDir = path.join(process.cwd(), 
 
     const preExists = fs.existsSync(dest);
     const preContent = preExists ? fs.readFileSync(dest, 'utf8') : null;
-    const preSha = preContent !== null ? crypto.createHash('sha256').update(preContent, 'utf8').digest('hex') : null;
-    const postSha = crypto.createHash('sha256').update(nextContent, 'utf8').digest('hex');
+    const preSha = preContent !== null ? sha256(preContent) : null;
+    const postSha = sha256(nextContent);
+
+    _assertCommitCanBeRecorded(evoLedger, proposal, proposal.approval, postSha);
 
     const txRecord = {
       tx_id: `tx_${proposalId}`,
@@ -1211,26 +1317,7 @@ function applyEvolutionProposal(proposalId, agentDir = path.join(process.cwd(), 
     proposal.status = 'APPLYING';
     writeFileDurable(filePath, JSON.stringify(proposal, null, 2), 'utf8', lock);
 
-    const evoLedgerBefore = _resolveEvolutionLedger(resolvedAgentDir, options);
-    const applyLogicalDigest = crypto
-      .createHash('sha256')
-      .update(`${proposalId}:${proposal.approval.candidate_digest}:${postSha}`)
-      .digest('hex');
-    if (evoLedgerBefore) {
-      const idemRes = evoLedgerBefore.reserveIdempotency({
-        idempotencyKey: `evo:apply:${proposalId}`,
-        logicalDigest: applyLogicalDigest,
-        domain: 'WRITE_TX',
-        evidenceType: 'WRITE_INTENT',
-        producerId: 'evolution-engine',
-        allowRetryAfterAbort: true,
-      });
-      if (idemRes.status === 'DUPLICATE_COMMITTED') {
-        throw new Error(
-          `Replay Violation: Evolution proposal "${proposalId}" commit already finalized in ledger.`,
-        );
-      }
-    }
+    const applyLogicalDigest = evoLedger ? _reserveApply(evoLedger, proposal, postSha) : null;
 
     if (typeof options.onPhaseForTest === 'function') {
       options.onPhaseForTest('BEFORE_TARGET_WRITE', { proposal, txRecord, txPath, filePath, dest });
@@ -1261,57 +1348,15 @@ function applyEvolutionProposal(proposalId, agentDir = path.join(process.cwd(), 
     txRecord.completed_at = proposal.applied_at;
     writeFileDurable(txPath, JSON.stringify(txRecord, null, 2), 'utf8', lock);
 
-    const evoLedger = _resolveEvolutionLedger(resolvedAgentDir, options);
-    if (evoLedger) {
-      const commitEv = evoLedger.appendEvent(
-        {
-          evidenceClass: 'GOVERNED',
-          domain: 'WRITE_TX',
-          evidenceType: 'WRITE_COMMIT',
-          idempotencyKey: `evo:commit:${proposalId}`,
-          workspace: { workspaceId: evoLedger.workspaceId },
-          context: { proposalId, txId: txRecord.tx_id },
-          execution: {
-            executionMode: 'DETERMINISTIC_LOCAL',
-            executionEnvironment: 'PRODUCTION_WORKSPACE',
-            executionMethod: 'SYSTEM_TX',
-            authoritative: true,
-          },
-          producer: { producerId: 'evolution-engine', producerKind: 'SYSTEM' },
-          verification: {
-            verificationStatus: 'VERIFIED',
-            verificationMethod: 'SYSTEM_2PC',
-            checkOutcome: 'PASSED',
-            oracleDigest: postSha,
-          },
-          authorization: {
-            required: true,
-            granted: true,
-            authorityType: 'HUMAN_SIGNED',
-            approverId: proposal.approval?.approved_by || null,
-            approvalId: proposal.approval?.approval_id || null,
-            candidateDigest: proposal.approval?.candidate_digest || null,
-            targetPath: proposal.target_file || null,
-          },
-          payload: { proposalId, txId: txRecord.tx_id, postSha, target: proposal.target, targetFile: proposal.target_file },
-        },
-        {
-          trustedHandles: {
-            system2pcProof: { verified: true },
-            humanApprovalProof: { verified: Boolean(proposal.approval?.cryptographic_verified) },
-          },
-        },
-      );
-      try {
-        evoLedger.completeIdempotency(`evo:apply:${proposalId}`, applyLogicalDigest, {
-          status: 'COMMITTED',
-          eventId: commitEv.eventId,
-          segmentId: commitEv.segmentId,
-          writerSeq: commitEv.writerSeq,
-        });
-      } catch (_) {}
-    }
-    return { proposal, dest, recovered: false };
+    const ledgerError = evoLedger
+      ? _recordCommit(
+          evoLedger,
+          proposalId,
+          _buildCommitEvent(evoLedger, proposal, proposal.approval, postSha),
+          applyLogicalDigest,
+        )
+      : null;
+    return { proposal, dest, recovered: false, ledgerError };
   } finally {
     _releaseEvolutionLock(lock);
   }

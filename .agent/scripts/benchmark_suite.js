@@ -1,5 +1,8 @@
 const fs = require('fs');
 const { execFileSync } = require('child_process');
+const { getKitProgram } = require('./_kit');
+
+const WRAPPER = getKitProgram('bin/wrapper.js');
 
 const FIXTURES = [
   // Tier 0
@@ -375,7 +378,7 @@ function runImpactTier(files, lines, task, diffStr) {
   const start = Date.now();
   try {
     const args = [
-      'bin/wrapper.js',
+      WRAPPER,
       'impact-tier',
       '--files',
       String(files),
@@ -479,7 +482,7 @@ async function runBenchmark() {
       expected_tier: fix.expectedTier,
       actual_tier: actualTier,
       sys1_latency_ms: tierResult.duration_ms,
-      reviewers_executed: reviewers.length,
+      reviewers_selected: reviewers.length,
       false_low_tier: falseLowTier,
     });
 

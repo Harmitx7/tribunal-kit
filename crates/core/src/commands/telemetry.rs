@@ -60,7 +60,9 @@ pub struct TelemetrySummary {
 
 // ── Telemetry Directory ─────────────────────────────────────────────────────
 
-fn telemetry_paths(verified_repo: &Path) -> Result<(std::path::PathBuf, std::path::PathBuf, std::path::PathBuf)> {
+fn telemetry_paths(
+    verified_repo: &Path,
+) -> Result<(std::path::PathBuf, std::path::PathBuf, std::path::PathBuf)> {
     let tribunal_dir = verified_repo.join(".tribunal");
     crate::commands::security::assert_no_symlink(&tribunal_dir)?;
     let telemetry_dir = tribunal_dir.join("telemetry");
@@ -84,11 +86,8 @@ pub fn record_dispatch(event_json: &str, repo_path: &str) -> Result<String> {
     record_dispatch_verified(&verified_repo, event)
 }
 
-pub fn record_dispatch_in_root(
-    root: &Path,
-    event_json: &str,
-    repo_path: &str,
-) -> Result<String> {
+#[cfg(test)]
+pub fn record_dispatch_in_root(root: &Path, event_json: &str, repo_path: &str) -> Result<String> {
     let event: DispatchEvent =
         serde_json::from_str(event_json).with_context(|| "Failed to parse dispatch event JSON")?;
     let verified_repo = crate::commands::security::contain_path_in_root(root, repo_path)?;
@@ -152,10 +151,12 @@ pub fn summarize_telemetry_with_write(repo_path: &str, write: bool) -> Result<St
     summarize_telemetry_verified(&verified_repo, write)
 }
 
+#[cfg(test)]
 pub fn summarize_telemetry_in_root(root: &Path, repo_path: &str) -> Result<String> {
     summarize_telemetry_in_root_with_write(root, repo_path, false)
 }
 
+#[cfg(test)]
 pub fn summarize_telemetry_in_root_with_write(
     root: &Path,
     repo_path: &str,
@@ -418,7 +419,9 @@ mod tests {
         // Explicit write=true writes summary.json atomically under OwnershipLock and cleans up lock
         summarize_telemetry_in_root_with_write(&temp_dir, ".", true).unwrap();
         assert!(temp_dir.join(".tribunal/telemetry/summary.json").exists());
-        assert!(!temp_dir.join(".tribunal/telemetry/summary.json.lock").exists());
+        assert!(!temp_dir
+            .join(".tribunal/telemetry/summary.json.lock")
+            .exists());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -450,12 +453,20 @@ mod tests {
 
     #[test]
     fn test_telemetry_rejects_escape_and_symlink() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("telemetry_sec_{}", std::process::id()));
+        let temp_dir = std::env::temp_dir().join(format!("telemetry_sec_{}", std::process::id()));
         fs::create_dir_all(&temp_dir).unwrap();
 
-        assert!(record_dispatch(&sample_event("a", "COMPLETE", 10), temp_dir.to_str().unwrap()).is_err());
-        assert!(record_dispatch_in_root(&temp_dir, &sample_event("a", "COMPLETE", 10), "../outside").is_err());
+        assert!(record_dispatch(
+            &sample_event("a", "COMPLETE", 10),
+            temp_dir.to_str().unwrap()
+        )
+        .is_err());
+        assert!(record_dispatch_in_root(
+            &temp_dir,
+            &sample_event("a", "COMPLETE", 10),
+            "../outside"
+        )
+        .is_err());
         assert!(summarize_telemetry(temp_dir.to_str().unwrap()).is_err());
         assert!(summarize_telemetry_in_root(&temp_dir, "../outside").is_err());
 

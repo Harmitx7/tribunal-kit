@@ -1,20 +1,11 @@
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-let ownershipLockLib = null;
-try {
-  ownershipLockLib = require('../../src/utils/ownership_lock');
-} catch (_) {
-  ownershipLockLib = null;
-}
+const ownershipLockLib = requireKit('src/utils/ownership_lock');
 
-let evidenceLib = null;
-try {
-  evidenceLib = require('../../src/evidence');
-} catch (_) {
-  evidenceLib = null;
-}
+const evidenceLib = requireKit('src/evidence');
 
 /**
  * Event-Sourced Durable Session Logger (Stage 4 Migration Adapter)

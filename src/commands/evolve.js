@@ -100,8 +100,10 @@ async function cmdEvolve(flags = {}, processArgs = [], quiet = false) {
   const autoPromote = Boolean(flags['auto-promote'] || flags.autoPromote);
 
   const nonFlagArgs = (processArgs || []).slice(2).filter(a => !a.startsWith('-'));
-  let harnessCmd = flags['harness-cmd'] || flags.harness;
-  if (!harnessCmd) {
+  const isDryRun = Boolean(flags['dry-run'] || flags.dryRun);
+  // The engine only stays in memory for this exact value, so a preview never takes a real harness.
+  let harnessCmd = isDryRun ? null : flags['harness-cmd'] || flags.harness;
+  if (!harnessCmd && !isDryRun) {
     const candidateHarnessArgs = nonFlagArgs.filter(
       a => a !== 'evolve' && a !== 'auto-tune' && a !== targetSkill,
     );
@@ -110,11 +112,11 @@ async function cmdEvolve(flags = {}, processArgs = [], quiet = false) {
     }
   }
   if (!harnessCmd) {
-    if (flags['dry-run'] || flags.dryRun) {
+    if (isDryRun) {
       harnessCmd = 'SIMULATED_DRY_RUN';
       if (!quiet) {
         logger.warn(
-          `  ${logger.c('yellow', '⚠ Warning:')} No verification harness supplied. Running in SIMULATED DRY-RUN mode. ` +
+          `  ${logger.c('yellow', '⚠ Warning:')} Running in SIMULATED DRY-RUN mode. No verification harness is run. ` +
             'Mutations will be evaluated but NOT certified or promoted.',
         );
       }
@@ -137,7 +139,7 @@ async function cmdEvolve(flags = {}, processArgs = [], quiet = false) {
       `  ${logger.c('cyan', '∞')} Loop 2 Fuzz Depth:   ${logger.bold(String(fuzzDepth))} per vector`,
     );
     logger.log(
-      `  ${logger.c('cyan', '∞')} Sandbox Isolation:    ${logger.bold(useSandbox ? 'Enabled (Worktree)' : 'Direct')}`,
+      `  ${logger.c('cyan', '∞')} Sandbox Isolation:    ${logger.bold(isDryRun ? 'Temporary folder (preview)' : useSandbox ? 'Enabled (Worktree)' : 'Direct')}`,
     );
     logger.log(
       `  ${logger.c('cyan', '∞')} Promotion Policy:    ${logger.bold('Human Gate Staged (autoPromote bypassed disabled)')}`,
@@ -152,7 +154,7 @@ async function cmdEvolve(flags = {}, processArgs = [], quiet = false) {
       targetSkill,
       maxRounds: rounds,
       fuzzDepth,
-      sandbox: useSandbox,
+      sandbox: useSandbox && !isDryRun,
       autoPromote,
       harnessCmd,
     });
@@ -165,7 +167,9 @@ async function cmdEvolve(flags = {}, processArgs = [], quiet = false) {
       logger.dim('  ─────────────────────────────────────────────────────────');
 
       for (const r of telemetry.roundTelemetry) {
-        if (r.action === 'ROLLBACK') {
+        if (r.simulated) {
+          logger.log(`  ${logger.c('gray', '▸')} Round ${r.round}: previewed outside the project, nothing saved`);
+        } else if (r.action === 'ROLLBACK') {
           logger.log(
             `  ${logger.c('red', '✖')} Round ${r.round}: Baseline Regression detected → Candidate Rolled Back (Consecutive: ${r.consecutiveRollbacks})`,
           );

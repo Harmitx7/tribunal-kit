@@ -15,6 +15,7 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -24,12 +25,7 @@ try {
 } catch (_e) {
   // Graceful fallback if session_logger is not present
 }
-let ownershipLockLib = null;
-try {
-  ownershipLockLib = require('../../src/utils/ownership_lock');
-} catch (_e) {
-  ownershipLockLib = null;
-}
+const ownershipLockLib = requireKit('src/utils/ownership_lock');
 
 const STATE_FILE = '.agent_session.json';
 

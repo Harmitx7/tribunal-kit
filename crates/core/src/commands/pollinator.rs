@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
+#[cfg(test)]
 pub fn pollinate_skills(skills_dir: &str) -> Result<String> {
     pollinate_skills_with_dry_run(skills_dir, false)
 }
@@ -36,9 +37,7 @@ pub fn pollinate_skills_in_root(
     let walker = walkdir::WalkDir::new(&verified_dir)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| {
-            !e.path_is_symlink() && e.file_name() != "_deprecated"
-        });
+        .filter_entry(|e| !e.path_is_symlink() && e.file_name() != "_deprecated");
 
     for entry in walker.filter_map(|e| e.ok()) {
         if entry.file_type().is_file() && entry.file_name() == "SKILL.md" {
@@ -253,7 +252,8 @@ domain: database
 
     #[test]
     fn test_pollinate_missing_dir() {
-        let missing_root = std::env::temp_dir().join(format!("pollinate_missing_{}", std::process::id()));
+        let missing_root =
+            std::env::temp_dir().join(format!("pollinate_missing_{}", std::process::id()));
         fs::create_dir_all(&missing_root).unwrap();
         let res = pollinate_skills_in_root(&missing_root, "non_existent_pollinate_dir_xyz", false);
         assert!(res.is_err());

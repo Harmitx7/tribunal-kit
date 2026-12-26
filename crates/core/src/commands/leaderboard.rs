@@ -1,6 +1,9 @@
-use crate::commands::fitness_scorer::{compute_fitness_summary, compute_fitness_summary_in_root};
+use crate::commands::fitness_scorer::compute_fitness_summary;
+#[cfg(test)]
+use crate::commands::fitness_scorer::compute_fitness_summary_in_root;
 use anyhow::{Context, Result};
 use owo_colors::OwoColorize;
+#[cfg(test)]
 use std::path::Path;
 
 pub fn render_leaderboard(skills_dir: &str, repo_path: &str, limit: usize) -> Result<String> {
@@ -10,6 +13,7 @@ pub fn render_leaderboard(skills_dir: &str, repo_path: &str, limit: usize) -> Re
     format_leaderboard(&summary, limit)
 }
 
+#[cfg(test)]
 pub fn render_leaderboard_in_root(
     root: &Path,
     skills_dir: &str,
@@ -126,13 +130,14 @@ routing:
 
     #[test]
     fn test_render_leaderboard_rejects_escape() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("leaderboard_sec_{}", std::process::id()));
+        let temp_dir = std::env::temp_dir().join(format!("leaderboard_sec_{}", std::process::id()));
         fs::create_dir_all(&temp_dir).unwrap();
 
         assert!(render_leaderboard_in_root(&temp_dir, "../outside", ".", 5).is_err());
         assert!(render_leaderboard_in_root(&temp_dir, "skills", "../outside", 5).is_err());
-        assert!(render_leaderboard(temp_dir.to_str().unwrap(), temp_dir.to_str().unwrap(), 5).is_err());
+        assert!(
+            render_leaderboard(temp_dir.to_str().unwrap(), temp_dir.to_str().unwrap(), 5).is_err()
+        );
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

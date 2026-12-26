@@ -139,24 +139,38 @@ fn parse_skill_frontmatter(content: &str, skill_name: &str, file_size: usize) ->
                     .trim_matches(|c| c == '\'' || c == '"')
                     .to_string();
                 if !item.is_empty() {
-                    push_list_items(&current_key, vec![item], &mut co_requires, &mut conflicts_with);
+                    push_list_items(
+                        &current_key,
+                        vec![item],
+                        &mut co_requires,
+                        &mut conflicts_with,
+                    );
                 }
                 continue;
             }
 
             in_list = false;
             if let Some(rest) = trimmed.strip_prefix("domain:") {
-                let val = rest.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
+                let val = rest
+                    .trim()
+                    .trim_matches(|c| c == '\'' || c == '"')
+                    .to_string();
                 if !val.is_empty() {
                     domain = val;
                 }
             } else if let Some(rest) = trimmed.strip_prefix("tier:") {
-                let val = rest.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
+                let val = rest
+                    .trim()
+                    .trim_matches(|c| c == '\'' || c == '"')
+                    .to_string();
                 if !val.is_empty() {
                     tier = val;
                 }
             } else if let Some(rest) = trimmed.strip_prefix("supersedes:") {
-                let val = rest.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
+                let val = rest
+                    .trim()
+                    .trim_matches(|c| c == '\'' || c == '"')
+                    .to_string();
                 if !val.is_empty() {
                     supersedes = Some(val);
                 }
@@ -231,7 +245,12 @@ fn parse_skill_frontmatter(content: &str, skill_name: &str, file_size: usize) ->
                 .trim_matches(|c| c == '\'' || c == '"')
                 .to_string();
             if !item.is_empty() {
-                push_list_items(&current_key, vec![item], &mut co_requires, &mut conflicts_with);
+                push_list_items(
+                    &current_key,
+                    vec![item],
+                    &mut co_requires,
+                    &mut conflicts_with,
+                );
             }
         }
     }
@@ -370,6 +389,7 @@ pub fn resolve_skills(skills_dir: &str, requested_skills: &[String]) -> Result<S
     resolve_skills_from_graph(&graph, requested_skills)
 }
 
+#[cfg(test)]
 pub fn resolve_skills_in_root(
     root: &Path,
     skills_dir: &str,
@@ -567,8 +587,7 @@ mod tests {
             "name: pro-skill\nrouting:\n  tier: pro\n  supersedes: basic-skill",
         );
 
-        let result =
-            resolve_skills_in_root(&temp_dir, ".", &["basic-skill".to_string()]).unwrap();
+        let result = resolve_skills_in_root(&temp_dir, ".", &["basic-skill".to_string()]).unwrap();
         let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
 
         assert!(resolved.success);
@@ -664,12 +683,8 @@ mod tests {
             "name: skill-with-ghost\nskills:\n  - non-existent-ghost-skill",
         );
 
-        let result = resolve_skills_in_root(
-            &temp_dir,
-            ".",
-            &["skill-with-ghost".to_string()],
-        )
-        .unwrap();
+        let result =
+            resolve_skills_in_root(&temp_dir, ".", &["skill-with-ghost".to_string()]).unwrap();
         let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
 
         assert!(resolved.success);
@@ -703,8 +718,7 @@ mod tests {
             "name: new-lib\nrouting:\n  tier: pro\n  supersedes: old-lib",
         );
 
-        let result =
-            resolve_skills_in_root(&temp_dir, ".", &["caller-skill".to_string()]).unwrap();
+        let result = resolve_skills_in_root(&temp_dir, ".", &["caller-skill".to_string()]).unwrap();
         let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
 
         assert!(resolved.success);
@@ -721,8 +735,10 @@ mod tests {
 
     #[test]
     fn test_inline_yaml_arrays_and_nonexistent_requests() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("resolver_inline_nonexistent_{}", std::process::id()));
+        let temp_dir = std::env::temp_dir().join(format!(
+            "resolver_inline_nonexistent_{}",
+            std::process::id()
+        ));
         fs::create_dir_all(&temp_dir).unwrap();
 
         create_skill(
@@ -747,8 +763,13 @@ mod tests {
         let resolved: ResolvedSkillSet = serde_json::from_str(&result).unwrap();
 
         assert_eq!(resolved.primary_skills, vec!["inline-a".to_string()]);
-        assert!(!resolved.primary_skills.contains(&"does-not-exist".to_string()));
-        assert_eq!(resolved.unresolved_skills, vec!["does-not-exist".to_string()]);
+        assert!(!resolved
+            .primary_skills
+            .contains(&"does-not-exist".to_string()));
+        assert_eq!(
+            resolved.unresolved_skills,
+            vec!["does-not-exist".to_string()]
+        );
         assert_eq!(resolved.total_skills, 4);
         assert!(resolved.auto_loaded.contains(&"inline-b".to_string()));
         assert!(resolved.auto_loaded.contains(&"inline-c".to_string()));

@@ -5,10 +5,18 @@ const fs = require('fs');
 const _path = require('path');
 const {
   promoteEvidence,
+  evidenceApprovalRequest,
   REPEATABILITY,
 } = require('../../.agent/scripts/skill_certification_engine');
+const { trustApprovers, approvedReview } = require('../helpers/signed_approvals');
 
 describe('Evidence Promotion Engine Unit Tests', () => {
+  let people;
+  beforeAll(() => {
+    people = trustApprovers('Tribunal Human Officer');
+  });
+  afterAll(() => people.restore());
+
   const validTestSpec = {
     id: 'TEST-promo-1',
     skill_id: 'api-patterns',
@@ -44,7 +52,17 @@ describe('Evidence Promotion Engine Unit Tests', () => {
   };
 
   it('1. Successfully promotes valid, independent, approved, deterministic evidence', () => {
-    const promo = promoteEvidence(validTestSpec, validReviewPkg, validExecutionResult);
+    const reviewPkg = approvedReview(people, validTestSpec);
+    const request = evidenceApprovalRequest(validTestSpec, reviewPkg, validExecutionResult);
+    const promo = promoteEvidence(
+      validTestSpec,
+      reviewPkg,
+      validExecutionResult,
+      {},
+      {
+        evidenceApprovals: { [validTestSpec.id]: people.approve(request) },
+      },
+    );
     expect(promo.promoted).toBe(true);
     expect(promo.evidence.evidence_id).toMatch(/^EVD-/);
     expect(promo.evidence.trust_level).toBe('E2');

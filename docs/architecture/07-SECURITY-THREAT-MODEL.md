@@ -14,6 +14,8 @@
 - **Zone T2 (Deterministic Local Verification):** `ValidationRunner`, `SecurityReproduction`, `CorrectionVerifier`, `security_scan.js`, `TransactionManager` (`assertNoSymlinkAncestors`, `O_NOFOLLOW`, `fsyncSync`), Rust `tribunal-core` static parsers.
 - **Zone T3 (Governed Commit & Human Authority):** `ControlledWriteService` (`requireSignedApproval: true` + Ed25519/HMAC verification + non-agent `approverId`), human-invoked CLI approvals (`tk learn --approve`).
 
+**Limit of `tk learn --approve`:** the trusted key and approvers come only from `TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY` and `TRIBUNAL_WRITE_APPROVERS`; a key, secret or name list given with the command is refused. This does not protect against someone who can set these variables for the command, or change this program or the files in `.agent/evolution/`. Set them outside the reach of agents, and keep the private key away from the computer that agents work on.
+
 ---
 
 ## 2. Comprehensive Threat Matrix (13 Attack Vectors)

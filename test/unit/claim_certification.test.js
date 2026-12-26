@@ -5,11 +5,24 @@ const crypto = require('crypto');
 const {
   evaluateClaimStates,
   evaluateSkillCertification,
+  evidenceApprovalRequest,
   CLAIM_STATUS,
   CERTIFICATION_LEVELS,
 } = require('../../.agent/scripts/skill_certification_engine');
+const {
+  trustApprovers,
+  approvedReview,
+  skillFolder,
+  verifiedClaim,
+} = require('../helpers/signed_approvals');
 
 describe('Claim-Level Certification Unit Tests', () => {
+  let people;
+  beforeAll(() => {
+    people = trustApprovers('Human QA');
+  });
+  afterAll(() => people.restore());
+
   const skillName = 'api-patterns';
   const skillFile = './.agent/skills/api-patterns/SKILL.md';
   const realHash = crypto
@@ -40,17 +53,18 @@ describe('Claim-Level Certification Unit Tests', () => {
     ];
 
     const reviewPackages = {
-      'TEST-1': {
-        review_decision: 'APPROVED',
-        reviewer: 'Human QA',
-        review_date: new Date().toISOString(),
-        source_evidence: [{ source_hash: realHash }],
-        independence_analysis: {
+      'TEST-1': approvedReview(people, {
+        id: 'TEST-1',
+        skill_id: skillName,
+        claim: claims[0],
+        test_type: 'POSITIVE',
+        evidence_sources: [{ source_hash: realHash }],
+        independence: {
           verified: true,
           expectation_source: 'contract.outputs',
           implementation_source: 'skill.runtime_execution',
         },
-      },
+      }),
       'TEST-2': {
         review_decision: 'REJECTED',
         reviewer: 'Human QA',
@@ -73,6 +87,13 @@ describe('Claim-Level Certification Unit Tests', () => {
       testInventory,
       reviewPackages,
       executionResults,
+      {
+        evidenceApprovals: {
+          'TEST-1': people.approve(
+            evidenceApprovalRequest({}, reviewPackages['TEST-1'], executionResults['TEST-1']),
+          ),
+        },
+      },
     );
 
     expect(claimStates['CLM-1'].status).toBe(CLAIM_STATUS.VERIFIED);
@@ -92,14 +113,18 @@ describe('Claim-Level Certification Unit Tests', () => {
     ];
 
     // Only 2 of 4 verified = 50% coverage -> PARTIAL
+    const folder = skillFolder('sample-skill');
     const claimStates = {
-      'CLM-1': { status: CLAIM_STATUS.VERIFIED },
-      'CLM-2': { status: CLAIM_STATUS.VERIFIED },
+      'CLM-1': verifiedClaim(people, folder, 'sample-skill', 'CLM-1').state,
+      'CLM-2': verifiedClaim(people, folder, 'sample-skill', 'CLM-2').state,
       'CLM-3': { status: CLAIM_STATUS.EXECUTION_FAILED },
       'CLM-4': { status: CLAIM_STATUS.TEST_PENDING },
     };
 
-    const cert = evaluateSkillCertification('sample-skill', claims, claimStates);
+    const cert = evaluateSkillCertification('sample-skill', claims, claimStates, {
+      agentDir: folder.agentDir,
+    });
+    folder.remove();
     expect(cert.coverage).toBe(50);
     expect(cert.status).toBe(CERTIFICATION_LEVELS.PARTIAL);
     expect(cert.behavioral_certified).toBe(false);

@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const logger_1 = require('../utils/logger');
 const { assertWithinRoot } = require('../security/boundary');
+const { getKitAgent } = require('../utils/helpers');
 
 async function cmdGuardrail(flags = {}, argv, quiet = false) {
   if (typeof argv === 'boolean') {
@@ -27,7 +28,7 @@ async function cmdGuardrail(flags = {}, argv, quiet = false) {
     argv = process.argv;
   }
 
-  const projectRoot = flags.path || process.cwd();
+  const projectRoot = path.resolve(flags.path || process.cwd());
   const agentDir = path.join(projectRoot, '.agent');
 
   if (!fs.existsSync(agentDir)) {
@@ -70,9 +71,15 @@ async function cmdGuardrail(flags = {}, argv, quiet = false) {
   // Save manifest for future use
   saveManifest(manifest, projectRoot);
 
+  // The check of the installation comes from this package, not from the files being checked.
+  const kitScripts = path.join(getKitAgent(), 'scripts');
+  const { checkInstallation } = require(path.join(kitScripts, 'integrity_manifest.js'));
+  const { unreadable, summarizeProblems } = require(path.join(kitScripts, 'guardrail_engine.js'));
+  const { profile, problems } = checkInstallation(projectRoot);
+
   // Step 2: Determine files to validate
   const { validate } = require(guardrailScript);
-  const fileArg = extractFileArg(argv);
+  const fileArg = extractFileArg(argv, flags.path);
   const fixMode = flags.write || argv.includes('--fix');
   const jsonMode = argv.includes('--json');
 
@@ -93,7 +100,9 @@ async function cmdGuardrail(flags = {}, argv, quiet = false) {
     filesToCheck.push(resolved);
   } else {
     // Scan all .agent/ markdown files
-    filesToCheck = walkAgentFiles(agentDir);
+    filesToCheck = walkAgentFiles(agentDir, [], (file, error) =>
+      problems.push(unreadable(file, error)),
+    );
   }
 
   if (!quiet) {
@@ -107,7 +116,13 @@ async function cmdGuardrail(flags = {}, argv, quiet = false) {
   const allResults = [];
 
   for (const file of filesToCheck) {
-    const content = fs.readFileSync(file, 'utf8');
+    let content;
+    try {
+      content = fs.readFileSync(file, 'utf8');
+    } catch (error) {
+      problems.push(unreadable(file, error));
+      continue;
+    }
     const result = validate(content, manifest, {
       autoFix: fixMode,
       context: { projectRoot, filePath: file },
@@ -130,11 +145,19 @@ async function cmdGuardrail(flags = {}, argv, quiet = false) {
     }
   }
 
+  if (problems.length > 0) {
+    allResults.unshift(summarizeProblems(problems));
+    totalViolations += problems.length;
+    totalCritical += problems.filter(v => v.severity === 'critical').length;
+  }
+
   // Step 4: Output results
   if (jsonMode) {
     console.log(
       JSON.stringify(
         {
+          verdict: totalCritical > 0 ? 'FAILED' : 'PASSED',
+          profile,
           manifest_summary: {
             agents: manifest.agents.total,
             reviewers: manifest.agents.reviewer_count,
@@ -152,6 +175,8 @@ async function cmdGuardrail(flags = {}, argv, quiet = false) {
         2,
       ),
     );
+    // Not process.exit(): it could cut off long output that is sent to another program.
+    process.exitCode = totalCritical > 0 ? 1 : 0;
     return;
   }
 
@@ -166,6 +191,7 @@ async function cmdGuardrail(flags = {}, argv, quiet = false) {
     `  ${(0, logger_1.c)('cyan', '🛡️')}  ${(0, logger_1.bold)('Guardrail Validation Report')}`,
   );
   console.log(`  ${(0, logger_1.c)('gray', '─'.repeat(40))}`);
+  console.log(`  Profile:      ${(0, logger_1.c)('white', profile)}`);
   console.log(
     `  Agents:       ${(0, logger_1.c)('white', String(manifest.agents.total))} (${manifest.agents.reviewer_count} reviewers)`,
   );
@@ -218,7 +244,7 @@ async function cmdGuardrail(flags = {}, argv, quiet = false) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function extractFileArg(argv) {
+function extractFileArg(argv, projectPath) {
   const raw = argv.slice(2);
   const fileIdx = raw.indexOf('--file');
   if (fileIdx !== -1 && raw[fileIdx + 1]) {
@@ -226,13 +252,13 @@ function extractFileArg(argv) {
   }
   // Also check for positional arg after 'guardrail'
   for (const arg of raw) {
-    if (arg === 'guardrail' || arg.startsWith('--')) continue;
+    if (arg === 'guardrail' || arg === projectPath || arg.startsWith('--')) continue;
     if (fs.existsSync(arg)) return arg;
   }
   return null;
 }
 
-function walkAgentFiles(dir, fileList = []) {
+function walkAgentFiles(dir, fileList, onError) {
   if (!fs.existsSync(dir)) return fileList;
 
   try {
@@ -245,16 +271,16 @@ function walkAgentFiles(dir, fileList = []) {
       try {
         const stat = fs.statSync(fullPath);
         if (stat.isDirectory()) {
-          walkAgentFiles(fullPath, fileList);
+          walkAgentFiles(fullPath, fileList, onError);
         } else if (entry.endsWith('.md') || entry.endsWith('.json')) {
           fileList.push(fullPath);
         }
-      } catch {
-        // Skip
+      } catch (error) {
+        onError(fullPath, error);
       }
     }
-  } catch {
-    // Skip
+  } catch (error) {
+    onError(dir, error);
   }
 
   return fileList;

@@ -40,7 +40,16 @@ function signRemediationApproval({ privateKey, remediation_id, skill_id, candida
 describe('WS-C Wave 2 — Skill Staging, Human Gate, Corpus Consensus & Mutation Isolation', () => {
   const cleanupDirs = [];
 
+  const approvalSettings = ['TRIBUNAL_WRITE_APPROVERS', 'TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY'];
+  const savedSettings = approvalSettings.map(name => process.env[name]);
+
+  beforeEach(() => approvalSettings.forEach(name => delete process.env[name]));
+
   afterEach(() => {
+    approvalSettings.forEach((name, index) => {
+      if (savedSettings[index] === undefined) delete process.env[name];
+      else process.env[name] = savedSettings[index];
+    });
     jest.restoreAllMocks();
     while (cleanupDirs.length > 0) {
       const dir = cleanupDirs.pop();
@@ -244,6 +253,34 @@ Use \`run_command\` cleanly.
     expect(staleAttempt.status).toBe('REJECTED');
     expect(sha256(fs.readFileSync(liveSkillFile, 'utf8'))).toBe(originalHash);
 
+    // The key inside an approval proves nothing: anyone can make one.
+    const toPem = key => key.export({ type: 'spki', format: 'pem' });
+    const attempt = (signed, key = publicKey) => {
+      const result = remediationEngine.applyRemediation('REM-GATE-1', {
+        ...opts,
+        humanApproval: { ...signed, publicKey: toPem(key) },
+      });
+      expect(sha256(fs.readFileSync(liveSkillFile, 'utf8'))).toBe(originalHash);
+      return result;
+    };
+    const sign = (key, approver) =>
+      signRemediationApproval({
+        privateKey: key,
+        remediation_id: 'REM-GATE-1',
+        skill_id: 'demo-remed',
+        candidate_digest: paused.candidate_digest,
+        approver,
+        expires_at: new Date(Date.now() + 60000).toISOString(),
+      });
+    const refused = { status: 'REJECTED', reason: 'INVALID_HUMAN_APPROVAL' };
+    expect(attempt(sign(privateKey, 'human-reviewer'))).toMatchObject(refused); // nothing configured
+    process.env.TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY = toPem(publicKey);
+    expect(attempt(sign(privateKey, 'human-reviewer'))).toMatchObject(refused); // no approvers
+    process.env.TRIBUNAL_WRITE_APPROVERS = 'human-reviewer';
+    const other = crypto.generateKeyPairSync('ed25519');
+    expect(attempt(sign(other.privateKey, 'human-reviewer'), other.publicKey)).toMatchObject(refused);
+    expect(attempt(sign(privateKey, 'someone-else'))).toMatchObject(refused);
+
     // Valid signed human approval applies atomically
     const validSigned = signRemediationApproval({
       privateKey,
@@ -255,7 +292,7 @@ Use \`run_command\` cleanly.
     });
     const applied = remediationEngine.applyRemediation('REM-GATE-1', {
       ...opts,
-      humanApproval: { ...validSigned, publicKey },
+      humanApproval: validSigned,
     });
     expect(applied.status).toBe('APPLIED');
     expect(fs.readFileSync(liveSkillFile, 'utf8')).toContain('verification:');
@@ -294,10 +331,10 @@ cases:
     expect(fs.existsSync(path.join(ws, '.agent', 'history', 'skill-evolution', 'digest-log.json'))).toBe(false);
     expect(fs.existsSync(path.join(ws, '.agent', 'history', 'case-law', 'index.json'))).toBe(false);
 
-    // After --approved, all three persist cleanly
+    // After a person confirms at the terminal, all three persist cleanly
     const consoleSpy2 = jest.spyOn(console, 'log').mockImplementation(() => {});
     const approvedRes = skillEvolution.applyEvolutionCommit(yamlPayload, {
-      args: ['--approved'],
+      confirmedAtTerminal: true,
       isLogMode: true,
       rawTokens: 100,
       deltaTokens: 20,

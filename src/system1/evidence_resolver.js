@@ -32,6 +32,16 @@ const { progressiveContextExpansion } = require('./progressive_context');
 const { safeContainedPath } = require('../utils/path_containment');
 const { extractAstUnits } = require('../context/ast_context_packer');
 const { countTokens } = require('../context/token_accounting');
+const { resolveReviewerSpec } = require('../execution/reviewer_registry');
+
+function getPresentName(reviewerId, repoRoot) {
+  try {
+    return resolveReviewerSpec(reviewerId, repoRoot).id;
+  } catch {
+    // The executor refuses this reviewer with its own message.
+    return reviewerId;
+  }
+}
 
 /**
  * Redacts common sensitive patterns from source snippets.
@@ -494,7 +504,11 @@ async function executeWithEvidenceRequests({
     maxExpansionRounds: effectiveMaxRounds,
   });
 
-  let reviewersToRun = [...selectedReviewers];
+  // Results come back under the present name of a reviewer. Two names of one reviewer are one.
+  const reviewerIds = [
+    ...new Set(selectedReviewers.map(name => getPresentName(name, effectiveRepoRoot))),
+  ];
+  let reviewersToRun = [...reviewerIds];
   const reviewerResultsMap = {};
   const allRequests = [];
 
@@ -652,8 +666,10 @@ async function executeWithEvidenceRequests({
     currentRound++;
   }
 
-  // Construct final ordered results strictly preserving original selectedReviewers order
-  const finalResults = selectedReviewers.map(rId => reviewerResultsMap[rId]).filter(Boolean);
+  // In the order of selectedReviewers. A result under any other name is kept too, never dropped.
+  const finalResults = [...new Set([...reviewerIds, ...Object.keys(reviewerResultsMap)])]
+    .map(rId => reviewerResultsMap[rId])
+    .filter(Boolean);
 
   return {
     reviewRunId: runCorrelationId,

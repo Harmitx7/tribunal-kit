@@ -277,8 +277,9 @@ function classifyRepeatability(executionResults) {
 // ─── Full Pipeline ──────────────────────────────────────────────────────────
 function acquireEvidenceForSkill(skillName, options = {}) {
   const agentDir = options.agentDir ? path.resolve(options.agentDir) : path.join(__dirname, '..');
-  const runExecutor =
-    typeof options.executor === 'function' ? options.executor : executeSandboxed;
+  // executeSandboxed runs nothing, and a caller's executor speaks for itself. Neither is proof.
+  const callerExecutes = typeof options.executor === 'function';
+  const runExecutor = callerExecutes ? options.executor : executeSandboxed;
   const skills = loadSkills(agentDir, { noCache: Boolean(options.agentDir) });
   const rawSkill = skills.find(s => s.name === skillName);
   if (!rawSkill) return { skill: skillName, status: 'NOT_FOUND' };
@@ -407,22 +408,16 @@ function acquireEvidenceForSkill(skillName, options = {}) {
   // Step 6: Determine certification
   const allDeterministic = scenarioResults.every(r => r.repeatability === 'DETERMINISTIC');
   const allPassed = scenarioResults.every(r => r.comparison === 'PASS');
-  const verifiedScenarios = scenarioResults.filter(
+  const matchingScenarios = scenarioResults.filter(
     r => r.comparison === 'PASS' && r.repeatability === 'DETERMINISTIC',
   );
 
-  // Calculate coverage
-  const coverage =
-    independentScenarios.length > 0
-      ? Math.round((verifiedScenarios.length / independentScenarios.length) * 100)
-      : 0;
+  const executionProvenance = callerExecutes ? 'CALLER_SUPPLIED' : 'SIMULATED';
+  // This function made these results itself, so it cannot certify them: a person has to.
+  const allMatch = allPassed && allDeterministic && matchingScenarios.length > 0;
 
   let finalState;
-  if (allPassed && allDeterministic && verifiedScenarios.length > 0) {
-    const t8 = transition(certState, 'CERTIFIED');
-    finalState = t8.success ? 'CERTIFIED' : 'FAILED';
-  } else if (verifiedScenarios.length > 0) {
-    // Partial repeatability routes to settled AWAITING_VALIDATION (HUMAN_REQUIRED)
+  if (matchingScenarios.length > 0) {
     const t8 = transition(certState, 'AWAITING_VALIDATION');
     finalState = t8.success ? 'AWAITING_VALIDATION' : 'FAILED';
   } else {
@@ -436,34 +431,36 @@ function acquireEvidenceForSkill(skillName, options = {}) {
     classification: classification.class,
     evidence_count: evidenceSources.length,
     scenario_count: independentScenarios.length,
-    verified_scenarios: verifiedScenarios.length,
+    execution_provenance: executionProvenance,
+    matching_scenarios: matchingScenarios.length,
+    verified_scenarios: 0,
     failed_scenarios: scenarioResults.filter(r => r.comparison === 'FAIL').length,
     repeatability: allDeterministic ? 'DETERMINISTIC' : 'MIXED',
-    coverage,
-    sandbox_status: 'CLEAN',
+    coverage: 0,
+    sandbox_status: 'NOT_VERIFIED',
+    ...(finalState === 'AWAITING_VALIDATION' && {
+      reason: 'The results have no verified human approval',
+      review_package: createReviewPackage(skillName, expectations, {
+        execution_provenance: executionProvenance,
+        scenario_results: scenarioResults,
+      }),
+    }),
     certification: {
       structural: { status: 'CERTIFIED' },
       behavioral: {
         status:
-          finalState === 'CERTIFIED'
-            ? 'VERIFIED'
-            : coverage > 0
-              ? 'PARTIAL_HUMAN_REQUIRED'
-              : 'UNPROVABLE',
-        coverage,
-        verified_behaviors: verifiedScenarios.map(s => s.scenario_id),
-        unverified_behaviors: scenarioResults
-          .filter(r => r.comparison !== 'PASS' || r.repeatability !== 'DETERMINISTIC')
-          .map(s => s.scenario_id),
+          finalState !== 'AWAITING_VALIDATION'
+            ? 'UNPROVABLE'
+            : allMatch
+              ? 'UNVERIFIED'
+              : 'PARTIAL_HUMAN_REQUIRED',
+        coverage: 0,
+        verified_behaviors: [],
+        unverified_behaviors: scenarioResults.map(s => s.scenario_id),
       },
-      safety: { status: 'CERTIFIED' },
+      safety: { status: 'UNVERIFIED' },
       overall: {
-        status:
-          finalState === 'CERTIFIED'
-            ? 'BEHAVIORALLY_CERTIFIED'
-            : finalState === 'AWAITING_VALIDATION'
-              ? 'HUMAN_REQUIRED'
-              : 'UNPROVABLE',
+        status: finalState === 'AWAITING_VALIDATION' ? 'HUMAN_REQUIRED' : 'UNPROVABLE',
       },
     },
     scenario_results: scenarioResults,

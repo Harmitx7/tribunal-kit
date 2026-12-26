@@ -78,6 +78,7 @@ fn is_duplicate(content: &str, file_text: &str, threshold: f64) -> bool {
     false
 }
 
+#[cfg(test)]
 pub fn optimize_skill_step(skill_path: &str, edits_json: &str, budget: u32) -> Result<String> {
     optimize_skill_step_with_cwd(skill_path, edits_json, budget, None)
 }
@@ -122,9 +123,7 @@ pub fn optimize_skill_step_with_cwd(
     };
     let verified_path = crate::commands::security::assert_within_root(&skills_root, &skill_target)?;
     if verified_path == skills_root || verified_path.is_dir() {
-        anyhow::bail!(
-            "Path security violation: Skill target must be a file inside .agent/skills"
-        );
+        anyhow::bail!("Path security violation: Skill target must be a file inside .agent/skills");
     }
     crate::commands::security::assert_no_symlink(&verified_path)?;
     let path = verified_path.as_path();

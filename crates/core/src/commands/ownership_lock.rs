@@ -70,6 +70,7 @@ impl OwnershipLockGuard {
         Ok(matches!(outcome, ReleaseOutcome::Released))
     }
 
+    #[cfg(test)]
     pub fn refresh(&mut self) -> Result<LockOwnerRecord> {
         if self.released {
             bail!(
@@ -77,8 +78,8 @@ impl OwnershipLockGuard {
                 self.lock_path.display()
             );
         }
-        let rec_owner = acquire_recovery_lock_spin(&self.recovery_lock_path, 1_000)?
-            .ok_or_else(|| {
+        let rec_owner =
+            acquire_recovery_lock_spin(&self.recovery_lock_path, 1_000)?.ok_or_else(|| {
                 anyhow::anyhow!(
                     "Failed to acquire recovery lock to refresh {}",
                     self.lock_path.display()
@@ -140,13 +141,16 @@ impl OwnershipLockGuard {
             }
             Ok(updated)
         })();
-        let _ = release_recovery_lock_only(&self.recovery_lock_path, &rec_owner);
+        release_recovery_lock_only(&self.recovery_lock_path, &rec_owner);
         res
     }
 
     pub fn assert_held(&self) -> Result<()> {
         if self.released {
-            bail!("Ownership lock already released at {}", self.lock_path.display());
+            bail!(
+                "Ownership lock already released at {}",
+                self.lock_path.display()
+            );
         }
         assert_lock_held(&self.lock_path, &self.owner)
     }
@@ -282,7 +286,11 @@ mod win_proc {
     #[link(name = "kernel32")]
     extern "system" {
         pub fn GetCurrentProcess() -> isize;
-        pub fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> isize;
+        pub fn OpenProcess(
+            dw_desired_access: u32,
+            b_inherit_handle: i32,
+            dw_process_id: u32,
+        ) -> isize;
         pub fn GetProcessTimes(
             h_process: isize,
             lp_creation_time: *mut FileTime,
@@ -303,6 +311,9 @@ mod win_proc {
     }
 }
 
+// Every platform matches on all variants, but only Windows can observe `AccessDenied`
+// and Linux never reports `Unknown`.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, PartialEq, Eq)]
 pub enum PidLiveness {
     Alive,
@@ -329,11 +340,8 @@ pub fn check_pid_alive(pid: u32) -> PidLiveness {
                 let first_err = win_proc::GetLastError();
                 if first_err == win_proc::ERROR_ACCESS_DENIED {
                     has_sync = false;
-                    handle = win_proc::OpenProcess(
-                        win_proc::PROCESS_QUERY_LIMITED_INFORMATION,
-                        0,
-                        pid,
-                    );
+                    handle =
+                        win_proc::OpenProcess(win_proc::PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
                 }
             }
             if handle == 0 {
@@ -382,7 +390,10 @@ pub fn check_pid_alive(pid: u32) -> PidLiveness {
             .args(["-p", &pid.to_string(), "-o", "pid="])
             .output();
         match output {
-            Ok(out) if out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().is_empty() => {
+            Ok(out)
+                if out.status.success()
+                    && !String::from_utf8_lossy(&out.stdout).trim().is_empty() =>
+            {
                 PidLiveness::Alive
             }
             Ok(_) => PidLiveness::Dead,
@@ -402,7 +413,10 @@ pub fn inspect_proc_start_time(pid: u32) -> Option<String> {
         if handle == 0 {
             return None;
         }
-        let mut create = win_proc::FileTime { dw_low_date_time: 0, dw_high_date_time: 0 };
+        let mut create = win_proc::FileTime {
+            dw_low_date_time: 0,
+            dw_high_date_time: 0,
+        };
         let mut exit = create;
         let mut kernel = create;
         let mut user = create;
@@ -440,7 +454,11 @@ pub fn inspect_proc_start_time(pid: u32) -> Option<String> {
             return None;
         }
         let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if s.is_empty() { None } else { Some(s) }
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
     }
 }
 
@@ -536,8 +554,13 @@ enum ReadLockState {
     Absent,
     Symlink,
     TransientContention,
-    EmptyOrCorrupt { mtime_ms: u64 },
-    Valid { record: LockOwnerRecord, mtime_ms: u64 },
+    EmptyOrCorrupt {
+        mtime_ms: u64,
+    },
+    Valid {
+        record: LockOwnerRecord,
+        mtime_ms: u64,
+    },
 }
 
 fn metadata_mtime_ms(meta: &fs::Metadata) -> u64 {
@@ -570,9 +593,10 @@ fn read_lock_state(lock_path: &Path) -> Result<ReadLockState> {
         return Ok(ReadLockState::EmptyOrCorrupt { mtime_ms });
     }
     match serde_json::from_str::<LockOwnerRecord>(trimmed) {
-        Ok(rec) if !rec.nonce.is_empty() && rec.pid > 0 => {
-            Ok(ReadLockState::Valid { record: rec, mtime_ms })
-        }
+        Ok(rec) if !rec.nonce.is_empty() && rec.pid > 0 => Ok(ReadLockState::Valid {
+            record: rec,
+            mtime_ms,
+        }),
         _ => Ok(ReadLockState::EmptyOrCorrupt { mtime_ms }),
     }
 }
@@ -608,7 +632,11 @@ fn evaluate_lock_liveness(state: &ReadLockState, default_ttl_ms: u64) -> Livenes
             }
         }
         ReadLockState::Valid { record, mtime_ms } => {
-            let eff_ttl = if record.ttl_ms > 0 { record.ttl_ms } else { default_ttl_ms };
+            let eff_ttl = if record.ttl_ms > 0 {
+                record.ttl_ms
+            } else {
+                default_ttl_ms
+            };
             let last_beat = if record.heartbeat_ms > 0 {
                 record.heartbeat_ms
             } else if record.acquired_at_ms > 0 {
@@ -652,7 +680,9 @@ fn evaluate_lock_liveness(state: &ReadLockState, default_ttl_ms: u64) -> Livenes
                         None => LivenessVerdict::AliveUnverified,
                     }
                 }
-                PidLiveness::AccessDenied | PidLiveness::Unknown => LivenessVerdict::AliveUnverified,
+                PidLiveness::AccessDenied | PidLiveness::Unknown => {
+                    LivenessVerdict::AliveUnverified
+                }
             }
         }
     }
@@ -904,10 +934,9 @@ fn unlink_stale_reclaim_safely(reclaim_path: &Path, stale_state: &ReadLockState)
     let res = (|| -> Result<bool> {
         let cur = read_lock_state(reclaim_path)?;
         let same_stale = match (stale_state, &cur) {
-            (
-                ReadLockState::Valid { record: a, .. },
-                ReadLockState::Valid { record: b, .. },
-            ) => a.nonce == b.nonce && a.generation == b.generation,
+            (ReadLockState::Valid { record: a, .. }, ReadLockState::Valid { record: b, .. }) => {
+                a.nonce == b.nonce && a.generation == b.generation
+            }
             (
                 ReadLockState::EmptyOrCorrupt { mtime_ms: a },
                 ReadLockState::EmptyOrCorrupt { mtime_ms: b },
@@ -1145,8 +1174,11 @@ fn try_acquire_recovery_lock_with_min_gen(
             _ => 1,
         };
         let target_next_gen = (state_gen + 1).max(min_gen);
-        let reclaim_path =
-            PathBuf::from(format!("{}.reclaim.{}", recovery_lock_path.display(), claim_tag));
+        let reclaim_path = PathBuf::from(format!(
+            "{}.reclaim.{}",
+            recovery_lock_path.display(),
+            claim_tag
+        ));
         let reclaim_owner = build_owner_record("recovery-reclaim", 5_000, target_next_gen);
         match try_create_exclusive_lock(&reclaim_path, &reclaim_owner) {
             Ok(()) => {}
@@ -1283,7 +1315,11 @@ fn release_if_owner(
     mono_elapsed: Duration,
     expected_ino_dev: Option<(u64, u64)>,
 ) -> Result<ReleaseOutcome> {
-    let eff_ttl = if expected.ttl_ms > 0 { expected.ttl_ms } else { DEFAULT_TTL_MS };
+    let eff_ttl = if expected.ttl_ms > 0 {
+        expected.ttl_ms
+    } else {
+        DEFAULT_TTL_MS
+    };
     let last_beat = if expected.heartbeat_ms > 0 {
         expected.heartbeat_ms
     } else {
@@ -1359,19 +1395,17 @@ pub fn acquire_ownership_lock(
     loop {
         attempt += 1;
         check_no_symlink_target_and_parent(lock_path)?;
-        let candidate = build_owner_record(operation, eff_ttl, max_observed_gen.max(0) + 1);
+        let candidate = build_owner_record(operation, eff_ttl, max_observed_gen + 1);
 
         let mut transient_perm_err: Option<std::io::Error> = None;
         match try_create_exclusive_lock(lock_path, &candidate) {
             Ok(()) => {
                 let now_mono = Instant::now();
                 #[cfg(unix)]
-                let ino_dev = fs::symlink_metadata(lock_path)
-                    .ok()
-                    .map(|m| {
-                        use std::os::unix::fs::MetadataExt;
-                        (m.dev(), m.ino())
-                    });
+                let ino_dev = fs::symlink_metadata(lock_path).ok().map(|m| {
+                    use std::os::unix::fs::MetadataExt;
+                    (m.dev(), m.ino())
+                });
                 return Ok(OwnershipLockGuard {
                     lock_path: lock_path.to_path_buf(),
                     recovery_lock_path,
@@ -1401,7 +1435,10 @@ pub fn acquire_ownership_lock(
 
         let current_state = read_lock_state(lock_path)?;
         if matches!(current_state, ReadLockState::Symlink) {
-            bail!("Security Violation: Symlink detected at lock path {}", lock_path.display());
+            bail!(
+                "Security Violation: Symlink detected at lock path {}",
+                lock_path.display()
+            );
         }
         if matches!(current_state, ReadLockState::Absent) {
             continue;
@@ -1449,7 +1486,9 @@ pub fn acquire_ownership_lock(
                     )
                 {
                     let prev_gen = match &recheck {
-                        ReadLockState::Valid { record, .. } => record.generation.max(max_observed_gen),
+                        ReadLockState::Valid { record, .. } => {
+                            record.generation.max(max_observed_gen)
+                        }
                         _ => max_observed_gen.max(1),
                     };
                     max_observed_gen = prev_gen;
@@ -1485,12 +1524,10 @@ pub fn acquire_ownership_lock(
                     if matches!(create_res, Some(Ok(()))) {
                         let now_mono = Instant::now();
                         #[cfg(unix)]
-                        let ino_dev = fs::symlink_metadata(lock_path)
-                            .ok()
-                            .map(|m| {
-                                use std::os::unix::fs::MetadataExt;
-                                (m.dev(), m.ino())
-                            });
+                        let ino_dev = fs::symlink_metadata(lock_path).ok().map(|m| {
+                            use std::os::unix::fs::MetadataExt;
+                            (m.dev(), m.ino())
+                        });
                         return Ok(OwnershipLockGuard {
                             lock_path: lock_path.to_path_buf(),
                             recovery_lock_path,
@@ -1650,7 +1687,9 @@ mod tests {
         fs::write(&lock_path, serde_json::to_string_pretty(&holder).unwrap()).unwrap();
 
         let err = acquire_ownership_lock(&lock_path, 50, 100, "contender").unwrap_err();
-        assert!(err.to_string().contains("live holder process still owns lock"));
+        assert!(err
+            .to_string()
+            .contains("live holder process still owns lock"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1693,7 +1732,11 @@ mod tests {
         let mut dead_main = build_owner_record("dead-main", 50, 3);
         dead_main.pid = 999_999_998;
         dead_main.heartbeat_ms = now_ms().saturating_sub(10_000);
-        fs::write(&lock_path, serde_json::to_string_pretty(&dead_main).unwrap()).unwrap();
+        fs::write(
+            &lock_path,
+            serde_json::to_string_pretty(&dead_main).unwrap(),
+        )
+        .unwrap();
 
         let mut dead_rec = build_owner_record("dead-rec", 50, 2);
         dead_rec.pid = 999_999_997;
@@ -1717,7 +1760,11 @@ mod tests {
         let mut dead_rec = build_owner_record("stale-lock-recovery", 50, 2);
         dead_rec.pid = 999_999_996;
         dead_rec.heartbeat_ms = now_ms().saturating_sub(10_000);
-        fs::write(&guard.recovery_lock_path, serde_json::to_string_pretty(&dead_rec).unwrap()).unwrap();
+        fs::write(
+            &guard.recovery_lock_path,
+            serde_json::to_string_pretty(&dead_rec).unwrap(),
+        )
+        .unwrap();
 
         let outcome = release_if_owner(
             &guard.lock_path,
@@ -1740,7 +1787,11 @@ mod tests {
         let lock_path = dir.join("race.lock");
         let old_owner = build_owner_record("old", 10_000, 1);
         let new_owner = build_owner_record("new", 10_000, 2);
-        fs::write(&lock_path, serde_json::to_string_pretty(&new_owner).unwrap()).unwrap();
+        fs::write(
+            &lock_path,
+            serde_json::to_string_pretty(&new_owner).unwrap(),
+        )
+        .unwrap();
 
         let expected = ExpectedLockTarget::Owner {
             owner: &old_owner,
@@ -1762,9 +1813,14 @@ mod tests {
         dead_rec.heartbeat_ms = now_ms().saturating_sub(10_000);
         fs::write(&rec_path, serde_json::to_string_pretty(&dead_rec).unwrap()).unwrap();
 
-        let reclaim_path = PathBuf::from(format!("{}.reclaim.{}", rec_path.display(), dead_rec.nonce));
+        let reclaim_path =
+            PathBuf::from(format!("{}.reclaim.{}", rec_path.display(), dead_rec.nonce));
         let fresh_reclaim = build_owner_record("recovery-reclaim", 10_000, 6);
-        fs::write(&reclaim_path, serde_json::to_string_pretty(&fresh_reclaim).unwrap()).unwrap();
+        fs::write(
+            &reclaim_path,
+            serde_json::to_string_pretty(&fresh_reclaim).unwrap(),
+        )
+        .unwrap();
 
         let stale_expected = ReadLockState::Valid {
             record: build_owner_record("stale-other", 50, 1),

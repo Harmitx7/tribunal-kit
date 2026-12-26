@@ -12,7 +12,7 @@ describe('ValidationRunner', () => {
 
   it('fails closed when validationId is unknown (allowlist enforcement)', async () => {
     const result = await runner.run('arbitrary_malicious_command');
-    expect(result.status).toBe('CRASHED');
+    expect(result.status).toBe('UNSUPPORTED');
     expect(result.stderr).toContain('Unknown validation ID');
   });
 
@@ -35,14 +35,14 @@ describe('ValidationRunner', () => {
     });
 
     const result = await runner.run('test_echo');
-    expect(result.status).toBe('CRASHED');
+    expect(result.status).toBe('ERROR');
     expect(result.stderr).toContain('Path traversal detected');
   });
 
   it('rejects sibling directories sharing the workspace prefix', async () => {
     const sibling = new ValidationRunner({ workspaceRoot: `${process.cwd()}-other` });
     const result = await sibling.run('test_echo');
-    expect(result.status).toBe('CRASHED');
+    expect(result.status).toBe('ERROR');
     expect(result.stderr).toContain('Path traversal');
   });
 

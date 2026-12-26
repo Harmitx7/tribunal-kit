@@ -21,6 +21,7 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -29,12 +30,7 @@ const readline = require('readline');
 // ── Colours ──────────────────────────────────────────────────────────────────
 const { GREEN, YELLOW, CYAN, RED, BOLD, DIM, RESET } = require('./_colors');
 
-let ownershipLockLib = null;
-try {
-  ownershipLockLib = require('../../src/utils/ownership_lock');
-} catch {
-  ownershipLockLib = null;
-}
+const ownershipLockLib = requireKit('src/utils/ownership_lock');
 
 // ── Shared Utilities ──────────────────────────────────────────────────────────
 const { findAgentDir, assertWithinRoot } = require('./_utils');

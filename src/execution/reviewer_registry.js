@@ -169,7 +169,7 @@ function resolveReviewerSpec(reviewerId, repoRoot = process.cwd(), options = {})
   }
 
   // 3. Fall back to builtin catalog
-  if (BUILTIN_CATALOG[normId]) {
+  if (Object.hasOwn(BUILTIN_CATALOG, normId)) {
     return {
       id: normId,
       name: BUILTIN_CATALOG[normId].name,

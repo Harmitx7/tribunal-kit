@@ -8,15 +8,18 @@
  *   - Tier 0 & Tier 1: Always BYPASS Socratic Gate (0 blocking questions).
  *   - Tier 2: Bypass UNLESS Ambiguity Score > 0.5 or explicit ambiguities are present.
  *   - Tier 3: Trigger Socratic Gate unless explicitly overridden with --no-gate or --express.
+ *   - Skipping the gate is not approval. This script cannot verify a human, so it never says it did.
  */
 
 'use strict';
 
 const { parseArgs } = require('./_utils');
 
+const GATE_SKIPPED = 'Gate skipped by an override flag (no human approval was verified)';
+
 /**
  * Evaluates whether the Socratic Gate should be engaged.
- * @param {Object} opts - Options { tier, ambiguityScore, flags, task, humanApprovalToken }
+ * @param {Object} opts - Options { tier, ambiguityScore, flags, task }
  * @returns {Object} { shouldBlock, reason }
  */
 function evaluateSocraticGate(opts = {}) {
@@ -33,17 +36,8 @@ function evaluateSocraticGate(opts = {}) {
   const ambiguityScore = typeof opts.ambiguityScore === 'number' ? opts.ambiguityScore : 0.2;
   const flags = opts.flags || {};
 
-  // For Tier 3: Authenticated token or single explicit user override flag
+  // For Tier 3: only a single explicit override flag. Approval text proves nothing and is ignored.
   if (tier === 3) {
-    const humanApprovalToken =
-      opts.humanApprovalToken || flags.humanApprovalToken || flags.token || flags['approval-token'];
-    if (
-      humanApprovalToken &&
-      typeof humanApprovalToken === 'string' &&
-      humanApprovalToken.startsWith('HUMAN-APPROVED-')
-    ) {
-      return { shouldBlock: false, reason: 'Authenticated human approval token verified' };
-    }
     // Block unauthenticated bulk force overrides on Tier 3
     if (flags.force || (flags['no-gate'] && flags.express)) {
       return {
@@ -52,14 +46,14 @@ function evaluateSocraticGate(opts = {}) {
       };
     }
     if (flags['no-gate'] || flags.express) {
-      return { shouldBlock: false, reason: 'Explicit user override (--no-gate / --express)' };
+      return { shouldBlock: false, reason: GATE_SKIPPED };
     }
     return { shouldBlock: true, reason: 'Tier 3 Full Gauntlet (high risk / architectural change)' };
   }
 
   // For Tier 0, 1, 2, user overrides may apply
   if (flags['no-gate'] || flags.express || flags.force) {
-    return { shouldBlock: false, reason: 'Explicit user override (--no-gate / --express)' };
+    return { shouldBlock: false, reason: GATE_SKIPPED };
   }
 
   if (tier === 0) {
@@ -115,7 +109,6 @@ if (require.main === module) {
       tier: Number.isNaN(tierParsed) ? -1 : tierParsed,
       ambiguityScore: flags.ambiguity ? parseFloat(flags.ambiguity) : 0.2,
       flags,
-      humanApprovalToken: flags.token || flags['approval-token'],
     });
     console.log(JSON.stringify(result, null, 2));
   } catch (err) {

@@ -14,6 +14,14 @@ const logger_1 = require('../utils/logger');
 const fs_2 = require('../utils/fs');
 const helpers_1 = require('../utils/helpers');
 const hasher_1 = require('../utils/hasher');
+const { assertContainedPath } = require('../utils/path_containment');
+const { overwriteBridges, resolveBridgePath } = require('../utils/bridge_files');
+const { RUNTIME_RELATIVE_PATH, buildRuntimePayload } = require('../utils/runtime_payload');
+const {
+  PROFILE_FILE,
+  INCOMPLETE_MARKER,
+  describePayload,
+} = require('../../.agent/scripts/integrity_manifest');
 
 const COPY_HASH_CONCURRENCY = 32;
 const MAX_PAYLOAD_DEPTH = 20;
@@ -172,7 +180,7 @@ function createPayloadFilter(agentSrc, isMinimal = false) {
  * Single-walk filtered copy + SHA-256 manifest hashing with bounded concurrency.
  * Reads each payload file once into memory, computes SHA-256, and writes destination.
  */
-async function copyAndHashPayload(agentSrc, agentDest, filter) {
+async function copyAndHashPayload(agentSrc, agentDest, filter, generatedFiles = {}) {
   /** @type {Record<string, string>} */
   const manifest = {};
   const counts = {
@@ -245,13 +253,20 @@ async function copyAndHashPayload(agentSrc, agentDest, filter) {
   }
 
   await walk(agentSrc, agentDest, 0);
+  for (const [rel, content] of Object.entries(generatedFiles)) {
+    const destPath = path_1.default.join(agentDest, rel);
+    await fs_1.default.promises.mkdir(path_1.default.dirname(destPath), { recursive: true });
+    await fs_1.default.promises.writeFile(destPath, content);
+    manifest[rel] = crypto_1.default.createHash('sha256').update(content).digest('hex');
+    counts.copied++;
+  }
   return { manifest, counts };
 }
 
 /**
  * Single-walk source manifest & file path collector for incremental `--force` updates.
  */
-async function collectAndHashSource(agentSrc, filter) {
+async function collectAndHashSource(agentSrc, filter, generatedFiles = {}) {
   /** @type {Record<string, string>} */
   const manifest = {};
   const filesByRel = new Map();
@@ -297,6 +312,10 @@ async function collectAndHashSource(agentSrc, filter) {
   }
 
   await walk(agentSrc, 0);
+  for (const [rel, content] of Object.entries(generatedFiles)) {
+    manifest[rel] = crypto_1.default.createHash('sha256').update(content).digest('hex');
+    filesByRel.set(rel, content);
+  }
   return { manifest, filesByRel };
 }
 
@@ -316,12 +335,55 @@ async function copyChangedFiles(filesToCopy, filesByRel, agentDest) {
           await fs_1.default.promises.mkdir(destDir, { recursive: true });
           createdDirs.add(destDir);
         }
-        await fs_1.default.promises.copyFile(srcPath, destPath);
+        if (Buffer.isBuffer(srcPath)) await fs_1.default.promises.writeFile(destPath, srcPath);
+        else await fs_1.default.promises.copyFile(srcPath, destPath);
         copied++;
       }),
     );
   }
   return copied;
+}
+
+/**
+ * Find update targets that must not be backed up, overwritten or deleted.
+ * Removed paths come from the project's own .manifest.json, so they are untrusted.
+ *
+ * @returns {string[]} the unsafe relative paths
+ */
+function findUnsafeUpdateTargets(agentDest, relativePaths) {
+  const isSafe = (rel, hasExpectedType) => {
+    try {
+      const { resolvedPath, isExisting } = assertContainedPath(rel, agentDest);
+      return !isExisting || hasExpectedType(fs_1.default.statSync(resolvedPath));
+    } catch {
+      return false;
+    }
+  };
+  const unsafe = relativePaths.filter(rel => !isSafe(rel, stat => stat.isFile()));
+  // The update itself also writes to these.
+  if (!isSafe('.manifest.json', stat => stat.isFile())) unsafe.unshift('.manifest.json');
+  if (!isSafe(INCOMPLETE_MARKER, stat => stat.isFile())) unsafe.unshift(INCOMPLETE_MARKER);
+  for (const rel of ['.backups', 'history/case-law/cases', 'history/skill-evolution']) {
+    if (!isSafe(rel, stat => stat.isDirectory())) unsafe.unshift(rel);
+  }
+  return unsafe;
+}
+
+/**
+ * A linked .agent/ may point at a folder that belongs to something else. It is accepted only
+ * if it stays inside the project.
+ */
+function isAgentDirContained(targetDir) {
+  const isLink = fs_1.default
+    .lstatSync(path_1.default.join(targetDir, '.agent'), { throwIfNoEntry: false })
+    ?.isSymbolicLink();
+  if (!isLink) return true;
+  try {
+    assertContainedPath('.agent', targetDir);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function cmdInit(flags, quiet = false) {
@@ -356,17 +418,48 @@ async function cmdInit(flags, quiet = false) {
   // ────────────────────────────────────────────────────────
   const isMinimal = flags.minimal || false;
   const payloadFilter = createPayloadFilter(agentSrc, isMinimal);
+  // Built before anything is written, so a broken package cannot leave a partial install.
+  const generatedFiles = {
+    [RUNTIME_RELATIVE_PATH]: buildRuntimePayload(),
+    // Scripts are CommonJS, also in projects with "type": "module".
+    'package.json': Buffer.from('{ "type": "commonjs" }\n'),
+    // Tells the guardrail what this installation must contain. One line, so that no tool
+    // changes its line endings.
+    [PROFILE_FILE]: Buffer.from(
+      JSON.stringify(
+        describePayload(agentSrc, isMinimal ? 'minimal' : 'standard', pkg.version, (kind, name) =>
+          payloadFilter(
+            kind === 'agents' ? `${name}.md` : name,
+            path_1.default.join(agentSrc, kind),
+            kind === 'skills',
+          ),
+        ),
+      ),
+    ),
+  };
+  const incompleteMarker = path_1.default.join(agentDest, INCOMPLETE_MARKER);
 
   let diff = null;
   let incremental = false;
   let precomputedManifest = null;
   let sourceFilesByRel = null;
 
+  if (!isAgentDirContained(targetDir)) {
+    (0, logger_1.err)('Refused: .agent/ is a link that leaves this project. Nothing was changed.');
+    process.exit(1);
+  }
+
   if (!dryRun && fs_1.default.existsSync(agentDest) && flags.force) {
     const oldManifest = (0, hasher_1.readManifest)(agentDest);
-    const collected = await collectAndHashSource(agentSrc, payloadFilter);
+    const collected = await collectAndHashSource(agentSrc, payloadFilter, generatedFiles);
     precomputedManifest = collected.manifest;
     sourceFilesByRel = collected.filesByRel;
+
+    if (!oldManifest && fs_1.default.existsSync(path_1.default.join(agentDest, '.manifest.json'))) {
+      (0, logger_1.warn)(
+        '.agent/.manifest.json is not a valid manifest. Files from older versions will be left in place.',
+      );
+    }
 
     if (oldManifest) {
       diff = (0, hasher_1.diffManifests)(oldManifest, precomputedManifest);
@@ -410,6 +503,21 @@ async function cmdInit(flags, quiet = false) {
       }
     }
 
+    // Check every path before the first write so a refused update changes nothing.
+    const unsafeTargets = findUnsafeUpdateTargets(agentDest, [
+      ...diff.removed,
+      ...diff.changed,
+      ...diff.added,
+    ]);
+    if (unsafeTargets.length > 0) {
+      (0, logger_1.err)('Update refused: these paths are not regular files inside .agent/:');
+      for (const rel of unsafeTargets.slice(0, 10)) (0, logger_1.err)(`  ${JSON.stringify(rel)}`);
+      (0, logger_1.err)(
+        'Nothing was changed. Check .agent/.manifest.json and any links inside .agent/, then try again.',
+      );
+      process.exit(1);
+    }
+
     incremental = true;
 
     const addCount = diff.added.length;
@@ -440,7 +548,13 @@ async function cmdInit(flags, quiet = false) {
       (0, logger_1.log)(`    Syncing: [${bar}] ${totalChanges} files`);
     }
 
-    const toBackup = [...diff.changed, ...diff.removed];
+    fs_1.default.writeFileSync(incompleteMarker, '');
+    // An "added" path is new in the kit, but the user may already have a file there.
+    const toBackup = [
+      ...diff.added.filter(file => fs_1.default.existsSync(path_1.default.join(agentDest, file))),
+      ...diff.changed,
+      ...diff.removed,
+    ];
     if (toBackup.length > 0) {
       const backupDir = path_1.default.join(agentDest, '.backups', `backup-${Date.now()}`);
       fs_1.default.mkdirSync(backupDir, { recursive: true });
@@ -495,10 +609,14 @@ async function cmdInit(flags, quiet = false) {
     const evoDir = path_1.default.join(agentDest, 'history', 'skill-evolution');
     fs_1.default.mkdirSync(caseDir, { recursive: true });
     fs_1.default.mkdirSync(evoDir, { recursive: true });
+    fs_1.default.writeFileSync(incompleteMarker, '');
     const gkCase = path_1.default.join(caseDir, '.gitkeep');
     const gkEvo = path_1.default.join(evoDir, '.gitkeep');
-    if (!fs_1.default.existsSync(gkCase)) fs_1.default.writeFileSync(gkCase, '');
-    if (!fs_1.default.existsSync(gkEvo)) fs_1.default.writeFileSync(gkEvo, '');
+    for (const file of [gkCase, gkEvo]) {
+      if (!fs_1.default.lstatSync(file, { throwIfNoEntry: false })) {
+        fs_1.default.writeFileSync(file, '', { flag: 'wx' });
+      }
+    }
   }
 
   if (isMinimal) {
@@ -517,7 +635,8 @@ async function cmdInit(flags, quiet = false) {
     let summaryCounts = null;
 
     if (dryRun) {
-      copied = await (0, fs_2.countDir)(agentSrc, payloadFilter);
+      copied =
+        (await (0, fs_2.countDir)(agentSrc, payloadFilter)) + Object.keys(generatedFiles).length;
       (0, logger_1.dbg)(`Total source files: ${copied}`);
       (0, logger_1.log)(
         `  ${(0, logger_1.c)('gray', '▸')} Scanning ${(0, logger_1.c)('white', String(copied))} files  ${(0, logger_1.c)('gray', '→')}  ${(0, logger_1.c)('gray', agentDest)}`,
@@ -529,7 +648,7 @@ async function cmdInit(flags, quiet = false) {
         `  ${(0, logger_1.c)('gray', '▸')} Synced ${(0, logger_1.c)('white', String(copied))} changed files  ${(0, logger_1.c)('gray', '→')}  ${(0, logger_1.c)('gray', agentDest)}`,
       );
     } else {
-      const result = await copyAndHashPayload(agentSrc, agentDest, payloadFilter);
+      const result = await copyAndHashPayload(agentSrc, agentDest, payloadFilter, generatedFiles);
       manifest = result.manifest;
       copied = result.counts.copied;
       summaryCounts = result.counts;
@@ -542,9 +661,13 @@ async function cmdInit(flags, quiet = false) {
     if (!dryRun && manifest) {
       try {
         (0, hasher_1.writeManifest)(agentDest, manifest);
+        fs_1.default.rmSync(incompleteMarker, { force: true });
         (0, logger_1.dbg)(`  Manifest saved: ${Object.keys(manifest).length} files hashed`);
       } catch (e) {
-        (0, logger_1.dbg)(`  Manifest generation skipped: ${e.message}`);
+        // The marker file stays, so the guardrail fails until this is repeated.
+        (0, logger_1.err)(`The installation is incomplete, no manifest was written: ${e.message}`);
+        (0, logger_1.err)('Solve that problem, then run: npx tribunal-kit update');
+        process.exit(1);
       }
     }
     if (!quiet) console.log();
@@ -750,17 +873,18 @@ async function generateIDEBridges(
       return;
     }
     const dir = path_1.default.dirname(filePath);
-    try {
-      await fs_1.default.promises.mkdir(dir, { recursive: true });
-      if (!forceOverwrite) {
-        await fs_1.default.promises.stat(filePath);
-        (0, logger_1.dbg)(`  skip (exists): ${path_1.default.basename(filePath)}`);
+    if (!fs_1.default.existsSync(filePath)) {
+      try {
+        resolveBridgePath(targetDir, path_1.default.relative(targetDir, filePath));
+      } catch (pathErr) {
+        (0, logger_1.warn)(`Skipped ${label} bridge: ${pathErr.message}`);
         return;
       }
-      await fs_1.default.promises.writeFile(filePath, content, 'utf8');
-      (0, logger_1.ok)(
-        `${label} → ${(0, logger_1.c)('gray', path_1.default.relative(targetDir, filePath))}`,
-      );
+    }
+    try {
+      await fs_1.default.promises.mkdir(dir, { recursive: true });
+      await fs_1.default.promises.stat(filePath);
+      (0, logger_1.dbg)(`  skip (exists): ${path_1.default.basename(filePath)}`);
     } catch (statErr) {
       if (statErr && statErr.code === 'ENOENT') {
         await fs_1.default.promises.writeFile(filePath, content, 'utf8');
@@ -827,8 +951,17 @@ async function generateIDEBridges(
       label: 'Codex / Multi-Agent',
     },
   ];
+  if (forceOverwrite && !dryRun) {
+    const written = overwriteBridges(
+      targetDir,
+      bridges.map(b => [path_1.default.relative(targetDir, b.path).replace(/\\/g, '/'), b.content]),
+    );
+    if (!quiet) console.log();
+    return written;
+  }
   await Promise.all(bridges.map(b => writeBridge(b.path, b.content, b.label)));
   if (!quiet) console.log();
+  return [];
 }
 
 async function scaffoldDesignSystem(targetDir, agentSrc, dryRun = false) {
@@ -839,7 +972,8 @@ async function scaffoldDesignSystem(targetDir, agentSrc, dryRun = false) {
 
   const copyIfMissing = async (src, dest, label) => {
     if (!fs_1.default.existsSync(src)) return;
-    if (fs_1.default.existsSync(dest)) {
+    // lstat: a link to a missing file counts as existing, so nothing is created through it.
+    if (fs_1.default.lstatSync(dest, { throwIfNoEntry: false })) {
       (0, logger_1.dbg)(`  skip (exists): ${path_1.default.basename(dest)}`);
       return;
     }

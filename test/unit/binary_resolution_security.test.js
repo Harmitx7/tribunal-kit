@@ -118,6 +118,10 @@ describe('TK-SEC-001: Binary Resolution & Integrity Lockdown', () => {
         path.join(repoRoot, '.agent', 'scripts', '_colors.js'),
         path.join(tkDir, '.agent', 'scripts', '_colors.js'),
       );
+      fs.mkdirSync(path.join(tkDir, 'src', 'utils'), { recursive: true });
+      for (const file of ['.agent/scripts/_kit.js', 'src/utils/path_containment.js']) {
+        fs.copyFileSync(path.join(repoRoot, file), path.join(tkDir, file));
+      }
 
       const ext = process.platform === 'win32' ? '.exe' : '';
       const optPkgName = `@tribunal-kit/core-${process.platform}-${process.arch}`;

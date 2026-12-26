@@ -121,14 +121,15 @@ renderProgressBar('Scanning Files', null, { width: 30 });
 // => "  Scanning Files  [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] [unmetered]"
 ```
 
-### `renderReviewerGrid(completedCount)`
+### `renderReviewerGrid(records)`
 
 Renders the 28-reviewer parallel execution matrix with responsive columns (3 columns on wide displays, 2 on medium, 1 on compact/mobile):
 
 ```javascript
 const { renderReviewerGrid } = require('tribunal-kit/tui');
 
-renderReviewerGrid(28); // Displays all 28 Tribunal reviewers verified
+// Only recorded results count. Reviewers without a record are shown as NOT_RUN.
+renderReviewerGrid([{ name: 'logic-auditor', status: 'PASSED' }]);
 ```
 
 ---

@@ -138,7 +138,7 @@ fn is_windows_reserved_name(name: &str) -> bool {
 fn record_python_from_items(dots: &str, items_part: &str, imports: &mut BTreeSet<String>) {
     let normalized = items_part.replace(['(', ')'], ",");
     for raw_item in normalized.split(',') {
-        let tok = raw_item.trim().split_whitespace().next().unwrap_or("");
+        let tok = raw_item.split_whitespace().next().unwrap_or("");
         if tok == "*" {
             imports.insert(dots.to_string());
         } else if !tok.is_empty()
@@ -312,10 +312,8 @@ impl JsAstCollector {
                 }
             }
             BindingPatternKind::ArrayPattern(arr) => {
-                for elem in &arr.elements {
-                    if let Some(p) = elem {
-                        Self::extract_binding_names(p, out);
-                    }
+                for p in arr.elements.iter().flatten() {
+                    Self::extract_binding_names(p, out);
                 }
                 if let Some(rest) = &arr.rest {
                     Self::extract_binding_names(&rest.argument, out);
@@ -347,10 +345,8 @@ impl JsAstCollector {
                 }
             }
             BindingPatternKind::ArrayPattern(arr) => {
-                for elem in &arr.elements {
-                    if let Some(p) = elem {
-                        self.walk_binding_pattern(p, depth + 1);
-                    }
+                for p in arr.elements.iter().flatten() {
+                    self.walk_binding_pattern(p, depth + 1);
                 }
                 if let Some(rest) = &arr.rest {
                     self.walk_binding_pattern(&rest.argument, depth + 1);
@@ -681,12 +677,7 @@ impl JsAstCollector {
         }
     }
 
-    fn walk_variable_decl(
-        &mut self,
-        var: &VariableDeclaration<'_>,
-        is_export: bool,
-        depth: usize,
-    ) {
+    fn walk_variable_decl(&mut self, var: &VariableDeclaration<'_>, is_export: bool, depth: usize) {
         for decl in &var.declarations {
             self.walk_declarator(decl, is_export, depth + 1);
         }
@@ -1493,33 +1484,31 @@ fn sanitize_js_ts_for_recovery(source_text: &str, allow_jsx: bool) -> Vec<(Strin
     while i < n {
         if let Some((true, _, _)) = jsx_brace_stack.last() {
             let b = bytes[i];
-            if b == b'<' {
-                if i + 1 < n && bytes[i + 1] == b'/' {
-                    masked.push('<');
-                    masked.push('/');
-                    i += 2;
-                    while i < n && bytes[i] != b'>' {
-                        let ch = src[i..].chars().next().unwrap();
-                        masked.push(ch);
-                        if ch == '\n' {
-                            push_line_boundary(
-                                &mut line_starts_in_code,
-                                false,
-                                &template_brace_stack,
-                                &jsx_brace_stack,
-                            );
-                        }
-                        i += ch.len_utf8();
+            if b == b'<' && i + 1 < n && bytes[i + 1] == b'/' {
+                masked.push('<');
+                masked.push('/');
+                i += 2;
+                while i < n && bytes[i] != b'>' {
+                    let ch = src[i..].chars().next().unwrap();
+                    masked.push(ch);
+                    if ch == '\n' {
+                        push_line_boundary(
+                            &mut line_starts_in_code,
+                            false,
+                            &template_brace_stack,
+                            &jsx_brace_stack,
+                        );
                     }
-                    if i < n {
-                        masked.push('>');
-                        i += 1;
-                    }
-                    jsx_brace_stack.pop();
-                    prev_prev_is_dot = false;
-                    prev_tok = Some(("</>".to_string(), true));
-                    continue;
+                    i += ch.len_utf8();
                 }
+                if i < n {
+                    masked.push('>');
+                    i += 1;
+                }
+                jsx_brace_stack.pop();
+                prev_prev_is_dot = false;
+                prev_tok = Some(("</>".to_string(), true));
+                continue;
             }
             if b == b'{' {
                 if let Some(top) = jsx_brace_stack.last_mut() {
@@ -1844,7 +1833,8 @@ fn sanitize_js_ts_for_recovery(source_text: &str, allow_jsx: bool) -> Vec<(Strin
             }
             let ident = &src[start..i];
             masked.push_str(ident);
-            prev_prev_is_dot = matches!(prev_tok.as_ref(), Some((v, true)) if v == "." || v == "?.");
+            prev_prev_is_dot =
+                matches!(prev_tok.as_ref(), Some((v, true)) if v == "." || v == "?.");
             prev_tok = Some((ident.to_string(), false));
             continue;
         }
@@ -1996,7 +1986,16 @@ fn extract_js_ts(file_name: &str, ext_lower: &str, source_text: &str) -> Extract
                         rest = next.trim_start();
                     }
                 }
-                for kw in ["function ", "class ", "const ", "let ", "var ", "type ", "interface ", "enum "] {
+                for kw in [
+                    "function ",
+                    "class ",
+                    "const ",
+                    "let ",
+                    "var ",
+                    "type ",
+                    "interface ",
+                    "enum ",
+                ] {
                     if let Some(after_kw) = rest.strip_prefix(kw) {
                         let ident: String = after_kw
                             .trim_start()
@@ -2153,7 +2152,11 @@ fn extract_python_all(src: &str) -> Option<BTreeSet<String>> {
                         i += 2;
                         continue;
                     }
-                    if i + 2 < n && bytes[i] == quote && bytes[i + 1] == quote && bytes[i + 2] == quote {
+                    if i + 2 < n
+                        && bytes[i] == quote
+                        && bytes[i + 1] == quote
+                        && bytes[i + 2] == quote
+                    {
                         i += 3;
                         break;
                     }
@@ -2296,16 +2299,9 @@ fn extract_python(source_text: &str) -> ExtractedRaw {
                 if after_imp.chars().next().is_some_and(|c| c.is_whitespace()) {
                     let rest = after_imp.trim().trim_end_matches('\\');
                     for item in rest.split(',') {
-                        let mod_name = item
-                            .trim()
-                            .split_whitespace()
-                            .next()
-                            .unwrap_or("")
-                            .trim();
+                        let mod_name = item.split_whitespace().next().unwrap_or("").trim();
                         if !mod_name.is_empty()
-                            && mod_name
-                                .bytes()
-                                .all(|b| is_ident_char(b) || b == b'.')
+                            && mod_name.bytes().all(|b| is_ident_char(b) || b == b'.')
                         {
                             imports.insert(mod_name.to_string());
                         }
@@ -2449,7 +2445,10 @@ fn strip_c_style_comments_and_strings(src: &str, is_rust: bool) -> (String, Vec<
                     while i < n {
                         if bytes[i] == b'"' {
                             let mut matched = 0usize;
-                            while matched < hashes && i + 1 + matched < n && bytes[i + 1 + matched] == b'#' {
+                            while matched < hashes
+                                && i + 1 + matched < n
+                                && bytes[i + 1 + matched] == b'#'
+                            {
                                 matched += 1;
                             }
                             if matched == hashes {
@@ -2524,7 +2523,8 @@ fn strip_c_style_comments_and_strings(src: &str, is_rust: bool) -> (String, Vec<
                 let mut look = i + 1;
                 if look < n && bytes[look] == b'\\' {
                     look += 2;
-                    while look < n && look < i + 12 && bytes[look] != b'\'' && bytes[look] != b'\n' {
+                    while look < n && look < i + 12 && bytes[look] != b'\'' && bytes[look] != b'\n'
+                    {
                         look += 1;
                     }
                     if look < n && bytes[look] == b'\'' {
@@ -2618,7 +2618,12 @@ fn tokenize_ident_and_punct(src: &str) -> Vec<String> {
     tokens
 }
 
-fn expand_rust_use_tree(tokens: &[String], mut idx: usize, prefix: &str, out: &mut BTreeSet<String>) -> usize {
+fn expand_rust_use_tree(
+    tokens: &[String],
+    mut idx: usize,
+    prefix: &str,
+    out: &mut BTreeSet<String>,
+) -> usize {
     let mut cur_prefix = prefix.to_string();
     while idx < tokens.len() {
         let tok = &tokens[idx];
@@ -2649,7 +2654,11 @@ fn expand_rust_use_tree(tokens: &[String], mut idx: usize, prefix: &str, out: &m
                 out.insert(cur_prefix);
             }
             idx += 2;
-            while idx < tokens.len() && tokens[idx] != ";" && tokens[idx] != "," && tokens[idx] != "}" {
+            while idx < tokens.len()
+                && tokens[idx] != ";"
+                && tokens[idx] != ","
+                && tokens[idx] != "}"
+            {
                 idx += 1;
             }
             return idx;
@@ -2809,10 +2818,7 @@ fn extract_rust(source_text: &str) -> ExtractedRaw {
         }
 
         if tok == "static" && i + 1 < n {
-            if tokens[i + 1] == "mut"
-                && i + 2 < n
-                && is_ident_start(tokens[i + 2].as_bytes()[0])
-            {
+            if tokens[i + 1] == "mut" && i + 2 < n && is_ident_start(tokens[i + 2].as_bytes()[0]) {
                 if is_pub && pub_depth == brace_depth && brace_depth == 0 {
                     exports.insert(tokens[i + 2].clone());
                 }
@@ -2842,8 +2848,10 @@ fn extract_rust(source_text: &str) -> ExtractedRaw {
             continue;
         }
 
-        if !matches!(tok.as_str(), "async" | "unsafe" | "const" | "extern" | "default")
-            && !tok.starts_with('"')
+        if !matches!(
+            tok.as_str(),
+            "async" | "unsafe" | "const" | "extern" | "default"
+        ) && !tok.starts_with('"')
         {
             is_pub = false;
         }
@@ -3077,7 +3085,7 @@ fn extract_go(source_text: &str) -> ExtractedRaw {
             ti += 1;
             if ti < tn && !go_tokens[ti].is_str && go_tokens[ti].text == "(" {
                 ti += 1;
-                while ti < tn && !(!go_tokens[ti].is_str && go_tokens[ti].text == ")") {
+                while ti < tn && (go_tokens[ti].is_str || go_tokens[ti].text != ")") {
                     if go_tokens[ti].is_str && !go_tokens[ti].text.is_empty() {
                         imports.insert(go_tokens[ti].text.clone());
                     }
@@ -3345,7 +3353,11 @@ fn is_safe_regular_file(canonical_root: &Path, path: &Path) -> bool {
     }
 }
 
-fn resolve_ts_extends_path(canonical_root: &Path, cfg_dir: &Path, ext_str: &str) -> Option<PathBuf> {
+fn resolve_ts_extends_path(
+    canonical_root: &Path,
+    cfg_dir: &Path,
+    ext_str: &str,
+) -> Option<PathBuf> {
     if !ext_str.starts_with('.') {
         return None;
     }
@@ -3371,11 +3383,7 @@ fn merge_ts_configs(mut base: TsConfig, ext: TsConfig) -> TsConfig {
     base
 }
 
-fn load_ts_config_file(
-    canonical_root: &Path,
-    cfg_path: &Path,
-    depth: usize,
-) -> Option<TsConfig> {
+fn load_ts_config_file(canonical_root: &Path, cfg_path: &Path, depth: usize) -> Option<TsConfig> {
     if depth > 5 || !is_safe_regular_file(canonical_root, cfg_path) {
         return None;
     }
@@ -3580,10 +3588,7 @@ fn resolve_js_ts_import(
     }
 
     if let Some(cfg) = ts_config {
-        let paths_anchor = cfg
-            .base_url_rel
-            .as_deref()
-            .unwrap_or(&cfg.paths_dir_rel);
+        let paths_anchor = cfg.base_url_rel.as_deref().unwrap_or(&cfg.paths_dir_rel);
 
         // Match tsconfig paths (longest prefix wins; exact match wins over wildcard)
         let mut best_match: Option<(bool, usize, String, &Vec<String>)> = None;
@@ -4002,9 +4007,7 @@ fn detect_canonical_cycles(nodes: &[GraphNode], edges: &[GraphEdge]) -> Vec<Vec<
     for edge in edges {
         if edge.resolved {
             if let Some(to) = &edge.to {
-                adj.entry(edge.from.clone())
-                    .or_default()
-                    .insert(to.clone());
+                adj.entry(edge.from.clone()).or_default().insert(to.clone());
             }
         }
     }
@@ -4217,10 +4220,10 @@ pub fn generate_graph(path: &str) -> Result<String> {
             if is_windows_reserved_name(name) {
                 return false;
             }
-            if entry.file_type().is_some_and(|ft| ft.is_dir()) {
-                if EXCLUDED_DIRS.contains(&name) || name.starts_with('.') {
-                    return false;
-                }
+            if entry.file_type().is_some_and(|ft| ft.is_dir())
+                && (EXCLUDED_DIRS.contains(&name) || name.starts_with('.'))
+            {
+                return false;
             }
             true
         });
@@ -4281,10 +4284,7 @@ pub fn generate_graph(path: &str) -> Result<String> {
 
     for (rel_path, abs_path, ext_lower) in &discovered_files {
         let file_len = fs::metadata(abs_path).map(|m| m.len()).unwrap_or(0);
-        let file_name = abs_path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
+        let file_name = abs_path.file_name().and_then(|s| s.to_str()).unwrap_or("");
 
         let extracted = if file_len > MAX_FILE_BYTES {
             let lang = match ext_lower.as_str() {
@@ -4527,8 +4527,16 @@ mod tests {
         )
         .unwrap();
 
-        fs::write(temp_dir.join("src/shared/alpha.ts"), "export const A = 1;\n").unwrap();
-        fs::write(temp_dir.join("src/shared/index.ts"), "export const B = 2;\n").unwrap();
+        fs::write(
+            temp_dir.join("src/shared/alpha.ts"),
+            "export const A = 1;\n",
+        )
+        .unwrap();
+        fs::write(
+            temp_dir.join("src/shared/index.ts"),
+            "export const B = 2;\n",
+        )
+        .unwrap();
         fs::write(temp_dir.join("src/sub/card.tsx"), "export const C = 3;\n").unwrap();
         fs::write(
             temp_dir.join("src/cjs_all.cjs"),
@@ -4660,14 +4668,24 @@ mod tests {
             fs::read_to_string(temp_dir.join(".tribunal").join("graph.json")).unwrap();
         let graph: SemanticGraph = serde_json::from_str(&graph_content).unwrap();
 
-        assert!(graph
-            .cycles
-            .contains(&vec!["src/a.js".to_string(), "src/b.js".to_string(), "src/a.js".to_string()]));
-        let broken = graph.nodes.iter().find(|n| n.file_path == "src/broken.ts").unwrap();
+        assert!(graph.cycles.contains(&vec![
+            "src/a.js".to_string(),
+            "src/b.js".to_string(),
+            "src/a.js".to_string()
+        ]));
+        let broken = graph
+            .nodes
+            .iter()
+            .find(|n| n.file_path == "src/broken.ts")
+            .unwrap();
         assert!(!broken.parse_errors.is_empty());
         assert!(broken.imports.contains(&"./a.js".to_string()));
 
-        let py = graph.nodes.iter().find(|n| n.file_path == "src/app.py").unwrap();
+        let py = graph
+            .nodes
+            .iter()
+            .find(|n| n.file_path == "src/app.py")
+            .unwrap();
         assert!(py.imports.contains(&"os".to_string()));
         assert!(py.imports.contains(&".util".to_string()));
         assert!(py.functions.contains(&"run".to_string()));
@@ -4684,7 +4702,11 @@ mod tests {
         let temp_dir = fresh_temp_dir("gitignore");
         fs::write(temp_dir.join(".gitignore"), "ignored_dir/\n*.gen.ts\n").unwrap();
         fs::create_dir_all(temp_dir.join("ignored_dir")).unwrap();
-        fs::write(temp_dir.join("ignored_dir/skip.ts"), "export const x = 1;\n").unwrap();
+        fs::write(
+            temp_dir.join("ignored_dir/skip.ts"),
+            "export const x = 1;\n",
+        )
+        .unwrap();
         fs::write(temp_dir.join("skip.gen.ts"), "export const y = 2;\n").unwrap();
         fs::write(temp_dir.join("keep.ts"), "export const z = 3;\n").unwrap();
 
@@ -4739,8 +4761,16 @@ mod tests {
 
         // Python from . import sib (+ multiline)
         fs::write(temp_dir.join("src/pkg/__init__.py"), "").unwrap();
-        fs::write(temp_dir.join("src/pkg/sib_a.py"), "def fa():\n    return 1\n").unwrap();
-        fs::write(temp_dir.join("src/pkg/sib_b.py"), "def fb():\n    return 2\n").unwrap();
+        fs::write(
+            temp_dir.join("src/pkg/sib_a.py"),
+            "def fa():\n    return 1\n",
+        )
+        .unwrap();
+        fs::write(
+            temp_dir.join("src/pkg/sib_b.py"),
+            "def fb():\n    return 2\n",
+        )
+        .unwrap();
         fs::write(
             temp_dir.join("src/pkg/entry.py"),
             "\u{FEFF}from . import sib_a\nfrom . import (\n    sib_b as b_alias,\n)\n",

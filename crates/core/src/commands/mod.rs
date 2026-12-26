@@ -4,6 +4,7 @@ pub mod compiler;
 pub mod context_broker;
 pub mod context_compress;
 pub mod dag_scheduler;
+#[cfg(test)]
 pub mod evidence;
 pub mod fitness_scorer;
 pub mod genome;

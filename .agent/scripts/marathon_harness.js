@@ -21,17 +21,13 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { findAgentDir, assertWithinRoot } = require('./_utils');
 
-let ownershipLockLib = null;
-try {
-  ownershipLockLib = require('../../src/utils/ownership_lock');
-} catch {
-  ownershipLockLib = null;
-}
+const ownershipLockLib = requireKit('src/utils/ownership_lock');
 
 const {
   GREEN,

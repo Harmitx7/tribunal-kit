@@ -24,6 +24,7 @@ pub fn compress_context(file_path: &str, max_lines: Option<usize>) -> Result<Str
     compress_context_verified(&verified_path, file_path, max_lines)
 }
 
+#[cfg(test)]
 pub fn compress_context_in_root(
     root: &Path,
     file_path: &str,
@@ -143,7 +144,10 @@ mod tests {
 
         drop(file);
         let res_str = compress_context_in_root(&temp_dir, "sample.js", None).unwrap();
-        assert!(!res_str.contains('\n'), "Output must be compact single-line JSON");
+        assert!(
+            !res_str.contains('\n'),
+            "Output must be compact single-line JSON"
+        );
         let res: CompressResult = serde_json::from_str(&res_str).unwrap();
 
         assert!(res.success);
@@ -196,10 +200,8 @@ mod tests {
 
     #[test]
     fn test_compress_context_tsx() {
-        let temp_dir = std::env::temp_dir().join(format!(
-            "tribunal-compress-tsx-dir-{}",
-            std::process::id()
-        ));
+        let temp_dir =
+            std::env::temp_dir().join(format!("tribunal-compress-tsx-dir-{}", std::process::id()));
         fs::create_dir_all(&temp_dir).unwrap();
         let file_path = temp_dir.join("comp.tsx");
         let mut file = File::create(&file_path).unwrap();
@@ -242,10 +244,8 @@ mod tests {
 
     #[test]
     fn test_compress_context_rejects_outside_and_traversal() {
-        let temp_dir = std::env::temp_dir().join(format!(
-            "tribunal-compress-sec-{}",
-            std::process::id()
-        ));
+        let temp_dir =
+            std::env::temp_dir().join(format!("tribunal-compress-sec-{}", std::process::id()));
         fs::create_dir_all(&temp_dir).unwrap();
         let file_path = temp_dir.join("secret.js");
         fs::write(&file_path, "const secret = 1;").unwrap();

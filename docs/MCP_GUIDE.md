@@ -31,7 +31,7 @@ Add `tribunal-kit` to your MCP configuration (`mcp_config.json` or `.cursor/mcp.
 
 ### 1. MCP Tools (45 Registered Tools)
 
-- **`run_tribunal_audit`**: Workspace anti-hallucination audit.
+- **`run_tribunal_audit`**: Checks the files, references and counts in `.agent/` for invented entries. Runs no reviewers.
 - **`sync_ide_bridges`**: Re-generate `.cursorrules`, `.windsurfrules`, `.gemini/GEMINI.md`, etc.
 - **`search_case_law`**: Query past code rejections and legal precedents.
 - **`list_tribunal_agents`** & **`get_tribunal_agent`**: Inspect agent definitions.

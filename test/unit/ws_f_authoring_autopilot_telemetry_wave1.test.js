@@ -10,6 +10,8 @@ const {
   REVIEW_STATES,
   TEST_TYPES,
 } = require('../../.agent/scripts/skill_test_authoring_engine');
+const { testReviewRequest } = require('../../.agent/scripts/skill_certification_engine');
+const { trustApprovers } = require('../helpers/signed_approvals');
 const {
   createEvidenceClaim,
   synthesizeReviewResults,
@@ -50,7 +52,12 @@ describe('WS-F — Authoring Engine, Claim Separator, Autopilot & Activity Telem
       // Re-preparing an already REVIEW_REQUIRED / APPROVED / REJECTED spec must fail
       expect(() => prepareReviewPackage(testSpec)).toThrow(/DRAFT or HOLD/i);
 
-      approveSpecification(pkg, testSpec, REVIEW_STATES.APPROVED, 'SeniorQA', 'Looks solid');
+      const people = trustApprovers('SeniorQA');
+      approveSpecification(pkg, testSpec, REVIEW_STATES.APPROVED, 'SeniorQA', 'Looks solid', {
+        approval: people.approve(testReviewRequest(testSpec)),
+      });
+      people.restore();
+      expect(testSpec.review.status).toBe(REVIEW_STATES.APPROVED);
       expect(() => prepareReviewPackage(testSpec)).toThrow(/DRAFT or HOLD/i);
 
       // HOLD -> REVIEW_REQUIRED is legal

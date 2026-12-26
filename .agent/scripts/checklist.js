@@ -21,7 +21,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const {
   RED,
@@ -39,7 +39,7 @@ const {
   fail,
 } = require('./_colors');
 
-const { walkDir } = require('./_utils');
+const { walkDir, classifyTestRun, TEST_RUN_MESSAGES } = require('./_utils');
 
 // ── Results Tracking ────────────────────────────────────────────────────────
 
@@ -129,6 +129,24 @@ function runCheck(label, cmd, cwd) {
     const fullArgs = [...prefix, ...cmd.slice(1)];
     if (cmd[0] === 'npx' && !fullArgs.includes('--no-install')) {
       fullArgs.unshift('--no-install');
+    }
+
+    if (label === 'Test suite') {
+      const result = spawnSync(bin, fullArgs, {
+        cwd,
+        timeout: 300000,
+        encoding: 'utf8',
+        shell: false,
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      const output = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
+      const status = classifyTestRun(result.status, output, result.error, cwd);
+      if (status === 'PASSED') {
+        trackOk(`${label} passed`, elapsed());
+        return true;
+      }
+      trackFail(label, elapsed(), `${status}: ${TEST_RUN_MESSAGES[status]}\n${output}`.slice(0, 500));
+      return false;
     }
 
     execFileSync(bin, fullArgs, {
@@ -264,8 +282,7 @@ function runAll(projectRoot, url, skipTiers, options = {}) {
         { trusted: false, authoritative: false, reason: 'untrusted_workspace' },
       );
     } else {
-      if (!runCheck('Test suite', ['npm', 'test', '--', '--passWithNoTests'], projectRoot))
-        failures++;
+      if (!runCheck('Test suite', ['npm', 'test'], projectRoot)) failures++;
     }
   } else {
     trackSkip('Tests', 'skipped by flag', { trusted: isWorkspaceTrusted(projectRoot, options) });
@@ -321,7 +338,11 @@ function runAll(projectRoot, url, skipTiers, options = {}) {
   );
 
   console.log();
-  if (failures === 0 && untrustedCount === 0) {
+  if (failures === 0 && untrustedCount === 0 && skipCount > 0) {
+    console.log(
+      `${YELLOW}${BOLD}  ⚠ No failures, but ${skipCount} tier(s) were not checked.${RESET}`,
+    );
+  } else if (failures === 0 && untrustedCount === 0) {
     console.log(`${GREEN}${BOLD}  ✔ All checks passed — ready to proceed.${RESET}`);
   } else if (failures === 0 && untrustedCount > 0) {
     console.log(

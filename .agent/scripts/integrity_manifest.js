@@ -23,10 +23,19 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { TextDecoder } = require('util');
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const AGENT_DIR_NAME = '.agent';
+// Written by init and update: which profile is installed, and what it leaves out.
+const PROFILE_FILE = 'runtime/payload.json';
+// Exists while init or update is writing files.
+const INCOMPLETE_MARKER = '.install-incomplete';
+const PROFILES = ['standard', 'minimal'];
+// Every profile installs these.
+const REQUIRED_RULES = ['rules/GEMINI.md', 'rules/GEMINI_PLANNER.md', 'rules/kernel.md'];
 
 // ── YAML Frontmatter Parser (regex-based, zero deps) ─────────────────────────
 
@@ -61,6 +70,253 @@ function safeReadFile(filePath) {
   } catch {
     return '';
   }
+}
+
+// ── Installation Check ───────────────────────────────────────────────────────
+
+const sha256 = text => crypto.createHash('sha256').update(text).digest('hex');
+// Git may change line endings when a project is cloned.
+const withLf = text => text.replace(/\r\n/g, '\n');
+const headingsOf = text => withLf(text).match(/^#{1,3} .*\S/gm) || [];
+const sizeOf = text => withLf(text).replace(/\s+/g, '').length;
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isTextList = value => Array.isArray(value) && value.every(item => typeof item === 'string');
+
+/**
+ * Describes an installation for PROFILE_FILE.
+ * @param {string} kitAgentDir - the complete .agent/ folder of the package
+ * @param {(kind: 'agents'|'skills', name: string) => boolean} isInstalled
+ */
+function describePayload(kitAgentDir, profile, version, isInstalled) {
+  const agents = crawlAgents(kitAgentDir);
+  const skills = crawlSkills(kitAgentDir);
+  const rules = {};
+  const ruleSizes = {};
+  for (const rule of REQUIRED_RULES) {
+    const text = fs.readFileSync(path.join(kitAgentDir, rule), 'utf8');
+    rules[rule] = headingsOf(text);
+    ruleSizes[rule] = sizeOf(text);
+    if (rules[rule].length === 0) throw new Error(`The package has no valid .agent/${rule}`);
+  }
+  return {
+    profile,
+    version,
+    rules,
+    ruleSizes, // characters, without white space
+    // Totals of the complete kit. The installed texts describe the complete kit.
+    kit: {
+      reviewers: agents.reviewer_count,
+      agents: agents.total,
+      skills: skills.total,
+      workflows: crawlWorkflows(kitAgentDir).total,
+      scripts: crawlScripts(kitAgentDir).total,
+    },
+    omitted: {
+      agents: agents.all.filter(name => !isInstalled('agents', name)),
+      skills: skills.names.filter(name => !isInstalled('skills', name)),
+    },
+  };
+}
+
+/** @returns {object|null} the recorded profile, or null if there is no usable record */
+function readProfile(agentDir) {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(agentDir, PROFILE_FILE), 'utf8'));
+    const isValid =
+      isObject(data) &&
+      typeof data.profile === 'string' &&
+      typeof data.version === 'string' &&
+      isObject(data.rules) &&
+      REQUIRED_RULES.every(rule => isTextList(data.rules[rule]) && data.rules[rule].length > 0) &&
+      isObject(data.ruleSizes) &&
+      REQUIRED_RULES.every(rule => data.ruleSizes[rule] > 0) &&
+      isObject(data.kit) &&
+      Object.values(data.kit).every(Number.isSafeInteger) &&
+      isObject(data.omitted) &&
+      isTextList(data.omitted.agents) &&
+      isTextList(data.omitted.skills);
+    return isValid ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The source repository of the kit has no installation records. */
+function isKitSource(projectRoot) {
+  try {
+    const { name } = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
+    return name === 'tribunal-kit' && fs.existsSync(path.join(projectRoot, 'src/commands/init.js'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Checks that the governance files of the installed profile are present and usable.
+ * The records are not signed: this finds damage and mistakes, not a deliberate forgery of
+ * the files together with their records.
+ *
+ * @returns {{ profile: string, problems: object[] }} problems use the guardrail's format
+ */
+function checkInstallation(projectRoot) {
+  const agentDir = path.join(projectRoot, AGENT_DIR_NAME);
+  const problems = [];
+  const report = (rule, location, message, severity = 'critical') =>
+    problems.push({
+      rule,
+      severity,
+      location,
+      message,
+      suggestion: 'Run: npx tribunal-kit update',
+      autoFixable: false,
+    });
+  /** Reads a file that must exist. Returns null after reporting why it cannot be used. */
+  const read = (rel, missingRule) => {
+    try {
+      const bytes = fs.readFileSync(path.join(agentDir, rel));
+      return withLf(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch (error) {
+      if (error.code === 'ENOENT') report(missingRule, rel, `Required file is missing: ${rel}`);
+      else if (error instanceof TypeError) report('rule-malformed', rel, `Not valid text: ${rel}`);
+      else report('file-unreadable', rel, `Cannot read ${rel}: ${error.code || error.message}`);
+      return null;
+    }
+  };
+
+  /** A formatter may have changed how the record is laid out, but not what it says. */
+  const isRecordedText = (recordText, hash) => {
+    if (hash === sha256(recordText)) return true;
+    try {
+      return hash === sha256(JSON.stringify(JSON.parse(recordText)));
+    } catch {
+      return false;
+    }
+  };
+
+  let profile = 'source';
+  let record = null;
+  if (!isKitSource(projectRoot)) {
+    if (fs.existsSync(path.join(agentDir, INCOMPLETE_MARKER))) {
+      report(
+        'installation-incomplete',
+        INCOMPLETE_MARKER,
+        'The last installation or update did not finish',
+      );
+    }
+    const recordText = isFromEarlierVersion() ? null : read(PROFILE_FILE, 'manifest-missing');
+    record = recordText === null ? null : readProfile(agentDir);
+    if (recordText !== null && !record) {
+      report('manifest-invalid', PROFILE_FILE, 'The installation profile is damaged');
+    }
+    profile = record ? record.profile : 'unknown';
+    if (record && !PROFILES.includes(profile)) {
+      report('profile-unsupported', PROFILE_FILE, `Unsupported installation profile: "${profile}"`);
+    }
+    checkManifest(recordText);
+  }
+
+  /** Installed before profiles were recorded: neither the record nor its manifest entry exist. */
+  function isFromEarlierVersion() {
+    if (fs.existsSync(path.join(agentDir, PROFILE_FILE))) return false;
+    try {
+      const manifest = JSON.parse(safeReadFile(path.join(agentDir, '.manifest.json')));
+      if (!isObject(manifest) || Object.hasOwn(manifest, PROFILE_FILE)) return false;
+    } catch {
+      return false;
+    }
+    report(
+      'manifest-missing',
+      PROFILE_FILE,
+      'This installation is from an earlier version, which did not record what it must contain',
+    );
+    return true;
+  }
+
+  function checkManifest(recordText) {
+    const text = read('.manifest.json', 'manifest-missing');
+    if (text === null) return;
+    let manifest = null;
+    try {
+      manifest = JSON.parse(text);
+    } catch {
+      // reported below
+    }
+    const omitted = record ? record.omitted.agents.map(name => `agents/${name}.md`) : [];
+    if (
+      !isObject(manifest) ||
+      !Object.values(manifest).every(hash => typeof hash === 'string') ||
+      !REQUIRED_RULES.every(rule => Object.hasOwn(manifest, rule)) ||
+      (recordText !== null && !isRecordedText(recordText, manifest[PROFILE_FILE])) ||
+      omitted.some(file => Object.hasOwn(manifest, file)) ||
+      (profile === 'standard' && omitted.length > 0)
+    ) {
+      report('manifest-invalid', '.manifest.json', 'The manifest does not match the installation');
+      return;
+    }
+    /** Also true if only the line endings changed. */
+    const isInstalledText = (rel, text) =>
+      [text, text.replace(/\n/g, '\r\n'), safeReadFile(path.join(agentDir, rel))].some(
+        version => sha256(version) === manifest[rel],
+      );
+    const missingOthers = [];
+    const modified = [];
+    for (const rel of Object.keys(manifest)) {
+      if (REQUIRED_RULES.includes(rel) || rel === PROFILE_FILE) continue;
+      const isEnforced = /^(?:agents|scripts)\//.test(rel);
+      const stat = fs.statSync(path.join(agentDir, rel), { throwIfNoEntry: false });
+      if (!stat && isEnforced) report('file-missing', rel, `Installed file is missing: ${rel}`);
+      else if (!stat) missingOthers.push(rel);
+      else if (isEnforced) {
+        const text = read(rel, 'file-missing');
+        if (text !== null && text.trim() === '') {
+          report('file-empty', rel, `Installed file is empty: ${rel}`);
+        } else if (text !== null && !isInstalledText(rel, text)) modified.push(rel);
+      }
+    }
+    if (modified.length > 0) {
+      report(
+        'file-modified',
+        '.manifest.json',
+        `${modified.length} installed agent or script file(s) differ from the installed version: ${modified.slice(0, 5).join(', ')}`,
+        'warning',
+      );
+    }
+    if (missingOthers.length > 0) {
+      const names = missingOthers.slice(0, 3).join(', ');
+      report(
+        'optional-file-missing',
+        '.manifest.json',
+        `${missingOthers.length} other installed file(s) are missing: ${names}`,
+        'warning',
+      );
+    }
+    for (const rule of REQUIRED_RULES) {
+      const file = path.join(agentDir, rule);
+      const content = fs.statSync(file, { throwIfNoEntry: false })?.isFile() && safeReadFile(file);
+      if (content && ![sha256(content), sha256(withLf(content))].includes(manifest[rule])) {
+        report('rule-modified', rule, `${rule} differs from the installed version`, 'warning');
+      }
+    }
+  }
+
+  for (const rule of REQUIRED_RULES) {
+    const text = read(rule, 'rule-missing');
+    if (text === null) continue;
+    if (text.trim() === '') {
+      report('rule-empty', rule, `Required rule is empty: ${rule}`);
+      continue;
+    }
+    const present = new Set(headingsOf(text));
+    const lost = record ? record.rules[rule].filter(heading => !present.has(heading)) : [];
+    // Projects may shorten a rule, but not down to its headings.
+    const isGutted = record !== null && sizeOf(text) < record.ruleSizes[rule] / 2;
+    if (present.size === 0 || text.includes('\0') || lost.length > 0 || isGutted) {
+      let detail = isGutted ? ': more than half of its text is missing' : '';
+      if (lost.length > 0) detail = `: ${lost.length} section(s) missing, "${lost[0]}"`;
+      report('rule-malformed', rule, `Required rule is malformed: ${rule}${detail}`);
+    }
+  }
+  return { profile, problems };
 }
 
 // ── Agent Crawler ─────────────────────────────────────────────────────────────
@@ -174,6 +430,7 @@ function crawlWorkflows(agentDir) {
  *   - node .agent/scripts/X
  */
 function extractCrossReferences(filePath, content, agentDir) {
+  /** @type {{source: string, ref: string, exists: boolean, type: string, omitted?: boolean}[]} */
   const refs = [];
   const relSource = path.relative(agentDir, filePath).replace(/\\/g, '/');
   const resolvedAgentDir = path.resolve(agentDir);
@@ -338,6 +595,7 @@ function walkMdFiles(dir, fileList = []) {
         if (
           entry === '.manifest.json' ||
           entry === 'integrity_manifest.json' ||
+          entry === 'kit-runtime.json' || // generated program code, not documentation
           entry.startsWith('http') ||
           entry.startsWith('#') ||
           entry.startsWith('https://github.com/')
@@ -369,6 +627,10 @@ function generateManifest(projectRoot) {
   const skills = crawlSkills(agentDir);
   const scripts = crawlScripts(agentDir);
   const workflows = crawlWorkflows(agentDir);
+  // A minimal installation leaves parts out on purpose. Its texts still describe the whole kit.
+  const record = readProfile(agentDir);
+  const minimal = record?.profile === 'minimal' ? record : null;
+  const omittedAgents = minimal ? minimal.omitted.agents : [];
 
   // Phase 2: Extract cross-references from all markdown files
   const allFiles = walkMdFiles(agentDir);
@@ -381,6 +643,7 @@ function generateManifest(projectRoot) {
     skills: skills.total,
     workflows: workflows.total,
     scripts: scripts.total,
+    ...(minimal ? minimal.kit : {}),
   };
 
   for (const file of allFiles) {
@@ -402,6 +665,11 @@ function generateManifest(projectRoot) {
     seenRefs.add(key);
     return true;
   });
+  for (const ref of uniqueRefs) {
+    if (!ref.exists && ref.type === 'agent' && omittedAgents.includes(ref.ref.slice(7, -3))) {
+      ref.omitted = true;
+    }
+  }
 
   // Phase 4: Build manifest
   let version = 'unknown';
@@ -421,8 +689,10 @@ function generateManifest(projectRoot) {
     workflows,
     cross_references: uniqueRefs,
     numeric_claims: allClaims,
+    claim_counts: actualCounts,
+    omitted: minimal ? minimal.omitted : { agents: [], skills: [] },
     integrity: {
-      phantom_references: uniqueRefs.filter(r => !r.exists).length,
+      phantom_references: uniqueRefs.filter(r => !r.exists && !r.omitted).length,
       invalid_claims: allClaims.filter(c => !c.valid).length,
       total_references: uniqueRefs.length,
       total_claims: allClaims.length,
@@ -485,7 +755,7 @@ function main() {
 
   if (integrity.phantom_references > 0) {
     console.log(`   ⚠️  Phantom references: ${integrity.phantom_references}`);
-    const phantoms = manifest.cross_references.filter(r => !r.exists);
+    const phantoms = manifest.cross_references.filter(r => !r.exists && !r.omitted);
     for (const p of phantoms) {
       console.log(`      ❌ ${p.source} → ${p.ref}`);
     }
@@ -514,6 +784,11 @@ function main() {
 // ── Exports ───────────────────────────────────────────────────────────────────
 
 module.exports = {
+  PROFILE_FILE,
+  INCOMPLETE_MARKER,
+  checkInstallation,
+  describePayload,
+  readProfile,
   generateManifest,
   saveManifest,
   parseFrontmatter,

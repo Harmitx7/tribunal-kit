@@ -30,6 +30,17 @@ const {
   renderReviewerGrid,
   ALL_REVIEWERS,
 } = require('../tui');
+const { normalizeStatus, summarizeReviewers } = require('../utils/reviewer_status');
+
+// Agents that record their results under another name than the dashboard shows.
+const REVIEWER_ALIASES = {
+  'logic-reviewer': 'logic-auditor',
+  'security-auditor': 'security-scanner',
+  'type-safety-reviewer': 'type-safety-gate',
+  'resilience-reviewer': 'resilience-guard',
+  'dependency-reviewer': 'dependency-analyzer',
+  'pipeline-reviewer': 'pipeline-checker',
+};
 
 /**
  * Inspect workspace metrics for the dashboard.
@@ -126,7 +137,7 @@ function gatherOperationalTelemetry(targetDir) {
   let dispatchCount = 0;
   let dispatchPassed = 0;
   let totalTokens = 0;
-  const reviewerStatuses = new Map();
+  const reviewerRecords = [];
   const observedWaves = [];
 
   if (fs.existsSync(dispatchPath)) {
@@ -139,21 +150,25 @@ function gatherOperationalTelemetry(targetDir) {
         try {
           const row = JSON.parse(line);
           dispatchCount++;
-          const outcome = String(row.outcome || row.status || '').toUpperCase();
-          const isPass = outcome === 'SUCCESS' || outcome === 'SUCCEEDED' || outcome === 'APPROVED' || outcome === 'PASSED';
-          if (isPass) dispatchPassed++;
+          const status = row.outcome || row.status;
+          if (normalizeStatus(status) === 'PASSED') dispatchPassed++;
           if (typeof row.token_budget_used === 'number' && Number.isFinite(row.token_budget_used)) {
             totalTokens += row.token_budget_used;
           }
-          if (row.agent_name) {
-            reviewerStatuses.set(row.agent_name, isPass ? 'PASSED' : outcome || 'RECORDED');
-          }
+          reviewerRecords.push({
+            name: REVIEWER_ALIASES[row.agent_name] || row.agent_name,
+            status,
+          });
           if (row.wave) {
             observedWaves.push(String(row.wave));
           }
-        } catch {}
+        } catch {
+          reviewerRecords.push(null);
+        }
       }
-    } catch {}
+    } catch {
+      reviewerRecords.push(null);
+    }
   }
 
   let certCount = 0;
@@ -183,27 +198,15 @@ function gatherOperationalTelemetry(targetDir) {
     countLockFiles(path.join(targetDir, '.tribunal', 'telemetry')) +
     countLockFiles(path.join(targetDir, '.agent', 'history'));
 
-  const totalOutcomes = dispatchCount > 0 ? dispatchCount : certCount;
-  const passedOutcomes = dispatchCount > 0 ? dispatchPassed : certPassed;
   const hasTelemetry = dispatchCount > 0 || certCount > 0;
   const contextBudgetLimit = 128000;
   const tokenBudgetPct = totalTokens > 0 ? ((totalTokens / contextBudgetLimit) * 100).toFixed(1) : '0.0';
   const zeroHallucinationIndex =
-    totalOutcomes > 0 ? `${Math.round((passedOutcomes / totalOutcomes) * 100)}%` : 'UNAVAILABLE';
-  const reviewerAliases = {
-    'logic-auditor': 'logic-reviewer',
-    'security-scanner': 'security-auditor',
-    'type-safety-gate': 'type-safety-reviewer',
-    'resilience-guard': 'resilience-reviewer',
-    'dependency-analyzer': 'dependency-reviewer',
-    'pipeline-checker': 'pipeline-reviewer',
-  };
-  const getReviewerStatus = name =>
-    reviewerStatuses.get(name) ||
-    (reviewerAliases[name] ? reviewerStatuses.get(reviewerAliases[name]) : undefined);
-  const completedReviewers = ALL_REVIEWERS.filter(
-    ([name]) => getReviewerStatus(name) === 'PASSED',
-  ).length;
+    dispatchCount > 0 ? `${Math.round((dispatchPassed / dispatchCount) * 100)}%` : 'UNAVAILABLE';
+  const reviewers = summarizeReviewers(
+    ALL_REVIEWERS.map(([name]) => name),
+    reviewerRecords,
+  );
   const rustCoreAvailable = detectRustCoreAvailability(targetDir);
 
   return {
@@ -217,9 +220,9 @@ function gatherOperationalTelemetry(targetDir) {
     tokenBudgetUsage: dispatchCount > 0 ? `${tokenBudgetPct}%` : 'UNAVAILABLE',
     zeroHallucinationIndex,
     activeLocks,
-    completedReviewers,
-    reviewerStatuses,
-    getReviewerStatus,
+    completedReviewers: reviewers.passed,
+    reviewers,
+    reviewerRecords,
     observedWaves,
     rustCoreAvailable,
   };
@@ -236,8 +239,7 @@ function renderCockpitFrame(options = {}) {
   const g = GLYPHS;
   const cols = getColumns();
   const showReviewers = options.showReviewers !== false;
-  const completedReviewers =
-    options.completedReviewers !== undefined ? options.completedReviewers : telemetry.completedReviewers;
+  const { completedReviewers } = telemetry;
 
   // 1. Header & Version Banner
   if (!options.quiet) {
@@ -281,7 +283,7 @@ function renderCockpitFrame(options = {}) {
   ];
 
   renderPanel('DAG EXECUTION WAVES (LIVE WORKSPACE TELEMETRY)', waveLines, {
-    accessory: `${telemetry.dispatchCount} EVENTS / ${completedReviewers} REVIEWERS`,
+    accessory: `${telemetry.dispatchCount} EVENTS / ${telemetry.reviewers.executed} REVIEWERS`,
     borderColor: RGB.EMERALD,
     titleColor: RGB.EMERALD,
     width: Math.min(108, cols - 2),
@@ -290,7 +292,7 @@ function renderCockpitFrame(options = {}) {
   // 4. 28-Reviewer Matrix
   if (showReviewers) {
     console.log();
-    renderReviewerGrid(completedReviewers);
+    renderReviewerGrid(telemetry.reviewerRecords);
   }
 
   // 5. Cognitive Telemetry & Safety Invariants Panel
@@ -347,13 +349,16 @@ async function cmdCockpit(flags = {}, _argv = process.argv, quiet = false) {
       workspace: metrics,
       reviewers: {
         total: ALL_REVIEWERS.length,
-        passed: telemetry.completedReviewers,
+        executed: telemetry.reviewers.executed,
+        passed: telemetry.reviewers.passed,
+        verdict: telemetry.reviewers.status,
         status: telemetry.dispatchCount > 0 ? 'LIVE' : 'UNAVAILABLE',
-        reviewers: ALL_REVIEWERS.map(([name, domain]) => ({
+        reviewers: ALL_REVIEWERS.map(([name, domain], index) => ({
           name,
           domain,
-          status: telemetry.getReviewerStatus(name) || 'PENDING',
+          status: telemetry.reviewers.reviewers[index].status,
         })),
+        others: telemetry.reviewers.others,
       },
       waves: [
         {
@@ -416,7 +421,6 @@ async function cmdCockpit(flags = {}, _argv = process.argv, quiet = false) {
       quiet: false,
       interactive: true,
       showReviewers,
-      completedReviewers: 28,
     });
   };
 

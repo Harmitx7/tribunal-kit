@@ -1,5 +1,6 @@
 use crate::commands::telemetry::TelemetrySummary;
 use anyhow::{Context, Result};
+#[cfg(test)]
 use std::path::Path;
 
 pub fn generate_heatmap(repo_path: &str) -> Result<String> {
@@ -8,6 +9,7 @@ pub fn generate_heatmap(repo_path: &str) -> Result<String> {
     render_heatmap_from_summary(&summary_json)
 }
 
+#[cfg(test)]
 pub fn generate_heatmap_in_root(root: &Path, repo_path: &str) -> Result<String> {
     let summary_json = crate::commands::telemetry::summarize_telemetry_in_root(root, repo_path)
         .context("Failed to get telemetry summary")?;

@@ -1,4 +1,5 @@
-const { z } = require('zod');
+const { requireKit } = require('./_kit');
+const { z } = requireKit('zod');
 
 // Worker Request Schema
 const WorkerRequestSchema = z.object({

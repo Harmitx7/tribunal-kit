@@ -146,7 +146,9 @@ jobs:
             throw new Error(`Unexpected --version output: ${versionOut}`);
           }
 
-          const probeWs = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-native-probe-'));
+          // Native `status` only accepts targets inside the working directory's workspace, and
+          // compares real paths (macOS /var is a link; Windows runners use 8.3 temp names).
+          const probeWs = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tk-native-probe-')));
           try {
             fs.mkdirSync(path.join(probeWs, '.agent', 'agents'), { recursive: true });
             fs.mkdirSync(path.join(probeWs, '.agent', 'skills'), { recursive: true });
@@ -155,7 +157,7 @@ jobs:
             fs.mkdirSync(path.join(probeWs, '.agent', 'rules'), { recursive: true });
             fs.writeFileSync(path.join(probeWs, '.agent', 'rules', 'GEMINI.md'), '# Rules\n');
 
-            const statusRes = spawnSync(stagedBinary, ['status', probeWs, '--json'], { encoding: 'utf8' });
+            const statusRes = spawnSync(stagedBinary, ['status', probeWs, '--json'], { cwd: probeWs, encoding: 'utf8' });
             if (statusRes.status !== 0) {
               throw new Error(`Native status --json failed (${statusRes.status}): ${statusRes.stderr}`);
             }

@@ -314,6 +314,10 @@ describe('RC-A4 Wrapper, Script Security, Contract Parity & MCP Exposure', () =>
         path.join(REPO_ROOT, '.agent', 'scripts', '_colors.js'),
         path.join(tkDir, '.agent', 'scripts', '_colors.js'),
       );
+      fs.mkdirSync(path.join(tkDir, 'src', 'utils'), { recursive: true });
+      for (const file of ['.agent/scripts/_kit.js', 'src/utils/path_containment.js']) {
+        fs.copyFileSync(path.join(REPO_ROOT, file), path.join(tkDir, file));
+      }
 
       const ext = process.platform === 'win32' ? '.exe' : '';
       const platArch = `${process.platform}-${process.arch}`;

@@ -9,6 +9,7 @@ const path_1 = __importDefault(require('path'));
 const logger_1 = require('../utils/logger');
 const helpers_1 = require('../utils/helpers');
 const fs_2 = require('../utils/fs');
+const { keepBridgeBackups } = require('../utils/bridge_files');
 function cmdUninstall(flags, quiet = false) {
   const targetDir = flags.path ? path_1.default.resolve(flags.path) : process.cwd();
   const pkgStr = fs_1.default.readFileSync(
@@ -41,6 +42,12 @@ function cmdUninstall(flags, quiet = false) {
     return;
   }
   try {
+    const keptBackups = keepBridgeBackups(targetDir);
+    if (keptBackups) {
+      (0, logger_1.log)(
+        `  ${(0, logger_1.c)('green', '✔')} Your saved instruction files are now in ${(0, logger_1.bold)(`${keptBackups}/`)}`,
+      );
+    }
     fs_1.default.rmSync(agentDest, { recursive: true, force: true });
     (0, logger_1.log)(
       `  ${(0, logger_1.c)('green', '✔')} ${(0, logger_1.bold)('.agent/')} has been removed from this project.`,

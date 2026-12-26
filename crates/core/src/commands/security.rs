@@ -75,14 +75,8 @@ fn is_contained_canonical(canonical_root: &Path, candidate: &Path) -> bool {
 fn is_equal_canonical(a: &Path, b: &Path) -> bool {
     #[cfg(windows)]
     {
-        let a_str = a
-            .to_string_lossy()
-            .to_lowercase()
-            .replace('/', "\\");
-        let b_str = b
-            .to_string_lossy()
-            .to_lowercase()
-            .replace('/', "\\");
+        let a_str = a.to_string_lossy().to_lowercase().replace('/', "\\");
+        let b_str = b.to_string_lossy().to_lowercase().replace('/', "\\");
         a_str.trim_end_matches('\\') == b_str.trim_end_matches('\\')
     }
     #[cfg(not(windows))]
@@ -387,7 +381,9 @@ pub fn contain_cli_path(target_raw: &str) -> Result<PathBuf> {
 /// Sanitizes a skill or artifact name for safe single-component filename creation.
 pub fn sanitize_filename_stem(name: &str) -> Result<String> {
     if name.contains('\0') {
-        return Err(anyhow!("Security Violation: Null byte detected in filename."));
+        return Err(anyhow!(
+            "Security Violation: Null byte detected in filename."
+        ));
     }
     let sanitized: String = name
         .chars()
@@ -552,10 +548,8 @@ mod tests {
 
     #[test]
     fn test_contain_path_in_root_and_sanitize() {
-        let temp_dir = std::env::temp_dir().join(format!(
-            "tribunal_sec_contain_{}",
-            std::process::id()
-        ));
+        let temp_dir =
+            std::env::temp_dir().join(format!("tribunal_sec_contain_{}", std::process::id()));
         let sub_dir = temp_dir.join("nested");
         let _ = std::fs::create_dir_all(&sub_dir);
         let file_path = sub_dir.join("data.txt");
@@ -580,8 +574,14 @@ mod tests {
             assert!(err.to_string().contains("Symlink rejected"));
         }
 
-        assert_eq!(sanitize_filename_stem("react-specialist").unwrap(), "react-specialist");
-        assert_eq!(sanitize_filename_stem("a/b:c<script>").unwrap(), "a_b_c_script_");
+        assert_eq!(
+            sanitize_filename_stem("react-specialist").unwrap(),
+            "react-specialist"
+        );
+        assert_eq!(
+            sanitize_filename_stem("a/b:c<script>").unwrap(),
+            "a_b_c_script_"
+        );
         assert!(sanitize_filename_stem("..").is_err());
         assert!(sanitize_filename_stem("a..b").is_err());
         assert!(sanitize_filename_stem("CON").is_err());

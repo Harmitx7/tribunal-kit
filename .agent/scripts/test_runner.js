@@ -28,10 +28,9 @@ const {
   formatMs,
   ok,
   fail,
-  skip,
 } = require('./_colors');
 
-const { loadJson } = require('./_utils');
+const { loadJson, classifyTestRun, TEST_RUN_MESSAGES } = require('./_utils');
 
 const SHELL_META_REGEX = /[;&|><$`\\%^!"()\r\n]/;
 
@@ -74,6 +73,7 @@ function runTests(label, cmd, cwd) {
       encoding: 'utf8',
       timeout: 300000, // 5m
       shell: false,
+      maxBuffer: 64 * 1024 * 1024,
     });
 
     const ms = elapsed();
@@ -90,16 +90,13 @@ function runTests(label, cmd, cwd) {
       }
     }
 
-    if (result.status === 0) {
-      ok(`${label} — all tests passed ${DIM}(${formatMs(ms)})${RESET}`);
-      return true;
-    }
-
-    fail(`${label} — test failures detected ${DIM}(${formatMs(ms)})${RESET}`);
-    return false;
-  } catch {
-    skip(`${label} — tool not installed`);
-    return true;
+    const status = classifyTestRun(result.status, output, result.error, cwd);
+    if (status === 'PASSED') ok(`${label} — all tests passed ${DIM}(${formatMs(ms)})${RESET}`);
+    else fail(`${label} — ${TEST_RUN_MESSAGES[status]} ${DIM}(${formatMs(ms)})${RESET}`);
+    return status;
+  } catch (error) {
+    fail(`${label} — could not be started: ${error.message}`);
+    return 'ERROR';
   }
 }
 
@@ -195,14 +192,15 @@ function main() {
   );
 
   if (!framework) {
-    skip('No test framework detected in this project');
-    process.exit(0);
+    // Nothing was checked, so this is no success.
+    fail('UNSUPPORTED: no test framework detected in this project, so no test was run');
+    process.exit(1);
   }
 
   console.log(sectionHeader(`Running tests (${framework})`));
 
   let cmd = [];
-  let passed = true;
+  let status = 'ERROR';
 
   if (['vitest', 'jest', 'mocha', 'npm-test'].includes(framework)) {
     if (framework === 'vitest') {
@@ -218,32 +216,35 @@ function main() {
       if (watchFlag) cmd.push('--watch');
       if (fileArg) cmd.push(fileArg);
     } else {
-      cmd = ['npm', 'test', '--', '--passWithNoTests'];
+      cmd = ['npm', 'test'];
+      if (coverageFlag || fileArg) cmd.push('--');
       if (coverageFlag) cmd.push('--coverage');
       if (fileArg) cmd.push(fileArg);
     }
-    passed = runTests(framework, cmd, projectRoot);
+    status = runTests(framework, cmd, projectRoot);
   } else if (framework === 'pytest') {
     cmd = ['python', '-m', 'pytest', '-v'];
     if (coverageFlag) cmd.push('--cov', '--cov-report=term-missing');
     if (watchFlag) cmd = ['python', '-m', 'pytest-watch', '--', '-v'];
     if (fileArg) cmd.push(fileArg);
-    passed = runTests('pytest', cmd, projectRoot);
+    status = runTests('pytest', cmd, projectRoot);
   } else if (framework === 'go') {
     cmd = ['go', 'test', './...', '-v'];
     if (coverageFlag) cmd.push('-cover');
     if (fileArg) cmd = ['go', 'test', '-v', '-run', fileArg];
-    passed = runTests('go test', cmd, projectRoot);
+    status = runTests('go test', cmd, projectRoot);
   }
 
   console.log(`\n${BOLD}${CYAN}━━━ Test Summary ━━━${RESET}`);
-  if (passed) {
+  if (status === 'PASSED') {
     console.log(`\n${GREEN}${BOLD}  ✔ Tests passed (${framework}).${RESET}\n`);
   } else {
-    console.log(`\n${RED}${BOLD}  ✖ Tests failed (${framework}).${RESET}\n`);
+    console.log(
+      `\n${RED}${BOLD}  ✖ ${status}: ${TEST_RUN_MESSAGES[status]} (${framework}).${RESET}\n`,
+    );
   }
 
-  process.exit(passed ? 0 : 1);
+  process.exit(status === 'PASSED' ? 0 : 1);
 }
 
 if (require.main === module) {

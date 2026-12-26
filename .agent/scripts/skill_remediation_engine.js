@@ -1,3 +1,4 @@
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -6,24 +7,11 @@ const { evaluateAllSkills } = require('./skill_quality_engine');
 const { parseContract: _parseContract } = require('./skill_contract_engine');
 const { assertWithinRoot } = require('./_utils');
 
-let writeFileAtomic;
-let acquireOwnershipLock;
-let releaseOwnershipLock;
-try {
-  ({
-    writeFileAtomic,
-    acquireOwnershipLock,
-    releaseOwnershipLock,
-  } = require('../../src/utils/ownership_lock'));
-} catch {
-  writeFileAtomic = (targetPath, content) => {
-    const tmp = `${targetPath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
-    fs.writeFileSync(tmp, content, 'utf8');
-    fs.renameSync(tmp, targetPath);
-  };
-  acquireOwnershipLock = null;
-  releaseOwnershipLock = null;
-}
+const {
+  writeFileAtomic,
+  acquireOwnershipLock,
+  releaseOwnershipLock,
+} = requireKit('src/utils/ownership_lock');
 
 function writeTargetAtomically(targetPath, content, rootDir) {
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
@@ -50,6 +38,10 @@ function writeTargetAtomically(targetPath, content, rootDir) {
   }
 }
 
+/**
+ * The trusted key and the allowed approvers come only from the same settings as controlled
+ * writes. A key inside the approval itself proves nothing, because anyone can make one.
+ */
 function verifyHumanRemediationApproval(humanApproval, planId, skillId, candidateDigest) {
   if (!humanApproval || typeof humanApproval !== 'object') {
     return { valid: false, reason: 'Missing humanApproval payload' };
@@ -70,8 +62,23 @@ function verifyHumanRemediationApproval(humanApproval, planId, skillId, candidat
       return { valid: false, reason: 'Human approval expired' };
     }
   }
-  if (!humanApproval.signature || !humanApproval.publicKey) {
-    return { valid: false, reason: 'Cryptographic signature and publicKey are required' };
+  if (!humanApproval.signature) {
+    return { valid: false, reason: 'A cryptographic signature is required' };
+  }
+  const trustedKey = process.env.TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY;
+  const approvers = (process.env.TRIBUNAL_WRITE_APPROVERS || '')
+    .split(',')
+    .map(name => name.trim().toLowerCase())
+    .filter(Boolean);
+  if (!trustedKey || approvers.length === 0) {
+    return {
+      valid: false,
+      reason:
+        'Human approval is not configured: set TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY and TRIBUNAL_WRITE_APPROVERS',
+    };
+  }
+  if (!approvers.includes(approver.toLowerCase())) {
+    return { valid: false, reason: 'Approver is not in TRIBUNAL_WRITE_APPROVERS' };
   }
   try {
     const payload = JSON.stringify({
@@ -82,10 +89,14 @@ function verifyHumanRemediationApproval(humanApproval, planId, skillId, candidat
       nonce: humanApproval.nonce || '',
       expires_at: humanApproval.expires_at || '',
     });
+    const key = crypto.createPublicKey(trustedKey);
+    if (key.asymmetricKeyType !== 'ed25519') {
+      return { valid: false, reason: 'TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY is not an Ed25519 key' };
+    }
     const ok = crypto.verify(
       null,
       Buffer.from(payload, 'utf8'),
-      humanApproval.publicKey,
+      key,
       Buffer.from(String(humanApproval.signature), 'base64'),
     );
     if (!ok) {
@@ -97,19 +108,7 @@ function verifyHumanRemediationApproval(humanApproval, planId, skillId, candidat
   return { valid: true, approver };
 }
 
-let validateResourceId;
-try {
-  ({ validateResourceId } = require('../../src/security/boundary'));
-} catch {
-  validateResourceId = id => {
-    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(id)) {
-      throw new Error(
-        `Invalid resource identifier: "${id}". Only alphanumeric characters, dashes, and underscores are permitted.`,
-      );
-    }
-    return id;
-  };
-}
+const { validateResourceId } = requireKit('src/security/boundary');
 
 const AGENT_DIR = path.join(__dirname, '..');
 const QUALITY_REPORT_PATH = path.join(AGENT_DIR, '../phase17/skill_quality_report.json');
@@ -638,6 +637,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  verifyHumanRemediationApproval,
   planRemediations,
   simulateRemediation,
   applyRemediation,

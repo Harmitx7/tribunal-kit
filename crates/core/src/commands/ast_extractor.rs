@@ -43,6 +43,7 @@ pub fn extract_ast(file_path: &str) -> Result<String> {
     extract_ast_verified(&verified_path, file_path)
 }
 
+#[cfg(test)]
 pub fn extract_ast_in_root(root: &Path, file_path: &str) -> Result<String> {
     let verified_path = crate::commands::security::contain_path_in_root(root, file_path)?;
     extract_ast_verified(&verified_path, file_path)

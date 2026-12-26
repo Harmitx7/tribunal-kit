@@ -13,6 +13,7 @@
  *   - Skill Telemetry & Improvement Proposals
  */
 
+const { requireKit } = require('./_kit');
 const _fs = require('fs');
 const path = require('path');
 
@@ -292,7 +293,7 @@ function validateSkillSchema(skillContract, payload, payloadType = 'input') {
   }
 
   try {
-    const { z } = require('zod');
+    const { z } = requireKit('zod');
 
     // Dynamically build a Zod object schema based on the skill contract definition
     const shape = {};

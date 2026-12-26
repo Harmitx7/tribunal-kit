@@ -34,8 +34,7 @@ pub fn resolve_context_in_root(
     repo_path: &str,
     target_file: Option<&str>,
 ) -> Result<String> {
-    let verified_repo =
-        crate::commands::security::contain_path_in_root(workspace_root, repo_path)?;
+    let verified_repo = crate::commands::security::contain_path_in_root(workspace_root, repo_path)?;
     resolve_context_verified(&verified_repo, repo_path, target_file)
 }
 
@@ -158,7 +157,8 @@ mod tests {
 
     #[test]
     fn test_resolve_context_empty_dir() {
-        let temp_dir = std::env::temp_dir().join(format!("test_broker_empty_{}", std::process::id()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_broker_empty_{}", std::process::id()));
         fs::create_dir_all(&temp_dir).unwrap();
         let res_str = resolve_context_in_root(&temp_dir, ".", Some("test.ts")).unwrap();
         let res: ContextBrokerResult = serde_json::from_str(&res_str).unwrap();
@@ -195,8 +195,7 @@ mod tests {
 
     #[test]
     fn test_resolve_context_rejects_traversal_and_escape() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("test_broker_sec_{}", std::process::id()));
+        let temp_dir = std::env::temp_dir().join(format!("test_broker_sec_{}", std::process::id()));
         fs::create_dir_all(&temp_dir).unwrap();
 
         let err_repo = resolve_context(temp_dir.to_str().unwrap(), None)

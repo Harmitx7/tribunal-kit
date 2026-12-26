@@ -20,6 +20,7 @@ fn escape_xml(input: &str) -> String {
     out
 }
 
+#[cfg(test)]
 pub fn generate_genome_svg(skills_dir: &str, repo_path: &str) -> Result<String> {
     generate_genome_svg_with_options(skills_dir, repo_path, false)
 }
@@ -34,6 +35,7 @@ pub fn generate_genome_svg_with_options(
     generate_genome_svg_verified(&verified_skills, skills_dir, &verified_repo, quiet)
 }
 
+#[cfg(test)]
 pub fn generate_genome_svg_in_root(
     root: &Path,
     skills_dir: &str,
@@ -42,6 +44,7 @@ pub fn generate_genome_svg_in_root(
     generate_genome_svg_in_root_with_options(root, skills_dir, repo_path, false)
 }
 
+#[cfg(test)]
 pub fn generate_genome_svg_in_root_with_options(
     root: &Path,
     skills_dir: &str,
@@ -279,7 +282,9 @@ routing:
         assert!(svg.contains("data-domain=\"meta&amp;test\""));
 
         // Reject outside-root paths
-        assert!(generate_genome_svg(skills_dir.to_str().unwrap(), temp_dir.to_str().unwrap()).is_err());
+        assert!(
+            generate_genome_svg(skills_dir.to_str().unwrap(), temp_dir.to_str().unwrap()).is_err()
+        );
         assert!(generate_genome_svg_in_root(&temp_dir, "../outside", ".").is_err());
         assert!(generate_genome_svg_in_root(&temp_dir, "skills", "../outside").is_err());
 

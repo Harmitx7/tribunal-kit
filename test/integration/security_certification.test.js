@@ -4,10 +4,18 @@ const fs = require('fs');
 const crypto = require('crypto');
 const {
   promoteEvidence,
+  evidenceApprovalRequest,
   REPEATABILITY,
 } = require('../../.agent/scripts/skill_certification_engine');
+const { trustApprovers, approvedReview } = require('../helpers/signed_approvals');
 
 describe('Security Skill Certification Integration Tests', () => {
+  let people;
+  beforeAll(() => {
+    people = trustApprovers('Chief Security Officer (Human)');
+  });
+  afterAll(() => people.restore());
+
   const securitySkill = 'api-security-auditor';
   const skillFile = './.agent/skills/api-security-auditor/SKILL.md';
   const sourceHash = crypto
@@ -65,11 +73,7 @@ describe('Security Skill Certification Integration Tests', () => {
   });
 
   it('3. Successfully promotes security evidence with human approval and 5 deterministic runs', () => {
-    const humanReviewPkg = {
-      review_decision: 'APPROVED',
-      reviewer: 'Chief Security Officer (Human)',
-      review_date: new Date().toISOString(),
-    };
+    const humanReviewPkg = approvedReview(people, baseSecuritySpec);
 
     const valid5RunResult = {
       status: 'PASS',
@@ -78,7 +82,16 @@ describe('Security Skill Certification Integration Tests', () => {
       evidence: { hash: 'HASH-SEC-5RUN' },
     };
 
-    const promo = promoteEvidence(baseSecuritySpec, humanReviewPkg, valid5RunResult);
+    const request = evidenceApprovalRequest(baseSecuritySpec, humanReviewPkg, valid5RunResult);
+    const promo = promoteEvidence(
+      baseSecuritySpec,
+      humanReviewPkg,
+      valid5RunResult,
+      {},
+      {
+        evidenceApprovals: { [baseSecuritySpec.id]: people.approve(request) },
+      },
+    );
     expect(promo.promoted).toBe(true);
     expect(promo.evidence.trust_level).toBe('E5');
     expect(promo.evidence.repeatability.runs).toBe(5);

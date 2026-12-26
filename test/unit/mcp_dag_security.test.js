@@ -158,7 +158,8 @@ describe('TK-SEC-004: MCP Server & DAG Execution Hardening', () => {
       expect(res.error.message).toContain('Approval Required');
     });
 
-    it('allows mutating --fix operations with verified human approval token', () => {
+    // A recognizable prefix was once accepted here, which let any client approve itself (U15).
+    it('refuses mutating --fix operations even when text claims human approval', () => {
       server.handleMessage({
         jsonrpc: '2.0',
         id: 3,
@@ -174,9 +175,8 @@ describe('TK-SEC-004: MCP Server & DAG Execution Hardening', () => {
 
       expect(writtenMessages.length).toBe(1);
       const res = writtenMessages[0];
-      if (res.error) {
-        expect(res.error.message).not.toContain('Approval Required');
-      }
+      expect(res.error).toBeDefined();
+      expect(res.error.message).toContain('Approval Required');
     });
 
     it('rejects stdin line exceeding 1MB limit', () => {

@@ -1,6 +1,7 @@
 'use strict';
 
 const finalValEngine = require('../../.agent/scripts/final_corpus_validation_engine');
+const { trustApprovers, skillFolder, verifiedClaim } = require('../helpers/signed_approvals');
 
 describe('Phase 27 — Final Corpus Validation Engine Unit Tests', () => {
   test('validateSkillUniqueness detects duplicate skill definitions', () => {
@@ -28,21 +29,18 @@ describe('Phase 27 — Final Corpus Validation Engine Unit Tests', () => {
   });
 
   test('validateReviewerAuthority accepts human officer with E5 trust level', () => {
-    const validSecurityEv = [
-      {
-        evidence_id: 'E1',
-        skill_id: 'agentshield-security',
-        reviewer: 'Tribunal Certified Security Officer (STD-100)',
-        trust_level: 'E5',
-      },
-      {
-        evidence_id: 'E2',
-        skill_id: 'standard-skill',
-        reviewer: 'Tribunal Senior QA Reviewer',
-        trust_level: 'E2',
-      },
-    ];
+    const people = trustApprovers('Tribunal Certified Security Officer (STD-100)');
+    const folders = ['agentshield-security', 'standard-skill'].map(skill => [
+      skill,
+      skillFolder(skill),
+    ]);
+    const validSecurityEv = folders.map(
+      ([skill, folder]) => verifiedClaim(people, folder, skill, 'CLM-1').state.evidence[0],
+    );
     const res = finalValEngine.validateReviewerAuthority(validSecurityEv);
+    people.restore();
+    folders.forEach(([, folder]) => folder.remove());
+    expect(validSecurityEv.map(e => e.trust_level)).toEqual(['E5', 'E2']);
     expect(res.valid).toBe(true);
     expect(res.invalid_count).toBe(0);
   });

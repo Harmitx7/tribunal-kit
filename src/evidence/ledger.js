@@ -709,6 +709,13 @@ class TribunalLedger {
           'ERR_EQUIVOCATION',
         );
       }
+      // Otherwise a finished operation could be reserved and run a second time.
+      if (existing.status === 'COMMITTED' && (outcome.status || 'COMMITTED') !== 'COMMITTED') {
+        throw new EvidenceLedgerError(
+          `"${idempotencyKey}" is already committed and cannot become ${outcome.status}`,
+          'ERR_IDEMPOTENCY_COMMITTED',
+        );
+      }
       const updated = {
         ...existing,
         status: outcome.status || 'COMMITTED',

@@ -1,4 +1,7 @@
 const { analyzeSingleFile } = require('../../scripts/context_compiler');
+// Loaded before fs is mocked: it cannot be loaded afterwards, and then no search would run.
+require('../../bin/wrapper');
+require('../../src/security/boundary');
 const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -38,6 +41,11 @@ describe('Security Regression: Command Injection in context_compiler', () => {
 
     // Verify that execFileSync was called (at least once for git rev-parse, and once for git grep)
     expect(execFileSyncSpy).toHaveBeenCalled();
+    const searches = execFileSyncSpy.mock.calls.filter(([cmd]) => cmd === 'git' || cmd === 'rg');
+    expect(searches.length).toBeGreaterThan(0);
+    expect(searches.some(([, args]) => args.some(arg => arg.includes('touch malicious_file')))).toBe(
+      true,
+    );
 
     // Iterate through all calls to ensure the command is isolated from the arguments
     const calls = execFileSyncSpy.mock.calls;

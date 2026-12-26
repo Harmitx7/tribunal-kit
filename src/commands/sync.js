@@ -7,8 +7,8 @@ exports.cmdSync = cmdSync;
 const fs_1 = __importDefault(require('fs'));
 const path_1 = __importDefault(require('path'));
 const logger_1 = require('../utils/logger');
-const fs_utils_1 = require('../utils/fs');
-const { assertWithinRoot } = require('../security/boundary');
+const { overwriteBridges } = require('../utils/bridge_files');
+const { extractPositionalArgs } = require('../utils/helpers');
 
 function parseSyncArgs(flags = {}, quiet = false, processArgs = process.argv) {
   const rawArgs = Array.isArray(processArgs) ? processArgs.slice(2) : [];
@@ -27,9 +27,10 @@ function parseSyncArgs(flags = {}, quiet = false, processArgs = process.argv) {
       i++;
     } else if (arg.startsWith('--path=')) {
       resolvedPath = arg.slice('--path='.length);
-    } else if (i > 0 && !arg.startsWith('-') && !resolvedPath && rawArgs[i - 1] === 'sync') {
-      resolvedPath = arg;
     }
+  }
+  if (!resolvedPath && rawArgs.includes('sync')) {
+    resolvedPath = extractPositionalArgs(processArgs, 'sync', ['--path'])[0] || null;
   }
 
   return {
@@ -37,32 +38,6 @@ function parseSyncArgs(flags = {}, quiet = false, processArgs = process.argv) {
     isQuiet,
     isHelp,
   };
-}
-
-function assertNotSymlink(targetPath) {
-  try {
-    const stat = fs_1.default.lstatSync(targetPath);
-    if (stat.isSymbolicLink()) {
-      throw new Error(`Path security violation: Symlink rejected at ${targetPath}`);
-    }
-  } catch (err) {
-    if (!err || err.code !== 'ENOENT') {
-      throw err;
-    }
-  }
-}
-
-function safeOverwriteBridge(targetDir, relPath, content) {
-  const verifiedPath = assertWithinRoot(targetDir, relPath);
-  assertNotSymlink(verifiedPath);
-  const parentDir = path_1.default.dirname(verifiedPath);
-  assertWithinRoot(targetDir, parentDir);
-  assertNotSymlink(parentDir);
-  if (!fs_1.default.existsSync(parentDir)) {
-    fs_1.default.mkdirSync(parentDir, { recursive: true });
-  }
-  (0, fs_utils_1.writeFileSyncAtomic)(verifiedPath, content, 'utf8');
-  return verifiedPath;
 }
 
 async function cmdSync(flags = {}, quiet = false, processArgs = process.argv) {
@@ -145,10 +120,12 @@ async function cmdSync(flags = {}, quiet = false, processArgs = process.argv) {
     ],
   ];
 
-  for (const [relPath, content] of bridges) {
-    safeOverwriteBridge(targetDir, relPath, content);
+  for (const { relPath, backup } of overwriteBridges(targetDir, bridges)) {
     if (!isQuiet) {
       console.log(`│  ${(0, logger_1.c)('green', '✔')} ${relPath}`);
+      if (backup) {
+        console.log(`│    ${(0, logger_1.c)('gray', `previous version saved to ${backup}`)}`);
+      }
     }
   }
 

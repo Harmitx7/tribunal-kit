@@ -17,6 +17,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
+const { inspectInvocation } = require('../src/utils/cli_contract');
+const { overwriteBridges } = require('../src/utils/bridge_files');
 
 const ADAPTERS = {
   'claude-code': {
@@ -24,16 +26,11 @@ const ADAPTERS = {
     rulesFile: '.claude/CLAUDE.md',
     description: 'Claude Code CLI',
     setup: (projectRoot, globalMode) => {
-      const rulesDir = path.join(projectRoot, '.claude');
-      ensureDir(rulesDir);
-      const source = path.join(__dirname, '..', '.claude', 'CLAUDE.md');
-      const target = path.join(rulesDir, 'CLAUDE.md');
-      if (fs.existsSync(source)) {
-        fs.copyFileSync(source, target);
-      }
-      const rootTarget = path.join(projectRoot, 'CLAUDE.md');
-      if (fs.existsSync(source) && !fs.existsSync(rootTarget)) {
-        fs.copyFileSync(source, rootTarget);
+      const kernel = path.join(__dirname, '..', '.agent', 'rules', 'kernel.md');
+      const rules = `# Tribunal Kit — Claude Bridge\n# Source: .agent/rules/kernel.md\n\n${fs.readFileSync(kernel, 'utf8')}`;
+      writeInstructions(projectRoot, '.claude/CLAUDE.md', rules);
+      if (!fs.existsSync(path.join(projectRoot, 'CLAUDE.md'))) {
+        writeInstructions(projectRoot, 'CLAUDE.md', rules);
       }
       // Also install MCP server config
       installMcpConfig(projectRoot, 'claude', globalMode);
@@ -45,13 +42,11 @@ const ADAPTERS = {
     rulesFile: '.aider.conf.yml',
     description: 'Aider CLI',
     setup: projectRoot => {
-      const conventionsPath = path.join(projectRoot, 'CONVENTIONS.md');
       const systemPrompt = fs.readFileSync(
         path.join(__dirname, '..', '.agent', 'config', 'system-prompt.md'),
         'utf8',
       );
-      fs.writeFileSync(conventionsPath, systemPrompt);
-      console.log(`  ✓ Wrote ${conventionsPath}`);
+      writeInstructions(projectRoot, 'CONVENTIONS.md', systemPrompt);
     },
   },
 
@@ -60,7 +55,6 @@ const ADAPTERS = {
     rulesFile: 'AGENTS.md',
     description: 'OpenAI Codex CLI',
     setup: projectRoot => {
-      const agentsPath = path.join(projectRoot, 'AGENTS.md');
       const rootAgentsSource = path.join(__dirname, '..', 'AGENTS.md');
       let systemPrompt = '';
       if (fs.existsSync(rootAgentsSource)) {
@@ -71,8 +65,7 @@ const ADAPTERS = {
           'utf8',
         );
       }
-      fs.writeFileSync(agentsPath, systemPrompt);
-      console.log(`  ✓ Wrote ${agentsPath}`);
+      writeInstructions(projectRoot, 'AGENTS.md', systemPrompt);
     },
   },
 
@@ -81,14 +74,11 @@ const ADAPTERS = {
     rulesFile: '.gemini/rules/GEMINI.md',
     description: 'Google Gemini CLI',
     setup: (projectRoot, globalMode) => {
-      const geminiDir = path.join(projectRoot, '.gemini', 'rules');
-      ensureDir(geminiDir);
       const systemPrompt = fs.readFileSync(
         path.join(__dirname, '..', '.agent', 'config', 'system-prompt.md'),
         'utf8',
       );
-      fs.writeFileSync(path.join(geminiDir, 'GEMINI.md'), systemPrompt);
-      console.log(`  ✓ Wrote ${path.join(geminiDir, 'GEMINI.md')}`);
+      writeInstructions(projectRoot, '.gemini/rules/GEMINI.md', systemPrompt);
       // Also install MCP config
       installMcpConfig(projectRoot, 'gemini', globalMode);
     },
@@ -99,14 +89,11 @@ const ADAPTERS = {
     rulesFile: '.opencode/rules.md',
     description: 'OpenCode CLI',
     setup: projectRoot => {
-      const opencodeDir = path.join(projectRoot, '.opencode');
-      ensureDir(opencodeDir);
       const systemPrompt = fs.readFileSync(
         path.join(__dirname, '..', '.agent', 'config', 'system-prompt.md'),
         'utf8',
       );
-      fs.writeFileSync(path.join(opencodeDir, 'rules.md'), systemPrompt);
-      console.log(`  ✓ Wrote ${path.join(opencodeDir, 'rules.md')}`);
+      writeInstructions(projectRoot, '.opencode/rules.md', systemPrompt);
     },
   },
 
@@ -115,19 +102,23 @@ const ADAPTERS = {
     rulesFile: '.github/copilot-instructions.md',
     description: 'GitHub Copilot CLI',
     setup: projectRoot => {
-      const ghDir = path.join(projectRoot, '.github');
-      ensureDir(ghDir);
       const systemPrompt = fs.readFileSync(
         path.join(__dirname, '..', '.agent', 'config', 'system-prompt.md'),
         'utf8',
       );
-      fs.writeFileSync(path.join(ghDir, 'copilot-instructions.md'), systemPrompt);
-      console.log(`  ✓ Wrote ${path.join(ghDir, 'copilot-instructions.md')}`);
+      writeInstructions(projectRoot, '.github/copilot-instructions.md', systemPrompt);
     },
   },
 };
 
 // --- Utility Functions ---
+
+/** Write a file the user may have edited. The previous version is saved first. */
+function writeInstructions(projectRoot, relPath, content) {
+  const [{ backup }] = overwriteBridges(projectRoot, [[relPath, content]]);
+  console.log(`  ✓ Wrote ${path.join(projectRoot, relPath)}`);
+  if (backup) console.log(`    Previous version saved to ${backup}`);
+}
 
 function commandExists(cmd) {
   try {
@@ -156,16 +147,10 @@ function ensureDir(dirPath) {
 }
 
 function installMcpConfig(projectRoot, target, globalMode) {
-  let configPath;
-  if (target === 'claude') {
-    configPath = path.join(projectRoot, '.claude', 'mcp.json');
-  } else if (target === 'gemini') {
-    configPath = path.join(projectRoot, '.gemini', 'settings.json');
-  } else {
-    configPath = path.join(projectRoot, 'mcp_config.json');
-  }
-
-  ensureDir(path.dirname(configPath));
+  let configRel = 'mcp_config.json';
+  if (target === 'claude') configRel = '.claude/mcp.json';
+  else if (target === 'gemini') configRel = '.gemini/settings.json';
+  const configPath = path.join(projectRoot, configRel);
 
   let existing = {};
   if (fs.existsSync(configPath)) {
@@ -193,7 +178,7 @@ function installMcpConfig(projectRoot, target, globalMode) {
     },
   };
 
-  fs.writeFileSync(configPath, JSON.stringify(existing, null, 2));
+  writeInstructions(projectRoot, configRel, JSON.stringify(existing, null, 2));
   console.log(`  ✓ MCP server registered at ${configPath}`);
 }
 
@@ -201,6 +186,20 @@ function installMcpConfig(projectRoot, target, globalMode) {
 
 function main() {
   const args = process.argv.slice(2);
+  const invocation = inspectInvocation(args, 'tk-adapt');
+  if (invocation.action === 'help') {
+    console.log(invocation.text);
+    return;
+  }
+  if (invocation.action === 'version') {
+    console.log(require('../package.json').version);
+    return;
+  }
+  if (invocation.action === 'reject') {
+    console.error(`${invocation.message} Nothing was changed. Run: tk-adapt --help`);
+    process.exitCode = 1;
+    return;
+  }
   const globalMode = args.includes('--global');
   const targetAgent = args.find(a => !a.startsWith('-'));
   const projectRoot = globalMode ? path.join(os.homedir(), '.tribunal-kit') : process.cwd();
@@ -242,6 +241,7 @@ function main() {
         console.log(`  ✅ Tribunal Kit configured for ${adapter.description}`);
       } catch (err) {
         console.error(`  ❌ Failed: ${err.message}`);
+        process.exitCode = 1;
       }
       console.log('');
     }

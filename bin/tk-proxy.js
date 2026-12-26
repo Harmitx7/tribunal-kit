@@ -49,6 +49,11 @@ async function main() {
     process.exit(isHelp ? 0 : 1);
   }
 
+  if (rawArgs[0] === '--version' || rawArgs[0] === '-v') {
+    console.log(require('../package.json').version);
+    return;
+  }
+
   const { upstream, interceptPath, agentArgs } = parseProxyArgs(rawArgs);
 
   if (agentArgs.length === 0) {

@@ -1,4 +1,5 @@
-const { z } = require('zod');
+const { requireKit } = require('./_kit');
+const { z } = requireKit('zod');
 
 const FindingSchema = z
   .object({

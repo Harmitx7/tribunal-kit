@@ -23,6 +23,7 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -31,29 +32,7 @@ const { BlastRadiusEngine } = require('./blast_radius_engine');
 const { ArchitectureVerifier } = require('./architecture_verifier');
 
 // Safe path containment helper
-let safeContainedPath;
-try {
-  const pc = require('../../src/utils/path_containment');
-  safeContainedPath = pc.safeContainedPath;
-} catch {
-  try {
-    const pc = require('../src/utils/path_containment');
-    safeContainedPath = pc.safeContainedPath;
-  } catch {
-    safeContainedPath = function (candidate, root) {
-      try {
-        const resolved = path.resolve(root, candidate);
-        const rel = path.relative(root, resolved);
-        if (rel.startsWith('..') || path.isAbsolute(rel)) {
-          return { ok: false, error: 'Path traversal outside root' };
-        }
-        return { ok: true, resolvedPath: resolved, relativePath: rel.replace(/\\/g, '/') };
-      } catch (err) {
-        return { ok: false, error: err.message };
-      }
-    };
-  }
-}
+const { safeContainedPath } = requireKit('src/utils/path_containment');
 
 // Secret redaction helper
 function redactSecrets(text) {

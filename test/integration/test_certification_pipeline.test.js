@@ -10,9 +10,17 @@ const {
   REVIEW_STATES,
   TEST_TYPES,
 } = require('../../.agent/scripts/skill_test_authoring_engine');
+const { testReviewRequest } = require('../../.agent/scripts/skill_certification_engine');
+const { trustApprovers } = require('../helpers/signed_approvals');
 
 describe('Skill Certification Pipeline Integration', () => {
-  it('1. Computes behavioral coverage and certification state for fully tested skill', () => {
+  let people;
+  beforeAll(() => {
+    people = trustApprovers('Lead Reviewer');
+  });
+  afterAll(() => people.restore());
+
+  it('1. Does not certify a skill from simulated executions, even with approved tests', () => {
     const skillName = 'lint-and-validate';
     const claims = extractTestableClaims(skillName, { name: skillName });
 
@@ -33,7 +41,9 @@ describe('Skill Certification Pipeline Integration', () => {
         REVIEW_STATES.APPROVED,
         'Lead Reviewer',
         'Verified independent expectation',
+        { approval: people.approve(testReviewRequest(test)) },
       );
+      expect(test.review.status).toBe(REVIEW_STATES.APPROVED);
       const res = executeApprovedTest(test);
       results.push(res);
     }
@@ -42,9 +52,11 @@ describe('Skill Certification Pipeline Integration', () => {
 
     expect(cert.total_claims).toBe(claims.length);
     expect(cert.applicable_claims).toBeGreaterThan(0);
-    expect(cert.verified_claims).toBe(results.length);
-    expect(cert.coverage_pct).toBeGreaterThan(0);
-    expect(['PARTIAL', 'BEHAVIORALLY_CERTIFIED']).toContain(cert.status);
+    // This used to count every simulated result as a verified claim.
+    expect(results.length).toBeGreaterThan(0);
+    expect(cert.verified_claims).toBe(0);
+    expect(cert.coverage_pct).toBe(0);
+    expect(cert.status).toBe('UNVERIFIED');
   });
 
   it('2. Excludes reference-only skills from certification as NOT_APPLICABLE', () => {

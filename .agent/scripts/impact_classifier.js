@@ -22,16 +22,17 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const path = require('path');
 const { parseArgs } = require('./_utils');
-const { HIGH_RISK_PATTERNS, HIGH_RISK_EXTENSIONS } = require('../../src/system1/constants');
+const { HIGH_RISK_PATTERNS, HIGH_RISK_EXTENSIONS } = requireKit('src/system1/constants');
 
 let _cachedMonotonicResolver = null;
 function getMonotonicResolver() {
   if (!_cachedMonotonicResolver) {
     // Lazy resolve to prevent circular require with intent_context.js -> impact_classifier.js
     _cachedMonotonicResolver =
-      require('../../src/system1/decision_engine').resolveMonotonicImpactTier;
+      requireKit('src/system1/decision_engine').resolveMonotonicImpactTier;
   }
   return _cachedMonotonicResolver;
 }

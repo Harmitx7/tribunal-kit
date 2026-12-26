@@ -1,3 +1,4 @@
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -9,30 +10,9 @@ const { evaluateAllSkills } = require('./skill_quality_engine');
 const { loadSkills } = require('./context_broker');
 const { assertWithinRoot } = require('./_utils');
 
-let writeFileAtomic;
-try {
-  ({ writeFileAtomic } = require('../../src/utils/ownership_lock'));
-} catch {
-  writeFileAtomic = (targetPath, content) => {
-    const tmp = `${targetPath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
-    fs.writeFileSync(tmp, content, 'utf8');
-    fs.renameSync(tmp, targetPath);
-  };
-}
+const { writeFileAtomic } = requireKit('src/utils/ownership_lock');
 
-let validateResourceId;
-try {
-  ({ validateResourceId } = require('../../src/security/boundary'));
-} catch {
-  validateResourceId = id => {
-    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(id)) {
-      throw new Error(
-        `Invalid resource identifier: "${id}". Only alphanumeric characters, dashes, and underscores are permitted.`,
-      );
-    }
-    return id;
-  };
-}
+const { validateResourceId } = requireKit('src/security/boundary');
 
 const AGENT_DIR = path.join(__dirname, '..');
 function getReconstructionQueuePath() {

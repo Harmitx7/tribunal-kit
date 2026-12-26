@@ -505,6 +505,7 @@ describe('Stage 5B — Final Consolidation, Safety Closures & Distribution Integ
     fs.copyFileSync(path.join(REPO_ROOT, '.agent', '.npmignore'), path.join(isoPkg, '.agent', '.npmignore'));
     fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'clean-pycache.js'), path.join(isoPkg, 'scripts', 'clean-pycache.js'));
     fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'sync-skills.js'), path.join(isoPkg, 'scripts', 'sync-skills.js'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'verify-package-contents.js'), path.join(isoPkg, 'scripts', 'verify-package-contents.js'));
     fs.writeFileSync(path.join(isoPkg, 'README.md'), '# iso\n');
     fs.writeFileSync(path.join(isoPkg, 'bin', 'wrapper.js'), 'console.log("ok");\n');
     fs.writeFileSync(path.join(isoPkg, 'src', 'cli.js'), 'module.exports = {};\n');

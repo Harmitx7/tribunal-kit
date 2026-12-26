@@ -95,9 +95,11 @@ fn matches_high_risk_patterns(text: &str) -> bool {
 
 fn matches_high_risk_extension(text: &str) -> bool {
     let lower = text.to_lowercase();
-    [".sql", ".prisma", ".tf", ".tofu"]
-        .iter()
-        .any(|ext| lower.ends_with(ext) || lower.contains(&format!("{ext} ")) || lower.contains(&format!("{ext}\n")))
+    [".sql", ".prisma", ".tf", ".tofu"].iter().any(|ext| {
+        lower.ends_with(ext)
+            || lower.contains(&format!("{ext} "))
+            || lower.contains(&format!("{ext}\n"))
+    })
 }
 
 fn matches_critical_pattern(value: &str) -> bool {
@@ -151,9 +153,9 @@ fn matches_secret_or_exec_in_diff(diff: &str) -> bool {
                 .count()
                 == 16
         });
-        let has_jwt = diff.split_whitespace().any(|tok| {
-            tok.starts_with("eyJ") && tok.split('.').count() >= 2 && tok.len() > 24
-        });
+        let has_jwt = diff
+            .split_whitespace()
+            .any(|tok| tok.starts_with("eyJ") && tok.split('.').count() >= 2 && tok.len() > 24);
         if (lower.contains("-----begin ") && lower.contains("key-----")) || has_akia || has_jwt {
             return true;
         }
@@ -191,8 +193,22 @@ fn matches_secret_or_exec_in_diff(diff: &str) -> bool {
 
 fn diff_has_added_code(diff: &str) -> bool {
     const PREFIXES: &[&str] = &[
-        "const ", "let ", "var ", "function ", "def ", "import ", "require", "class ", "export ",
-        "db.", "select ", "update ", "delete ", "insert ", "jwt.", "auth.",
+        "const ",
+        "let ",
+        "var ",
+        "function ",
+        "def ",
+        "import ",
+        "require",
+        "class ",
+        "export ",
+        "db.",
+        "select ",
+        "update ",
+        "delete ",
+        "insert ",
+        "jwt.",
+        "auth.",
     ];
     for line in diff.lines() {
         if let Some(added) = line.strip_prefix('+') {
@@ -210,9 +226,11 @@ fn diff_has_added_code(diff: &str) -> bool {
 
 fn is_fast_pass_file(file: &str) -> bool {
     let f = file.to_lowercase();
-    [".css", ".scss", ".less", ".md", ".txt", ".svg", ".png", ".jpg"]
-        .iter()
-        .any(|ext| f.ends_with(ext))
+    [
+        ".css", ".scss", ".less", ".md", ".txt", ".svg", ".png", ".jpg",
+    ]
+    .iter()
+    .any(|ext| f.ends_with(ext))
 }
 
 fn is_pure_doc_file(file: &str) -> bool {
@@ -225,7 +243,10 @@ fn is_pure_doc_file(file: &str) -> bool {
 
 fn resolve_monotonic_impact_tier(files: &[String], lines: usize, task: &str, diff: &str) -> u8 {
     let file_count = files.len();
-    let is_fast_pass = file_count > 0 && file_count <= 2 && lines <= 10 && files.iter().all(|f| is_fast_pass_file(f));
+    let is_fast_pass = file_count > 0
+        && file_count <= 2
+        && lines <= 10
+        && files.iter().all(|f| is_fast_pass_file(f));
 
     let base_tier: u8 = if is_fast_pass || (file_count == 0 && lines <= 5) {
         0
@@ -267,12 +288,16 @@ fn resolve_monotonic_impact_tier(files: &[String], lines: usize, task: &str, dif
     }
 
     let word_count = task.split_whitespace().count();
-    let ambiguity_tier: u8 =
-        if word_count > 0 && word_count <= 2 && file_count > 0 && !is_pure_doc_files && !is_fast_pass {
-            2
-        } else {
-            0
-        };
+    let ambiguity_tier: u8 = if word_count > 0
+        && word_count <= 2
+        && file_count > 0
+        && !is_pure_doc_files
+        && !is_fast_pass
+    {
+        2
+    } else {
+        0
+    };
 
     base_tier.max(risk_evidence_tier).max(ambiguity_tier)
 }
@@ -500,6 +525,7 @@ fn get_reviewers_for_domain(domain: &str, tier: u8) -> Vec<String> {
 
 // ── Main Classification ─────────────────────────────────────────────────────
 
+#[cfg(test)]
 pub fn classify_impact(files: &[String], diff_lines: usize, task: &str) -> ImpactResult {
     classify_impact_with_diff(files, Some(diff_lines), task, "")
 }
@@ -651,7 +677,9 @@ pub fn classify_impact_with_diff(
             1 => 0.2,
             _ => 0.0,
         });
-        reasoning.push(format!("Monotonic safety alignment upgraded tier to Tier {tier}"));
+        reasoning.push(format!(
+            "Monotonic safety alignment upgraded tier to Tier {tier}"
+        ));
     }
 
     let domain_hint = detect_domain_from_files(&clean_files, &clean_task);

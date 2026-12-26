@@ -7,9 +7,10 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { assertWithinRoot } = require('../../src/utils/path_containment');
+const { assertWithinRoot } = requireKit('src/utils/path_containment');
 
 // Define allowed syscalls and their corresponding scripts with Object.create(null)
 const SYSCALL_MAP = Object.create(null);

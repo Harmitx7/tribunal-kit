@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { spawnSync } = require('child_process');
 const { cmdHook, generateHookScript } = require('../../src/commands/hook');
 const logger = require('../../src/utils/logger');
 
@@ -11,7 +12,9 @@ describe('Phase 3: Git Pre-Push Hook Windows-Compatibility (#8)', () => {
 
   beforeEach(() => {
     tempRepoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-hook-test-'));
-    fs.mkdirSync(path.join(tempRepoDir, '.git'), { recursive: true });
+    // A real repository: hooks are only installed where git would run them.
+    expect(spawnSync('git', ['init', '-q'], { cwd: tempRepoDir }).status).toBe(0);
+    fs.mkdirSync(path.join(tempRepoDir, '.agent'));
   });
 
   afterEach(() => {
@@ -27,8 +30,8 @@ describe('Phase 3: Git Pre-Push Hook Windows-Compatibility (#8)', () => {
     expect(script.includes('\r\n')).toBe(false);
     expect(script.includes('\r')).toBe(false);
     expect(script.startsWith('#!/bin/sh\n')).toBe(true);
-    expect(script).toContain('npx tribunal-kit learn --head');
-    expect(script).toContain('npx tribunal-kit sync');
+    expect(script).toContain('node .agent/scripts/push_update.js');
+    expect(script).not.toMatch(/^[^#"]*\b(npx|tribunal-kit) /m);
   });
 
   test('cmdHook installs hook into .git/hooks/pre-push with LF line endings', () => {

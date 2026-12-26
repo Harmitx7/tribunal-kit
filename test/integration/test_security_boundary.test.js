@@ -9,8 +9,16 @@ const {
   REVIEW_STATES,
   TEST_TYPES,
 } = require('../../.agent/scripts/skill_test_authoring_engine');
+const { testReviewRequest } = require('../../.agent/scripts/skill_certification_engine');
+const { trustApprovers } = require('../helpers/signed_approvals');
 
 describe('Security Boundary Integration Tests', () => {
+  let people;
+  beforeAll(() => {
+    people = trustApprovers('SecAudit Human Officer');
+  });
+  afterAll(() => people.restore());
+
   it('1. Enforces 5 repetitions and CRITICAL risk for security skills', () => {
     const securitySkill = 'api-security-auditor';
     const claims = extractTestableClaims(securitySkill, { name: securitySkill });
@@ -69,6 +77,7 @@ describe('Security Boundary Integration Tests', () => {
       REVIEW_STATES.APPROVED,
       'SecAudit Human Officer',
       'Independent safety and contract verification passed',
+      { approval: people.approve(testReviewRequest(test)) },
     );
     expect(test.review.status).toBe(REVIEW_STATES.APPROVED);
     expect(test.review.reviewer).toBe('SecAudit Human Officer');

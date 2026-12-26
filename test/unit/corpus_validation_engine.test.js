@@ -1,32 +1,20 @@
 'use strict';
 
 const valEngine = require('../../.agent/scripts/corpus_validation_engine');
+const { trustApprovers, skillFolder, verifiedClaim } = require('../helpers/signed_approvals');
 
 describe('Phase 26 — Corpus Validation Engine Unit Tests', () => {
   test('validateWave approves clean wave data with valid lineage and fresh sources', () => {
+    const people = trustApprovers('Tribunal Senior QA Reviewer');
+    const folder = skillFolder('test-skill');
+    const claim = verifiedClaim(people, folder, 'test-skill', 'C-01');
     const cleanWaveData = {
       lineageRecords: [
         {
-          evidence: {
-            evidence_id: 'EVD-01',
-            test_id: 'T-01',
-            claim_id: 'C-01',
-            skill_id: 'test-skill',
-            reviewer: 'Tribunal Senior QA Reviewer',
-            execution_hash: 'HASH-01',
-            trust_level: 'E2',
-          },
-          testSpec: {
-            id: 'T-01',
-            claim: { id: 'C-01' },
-            skill_id: 'test-skill',
-          },
-          reviewPkg: {
-            reviewer: 'Tribunal Senior QA Reviewer',
-          },
-          execResult: {
-            evidence: { hash: 'HASH-01' },
-          },
+          evidence: claim.state.evidence[0],
+          testSpec: claim.test,
+          reviewPkg: claim.review,
+          execResult: claim.run,
         },
       ],
       promotedEvidence: [],
@@ -34,7 +22,12 @@ describe('Phase 26 — Corpus Validation Engine Unit Tests', () => {
     };
 
     const previousSnapshot = { skills: {} };
-    const result = valEngine.validateWave(cleanWaveData, previousSnapshot);
+    // The skill file must be found: evidence for a file that is gone is not fresh.
+    const result = valEngine.validateWave(cleanWaveData, previousSnapshot, {
+      agentDir: folder.agentDir,
+    });
+    people.restore();
+    folder.remove();
 
     expect(result.valid).toBe(true);
     expect(result.errors.length).toBe(0);

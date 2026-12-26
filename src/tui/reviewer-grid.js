@@ -1,22 +1,22 @@
 'use strict';
 
 /**
- * Multi-column live parallel reviewer status matrix.
- * Animates all 28 Tribunal reviewers running concurrently.
+ * Multi-column reviewer status matrix. Shows recorded results only.
  */
 
 const {
   isTTY,
   hasColor,
-  isUtf8,
   RGB,
   GLYPHS,
   color,
   dim,
   getColumns,
   visibleWidth,
+  sanitizeTerminal,
 } = require('./theme');
 const { renderProgressBar } = require('./progress');
+const { summarizeReviewers } = require('../utils/reviewer_status');
 
 const ALL_REVIEWERS = [
   ['logic-auditor', 'Logic & Correctness'],
@@ -49,12 +49,29 @@ const ALL_REVIEWERS = [
   ['vbc-evidence-auditor', 'Evidence Gate'],
 ];
 
-function renderReviewerGrid(completedCount = 28) {
+function getIcon(status) {
+  if (status === 'PASSED') return color(RGB.EMERALD, GLYPHS.success);
+  if (['FAILED', 'ERROR', 'TIMEOUT'].includes(status)) return color(RGB.ROSE, GLYPHS.failure);
+  return dim(GLYPHS.bullet);
+}
+
+/** @param {Array<{name: string, status: string}>} [records] - results of reviewers that ran */
+function renderReviewerGrid(records) {
   const g = GLYPHS;
+  const { available, executed, passed, status, reviewers, others } = summarizeReviewers(
+    ALL_REVIEWERS.map(([name]) => name),
+    records,
+  );
+  const didPass = status === 'PASSED';
+  const summary = `${passed}/${available} reviewers passed, ${executed} run (${status})`;
+  const shown = others
+    .slice(0, 10)
+    .map(other => `${sanitizeTerminal(other.name).replace(/\s+/g, ' ')} ${other.status}`);
+  const more = others.length > shown.length ? ` and ${others.length - shown.length} more` : '';
+  const otherProblems = shown.join(', ') + more;
   if (!isTTY && !hasColor) {
-    console.log(
-      `  ${g.success} ${completedCount}/${ALL_REVIEWERS.length} Reviewers passed verification gates.`,
-    );
+    console.log(`  ${didPass ? g.success : g.bullet} ${summary}`);
+    if (otherProblems) console.log(`  Not in this list: ${otherProblems}`);
     return;
   }
 
@@ -63,24 +80,21 @@ function renderReviewerGrid(completedCount = 28) {
   const colWidth = Math.floor(Math.max(25, cols - 6) / numCols);
 
   console.log();
-  const pct = (completedCount / ALL_REVIEWERS.length) * 100;
+  const pct = (passed / available) * 100;
   console.log(
     renderProgressBar('Tribunal Swarm', pct, { width: 30, color: RGB.CYAN, labelWidth: 16 }),
   );
   console.log();
 
-  for (let r = 0; r < Math.ceil(ALL_REVIEWERS.length / numCols); r++) {
+  for (let r = 0; r < Math.ceil(available / numCols); r++) {
     let line = '  ';
     for (let c = 0; c < numCols; c++) {
       const idx = r * numCols + c;
-      if (idx >= ALL_REVIEWERS.length) break;
+      if (idx >= available) break;
 
-      const [name] = ALL_REVIEWERS[idx];
-      const isDone = idx < completedCount;
-
-      const spinnerChar = isUtf8 ? '⠋' : 'o';
-      const icon = isDone ? color(RGB.EMERALD, g.success) : color(RGB.FLAME, spinnerChar);
-      const nameColored = isDone ? color(RGB.ZINC_200, name) : dim(name);
+      const { name, status: result } = reviewers[idx];
+      const icon = getIcon(result);
+      const nameColored = result === 'NOT_RUN' ? dim(name) : color(RGB.ZINC_200, name);
 
       const itemStr = `${icon} ${nameColored}`;
       const rawLen = 2 + visibleWidth(name);
@@ -91,6 +105,9 @@ function renderReviewerGrid(completedCount = 28) {
     console.log(line);
   }
 
+  console.log();
+  console.log(`  ${color(didPass ? RGB.EMERALD : RGB.AMBER, summary)}`);
+  if (otherProblems) console.log(`  Not in this list: ${otherProblems}`);
   console.log();
 }
 

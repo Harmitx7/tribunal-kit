@@ -11,6 +11,7 @@ const {
   observeExecution,
   hashObservation: _hashObservation,
 } = require('./skill_observation_engine');
+const certEngine = require('./skill_certification_engine');
 
 // ─── Constants & Metadata ───────────────────────────────────────────────────
 const TESTABILITY = {
@@ -706,7 +707,8 @@ function prepareReviewPackage(test) {
   return reviewPackage;
 }
 
-function approveSpecification(reviewPkg, test, decision, reviewerName, reason) {
+function approveSpecification(reviewPkg, test, decision, reviewerName, reason, options = {}) {
+  let reviewer = reviewerName;
   const allowedDecisions = [REVIEW_STATES.APPROVED, REVIEW_STATES.REJECTED, REVIEW_STATES.HOLD];
   if (!allowedDecisions.includes(decision)) {
     throw new Error(`Invalid review decision: ${decision}`);
@@ -745,9 +747,26 @@ function approveSpecification(reviewPkg, test, decision, reviewerName, reason) {
     );
   }
 
+  // Only an approval grants anything, so only an approval needs a signature.
+  if (decision === REVIEW_STATES.APPROVED) {
+    const checked = certEngine.approveTestReview(test, options.approval, reviewerName);
+    if (!checked.valid) {
+      return Object.assign(reviewPkg, {
+        review_decision: 'UNVERIFIED',
+        review_reason: checked.reason,
+        approval_request: checked.request,
+      });
+    }
+    Object.assign(reviewPkg, certEngine.approvedReviewFields(test), {
+      review_approval: checked.approval,
+    });
+    test.review.approval = checked.approval;
+    reviewer = checked.approver;
+  }
+
   reviewPkg.review_status = decision;
   reviewPkg.review_decision = decision;
-  reviewPkg.reviewer = reviewerName;
+  reviewPkg.reviewer = reviewer;
   reviewPkg.review_reason = reason;
   reviewPkg.review_date = new Date().toISOString();
   reviewPkg.review_hash = crypto
@@ -758,7 +777,7 @@ function approveSpecification(reviewPkg, test, decision, reviewerName, reason) {
     .digest('hex');
 
   test.review.status = decision;
-  test.review.reviewer = reviewerName;
+  test.review.reviewer = reviewer;
   test.review.decision = decision;
   test.review.review_date = reviewPkg.review_date;
 
@@ -776,6 +795,7 @@ function executeApprovedTest(test) {
   if (test.independence.verified !== true) {
     throw new Error('Cannot execute test without verified independence');
   }
+  certEngine.assertTestApproved(test);
 
   const repetitions = test.execution.repetitions || 3;
   const runs = [];
@@ -875,20 +895,11 @@ function executeApprovedTest(test) {
     }
   }
 
-  // Classify repeatability (Section 19)
-  let repClass = REPEATABILITY.DETERMINISTIC;
+  // Nothing above ran the skill: the outputs are written by this file. They show whether the test
+  // is consistent, and are never evidence that the skill behaves as claimed.
   const allPassed = runs.every(r => r.passed);
-
-  if (!allPassed) {
-    repClass = runs.some(r => r.passed) ? REPEATABILITY.UNSTABLE : REPEATABILITY.FAILED;
-  } else {
-    const hashes = new Set(runs.map(r => r.output_hash));
-    if (hashes.size === 1) repClass = REPEATABILITY.DETERMINISTIC;
-    else if (hashes.size <= 2) repClass = REPEATABILITY.STABLE;
-    else repClass = REPEATABILITY.NONDETERMINISTIC;
-  }
-
-  const finalStatus = allPassed ? 'PASS' : 'FAIL';
+  const repClass = allPassed ? 'UNVERIFIED' : REPEATABILITY.FAILED;
+  const finalStatus = allPassed ? 'UNVERIFIED' : 'FAIL';
   const obsHash = crypto
     .createHash('sha256')
     .update(JSON.stringify(runs.map(r => r.output_hash)))
@@ -903,6 +914,7 @@ function executeApprovedTest(test) {
     skill_id: test.skill_id,
     execution_id: `EXEC-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
     status: finalStatus,
+    provenance: 'SIMULATED',
     assertions: {
       passed: runs[0]?.assertions_passed || [],
       failed: runs[0]?.assertions_failed || [],
@@ -912,8 +924,9 @@ function executeApprovedTest(test) {
     },
     repeatability: {
       classification: repClass,
-      runs: runs.length,
-      passed_runs: runs.filter(r => r.passed).length,
+      runs: 0,
+      passed_runs: 0,
+      simulated_runs: runs.length,
     },
     evidence: {
       hash: evidenceHash,
@@ -975,6 +988,8 @@ function materializeTest(approvedTest, options = {}) {
     const quality = calculateTestQualityScore(approvedTest);
     if (!quality.acceptable) throw new Error(`Test quality below 80: ${quality.score}`);
 
+    certEngine.assertTestApproved(approvedTest);
+
     // 5. Write test file
     fs.mkdirSync(path.dirname(testFilePath), { recursive: true });
     fs.writeFileSync(testFilePath, JSON.stringify(approvedTest, null, 2), 'utf8');
@@ -1005,7 +1020,8 @@ function materializeTest(approvedTest, options = {}) {
 }
 
 // ─── Certification Integration (Sections 21-22) ─────────────────────────────
-function evaluateCertification(skillName, testResults, claims) {
+// A result counts only when it carries the evidence record that promoteEvidence made from it.
+function evaluateCertification(skillName, testResults, claims, options = {}) {
   const applicableClaims = claims.filter(c => c.testability !== TESTABILITY.UNTESTABLE);
 
   if (applicableClaims.length === 0) {
@@ -1024,7 +1040,12 @@ function evaluateCertification(skillName, testResults, claims) {
     r => r.status === 'PASS' && r.repeatability?.classification === REPEATABILITY.DETERMINISTIC,
   );
 
-  const verifiedCount = passedResults.length;
+  const evidence = passedResults.map(r => r.promoted_evidence);
+  const verifiedCount = new Set(
+    applicableClaims
+      .filter(claim => certEngine.hasVerifiedEvidence(skillName, claim, evidence, options))
+      .map(claim => claim.id),
+  ).size;
   const applicableCount = applicableClaims.length;
 
   const coveragePct = Math.round((verifiedCount / applicableCount) * 100);
@@ -1039,6 +1060,8 @@ function evaluateCertification(skillName, testResults, claims) {
     status = 'BEHAVIORALLY_CERTIFIED';
   } else if (coveragePct > 0) {
     status = 'PARTIAL';
+  } else if (passedResults.length > 0 || testResults.some(r => r.status === 'UNVERIFIED')) {
+    status = 'UNVERIFIED';
   } else {
     status = 'UNPROVABLE';
   }

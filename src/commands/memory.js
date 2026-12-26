@@ -512,28 +512,30 @@ function memoryStore(agentDest, type, content, tags = [], sessionId = null, opti
         : 1.0;
 
   let validatedContent = content.trim();
-  const nodePath = require('path');
-  const nodeFs = require('fs');
-  const emPath = nodePath.resolve(__dirname, '../../.agent/scripts/engineering_memory.js');
-  if (nodeFs.existsSync(emPath)) {
-    const { validateMemoryAdmission } = require(emPath);
-    const admission = validateMemoryAdmission({
-      title: `memory_${type}`,
-      content: validatedContent,
-      status: 'OBSERVED',
-      provenance: 'repository_evidence',
-    });
-    if (!admission.valid) {
-      throw new Error(admission.reason);
-    }
-    if (admission.sanitizedRecord && typeof admission.sanitizedRecord.content === 'string') {
-      validatedContent = admission.sanitizedRecord.content;
-    }
+  // A literal path, so that the copy of this file in a project's .agent/runtime finds it too.
+  const { validateMemoryAdmission } = require('../../.agent/scripts/engineering_memory.js');
+  const admission = validateMemoryAdmission({
+    title: `memory_${type}`,
+    content: validatedContent,
+    status: 'OBSERVED',
+    provenance: 'repository_evidence',
+  });
+  if (!admission.valid) {
+    throw Object.assign(new Error(admission.reason), { code: 'ERR_MEMORY_NOT_ADMITTED' });
+  }
+  if (admission.sanitizedRecord && typeof admission.sanitizedRecord.content === 'string') {
+    validatedContent = admission.sanitizedRecord.content;
   }
 
   const lockHandle = acquireLock(agentDest, 'memory.store');
   try {
     const index = loadIndex(agentDest);
+    if (opts.skipExisting) {
+      const same = index.entries.find(
+        e => e.memory_type === type && e.content === validatedContent,
+      );
+      if (same) return { id: same.id, type, token_estimate: same.token_estimate, existing: true };
+    }
 
     // Enforce cap — auto-GC if needed (record tombstones so deletions never resurrect on ledger rebuild)
     const autoEvictedIds = [];

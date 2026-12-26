@@ -201,7 +201,7 @@ describe('WS-B & WS-F Wave 2 — Watcher Daemon, Preview, ValidationRunner & Ver
       TestResultParser.parse(JSON.stringify([{ filePath: 'a.js', errorCount: 2, warningCount: 0 }]), 'eslint'),
     ).toMatchObject({ valid: true, success: false, testsFailed: 1 });
 
-    // Exit 0 with corrupt eslint stdout/file downgrades to CRASHED
+    // Exit 0 with corrupt eslint stdout/file downgrades to ERROR
     VALIDATION_REGISTRY.eslint_corrupt_exit0 = {
       command: process.execPath,
       args: ['-e', 'console.log("{broken json")', '--'],
@@ -224,7 +224,7 @@ describe('WS-B & WS-F Wave 2 — Watcher Daemon, Preview, ValidationRunner & Ver
     };
     try {
       const rCorrupt = await runner.run('eslint_corrupt_exit0');
-      expect(rCorrupt.status).toBe('CRASHED');
+      expect(rCorrupt.status).toBe('ERROR');
       const rErrors = await runner.run('eslint_errors_exit0');
       expect(rErrors.status).toBe('FAILED');
       expect(rErrors.testsFailed).toBe(1);

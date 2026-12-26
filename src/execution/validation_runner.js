@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { assertContainedPath, assertWithinRoot } = require('../utils/path_containment');
 
 const VALIDATION_REGISTRY = {
   unit_tests: {
@@ -22,6 +23,109 @@ const VALIDATION_REGISTRY = {
     parser: 'eslint',
   },
 };
+
+/**
+ * PASSED             something was checked and nothing failed
+ * FAILED             something was checked and failed
+ * NO_TESTS_EXECUTED  the selection contained nothing to check
+ * SKIPPED            there was something to check, but all of it is marked as skipped
+ * TIMEOUT            the command was stopped after its time limit
+ * ERROR              the command gave no usable result
+ * UNSUPPORTED        the request cannot be served: unknown check, refused argument, no script
+ * Only PASSED is evidence.
+ */
+const VALIDATION_STATUS = Object.freeze({
+  PASSED: 'PASSED',
+  FAILED: 'FAILED',
+  NO_TESTS_EXECUTED: 'NO_TESTS_EXECUTED',
+  SKIPPED: 'SKIPPED',
+  TIMEOUT: 'TIMEOUT',
+  ERROR: 'ERROR',
+  UNSUPPORTED: 'UNSUPPORTED',
+});
+const { PASSED, FAILED, NO_TESTS_EXECUTED, SKIPPED, TIMEOUT, ERROR, UNSUPPORTED } =
+  VALIDATION_STATUS;
+
+const MAX_CUSTOM_ARGS = 100;
+const MAX_CUSTOM_ARG_LENGTH = 1024;
+// Letters, digits and a few separators. Quotes, shell characters, colons and control
+// characters are left out because npm hands these values to the system shell.
+const PLAIN_TEXT = /^[\p{L}\p{N}_.@+][\p{L}\p{N}_.@+=, /\\-]*$/u;
+
+/**
+ * Accepts only arguments that select what to check: paths inside the workspace and,
+ * for tests, a name filter. Every other option is refused, because options such as
+ * --fix, -u, --config or --cache-location write files or load other code.
+ *
+ * This limits the arguments, not the project's own commands: those run with normal
+ * permissions and can still change files.
+ *
+ * @returns {string|null} why the arguments are refused, or null when they are allowed
+ */
+function findArgumentProblem(customArgs, parser, workspaceRoot) {
+  if (!Array.isArray(customArgs)) return 'customArgs must be a list of text values';
+  if (customArgs.length > MAX_CUSTOM_ARGS) return `Too many customArgs (limit ${MAX_CUSTOM_ARGS})`;
+  for (let index = 0; index < customArgs.length; index += 1) {
+    const arg = customArgs[index];
+    if (typeof arg !== 'string') return 'customArgs must be a list of text values';
+    const refused = `Argument ${JSON.stringify(arg.slice(0, 80))} is not allowed`;
+    if (arg.length > MAX_CUSTOM_ARG_LENGTH) return `${refused}: too long`;
+    if (parser === 'jest') {
+      if (arg === '--runInBand' || arg === '-i') continue;
+      const inlineFilter = /^--testNamePattern=([^]*)$/.exec(arg);
+      if (inlineFilter || arg === '-t' || arg === '--testNamePattern') {
+        const filter = inlineFilter ? inlineFilter[1] : customArgs[(index += 1)];
+        if (
+          typeof filter === 'string' &&
+          filter.length <= MAX_CUSTOM_ARG_LENGTH &&
+          PLAIN_TEXT.test(filter)
+        ) {
+          continue;
+        }
+        return `${refused}: the test name filter must be plain text`;
+      }
+    }
+    if (!PLAIN_TEXT.test(arg)) {
+      return `${refused}: only relative workspace paths${parser === 'jest' ? ' and -t <test name>' : ''} are accepted`;
+    }
+    try {
+      // Follows links, so a linked folder cannot lead the command elsewhere.
+      assertContainedPath(arg, workspaceRoot, { allowRoot: true });
+    } catch (_) {
+      return `${refused}: it leads outside the workspace`;
+    }
+  }
+  return null;
+}
+
+const isTestNameFilter = arg =>
+  typeof arg === 'string' && /^(?:-t|--testNamePattern)(?:=|$)/.test(arg);
+
+/** @returns {boolean} true if package.json is readable and does not have the script */
+function lacksScript(workspaceRoot, name) {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(workspaceRoot, 'package.json'), 'utf8'));
+    return !Object.hasOwn(Object(pkg.scripts), name);
+  } catch {
+    return false; // npm reports the problem itself
+  }
+}
+
+/** The status of a command that wrote structured results, or should have. */
+function structuredStatus(parsed, exitCode, output, customArgs) {
+  if (!parsed.valid) {
+    // Jest writes no result file when it finds no test files.
+    return /^No tests found, exiting with code \d+/m.test(output) ? NO_TESTS_EXECUTED : ERROR;
+  }
+  if (parsed.testsFailed > 0) return FAILED;
+  if (exitCode !== 0) return FAILED;
+  if (!parsed.success) return ERROR;
+  if (parsed.testsPassed > 0) return PASSED;
+  // Jest counts tests that a name filter leaves out as skipped.
+  return parsed.testsSkipped > 0 && !customArgs.some(isTestNameFilter)
+    ? SKIPPED
+    : NO_TESTS_EXECUTED;
+}
 
 class TestResultParser {
   static parse(output, parserType) {
@@ -89,12 +193,17 @@ class TestResultParser {
         }
         const totalErrors = data.reduce((sum, entry) => sum + entry.errorCount, 0);
         const failedFiles = data.filter(entry => entry.errorCount > 0);
+        const isIgnored = ({ errorCount, messages }) =>
+          errorCount === 0 &&
+          Array.isArray(messages) &&
+          messages.some(({ ruleId, message }) => !ruleId && /^File ignored /.test(message));
+        const ignored = data.filter(isIgnored).length;
         return {
           valid: true,
           success: totalErrors === 0,
-          testsPassed: data.length - failedFiles.length,
+          testsPassed: data.length - failedFiles.length - ignored,
           testsFailed: failedFiles.length,
-          testsSkipped: 0,
+          testsSkipped: ignored,
           suiteCount: data.length,
           failedTestNames: failedFiles.map(entry => entry.filePath),
         };
@@ -121,24 +230,38 @@ class ValidationRunner {
     };
   }
 
-  async run(validationId, customArgs = []) {
-    const config = VALIDATION_REGISTRY[validationId];
+  async run(validationId, requestedArgs) {
+    const customArgs = requestedArgs ?? [];
+    const config =
+      typeof validationId === 'string' && Object.hasOwn(VALIDATION_REGISTRY, validationId)
+        ? VALIDATION_REGISTRY[validationId]
+        : null;
     if (!config) {
-      return this._failClosed(`Unknown validation ID: ${validationId}`);
+      return this._failClosed(
+        `Unknown validation ID: ${validationId}`,
+        undefined,
+        undefined,
+        UNSUPPORTED,
+      );
     }
 
     const start = Date.now();
     let command = config.command;
-    if (
-      config.parser === 'jest' &&
-      customArgs.some(arg => /^--(?:json|outputFile)(?:=|$)/i.test(arg))
-    )
-      return this._failClosed('Jest result options are reserved', validationId);
-    if (
-      config.parser === 'eslint' &&
-      customArgs.some(arg => /^(?:--format|--output-file|-f|-o)(?:=|$)/i.test(arg))
-    )
-      return this._failClosed('ESLint output format options are reserved', validationId);
+    const problem = findArgumentProblem(
+      customArgs,
+      config.parser,
+      path.resolve(this.workspaceRoot),
+    );
+    if (problem) return this._failClosed(problem, validationId, undefined, UNSUPPORTED);
+    const script = config.command === 'npm' && config.args[0] === 'run' ? config.args[1] : null;
+    if (script && lacksScript(path.resolve(this.workspaceRoot), script)) {
+      return this._failClosed(
+        `package.json has no "${script}" script`,
+        validationId,
+        undefined,
+        UNSUPPORTED,
+      );
+    }
     let args = [
       ...config.args,
       ...(config.command === 'npm' && (config.parser === 'jest' || config.parser === 'eslint')
@@ -181,7 +304,7 @@ class ValidationRunner {
       const runDir = path.resolve(this.workspaceRoot);
       const systemRoot = path.resolve(process.cwd());
       try {
-        require('../utils/path_containment').assertWithinRoot(systemRoot, runDir);
+        assertWithinRoot(systemRoot, runDir);
       } catch (_) {
         return resolve(this._failClosed('Path traversal detected in workspace root.'));
       }
@@ -241,10 +364,6 @@ class ValidationRunner {
         clearTimeout(timer);
         const duration = Date.now() - start;
 
-        let status = 'PASSED';
-        if (timedOut) status = 'TIMEOUT';
-        else if (code !== 0) status = 'FAILED';
-
         let structuredOutput = '';
         if (resultFile) {
           try {
@@ -256,17 +375,12 @@ class ValidationRunner {
           structuredOutput = stdout;
         }
         const parsed = TestResultParser.parse(structuredOutput, config.parser);
-        if (
-          (config.parser === 'jest' || config.parser === 'eslint') &&
-          status === 'PASSED' &&
-          (!parsed.valid || !parsed.success || parsed.testsFailed !== 0)
-        ) {
-          status = !parsed.valid
-            ? 'CRASHED'
-            : config.parser === 'eslint' && parsed.testsFailed > 0
-              ? 'FAILED'
-              : 'CRASHED';
-        }
+        let status;
+        if (timedOut) status = TIMEOUT;
+        else if (code === null) status = ERROR;
+        else if (config.parser === 'jest' || config.parser === 'eslint') {
+          status = structuredStatus(parsed, code, `${stdout}\n${stderr}`, customArgs);
+        } else status = code === 0 ? PASSED : FAILED;
         cleanup();
 
         resolve({
@@ -320,10 +434,16 @@ class ValidationRunner {
     } catch (_) {}
   }
 
-  _failClosed(reason, validationId = 'UNKNOWN', fingerprint = 'UNKNOWN') {
+  /**
+   * @param {string} reason
+   * @param {string} [validationId]
+   * @param {string} [fingerprint]
+   * @param {string} [status]
+   */
+  _failClosed(reason, validationId = 'UNKNOWN', fingerprint = 'UNKNOWN', status = ERROR) {
     return {
       validationId,
-      status: 'CRASHED',
+      status,
       exitCode: -1,
       duration: 0,
       stdout: '',
@@ -339,4 +459,4 @@ class ValidationRunner {
   }
 }
 
-module.exports = { ValidationRunner, TestResultParser, VALIDATION_REGISTRY };
+module.exports = { ValidationRunner, TestResultParser, VALIDATION_REGISTRY, VALIDATION_STATUS };

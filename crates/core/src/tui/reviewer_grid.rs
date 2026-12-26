@@ -1,5 +1,4 @@
-//! Multi-column live parallel reviewer status matrix.
-//! Animates all 28 Tribunal reviewers running concurrently.
+//! Multi-column reviewer status matrix. Shows only reviewers that really passed as passed.
 
 use super::theme::{Rgb, TermCaps};
 
@@ -40,9 +39,13 @@ pub const ALL_REVIEWERS: &[(&str, &str)] = &[
     ("vbc-evidence-auditor", "Evidence Gate"),
 ];
 
-pub fn render_reviewer_grid(caps: &TermCaps, completed_count: usize) {
+fn summary_line(passed: usize) -> String {
+    format!("{passed}/{} reviewers passed", ALL_REVIEWERS.len())
+}
+
+pub fn render_reviewer_grid(caps: &TermCaps, passed_count: usize) {
     if !caps.is_tty && !caps.has_color {
-        eprintln!("  ✔ 28/28 Reviewers passed verification gates.");
+        eprintln!("  {}", summary_line(passed_count));
         return;
     }
 
@@ -77,12 +80,12 @@ pub fn render_reviewer_grid(caps: &TermCaps, completed_count: usize) {
         let mut line = String::from("  ");
         for (col_idx, &(name, _desc)) in row.iter().enumerate() {
             let item_idx = row_idx * num_cols + col_idx;
-            let is_done = item_idx < completed_count;
+            let is_done = item_idx < passed_count;
 
             let icon = if is_done {
                 caps.color(Rgb::EMERALD, g.success)
             } else {
-                caps.color(Rgb::FLAME, "⠋")
+                caps.color(Rgb::ZINC_500, g.bullet)
             };
 
             let name_colored = if is_done {
@@ -108,5 +111,17 @@ pub fn render_reviewer_grid(caps: &TermCaps, completed_count: usize) {
             &g.box_h.repeat(caps.columns.min(84).saturating_sub(4))
         )
     );
+    eprintln!("  {}", summary_line(passed_count));
     eprintln!();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_counts_only_reviewers_that_passed() {
+        assert_eq!(summary_line(0), "0/28 reviewers passed");
+        assert_eq!(summary_line(3), "3/28 reviewers passed");
+    }
 }

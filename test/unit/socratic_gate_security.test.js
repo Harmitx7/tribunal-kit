@@ -46,13 +46,14 @@ describe('TK-SEC-002: Socratic Gate Policy Security & Gate Bypass Defense', () =
       expect(result.reason).toContain('Tier 3');
     });
 
-    it('allows Tier 3 ONLY with verified human approval token', () => {
+    // A recognizable prefix was once reported as an authenticated approval (U15).
+    it('blocks Tier 3 when text merely claims human approval', () => {
       const result = evaluateSocraticGate({
         tier: 3,
         humanApprovalToken: 'HUMAN-APPROVED-SEC-2026',
       });
-      expect(result.shouldBlock).toBe(false);
-      expect(result.reason).toContain('Authenticated human approval token');
+      expect(result.shouldBlock).toBe(true);
+      expect(result.reason).toContain('Tier 3');
     });
 
     it('fails closed when tier is missing or invalid in API options', () => {

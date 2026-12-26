@@ -10,26 +10,12 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-let isPathContained;
-try {
-  ({ isPathContained } = require('../../src/utils/path_containment'));
-} catch {
-  isPathContained = function (canonicalRoot, canonicalTarget, options = {}) {
-    const rel = path.relative(canonicalRoot, canonicalTarget);
-    if (rel === '') return Boolean(options.allowRoot);
-    if (path.isAbsolute(rel)) return false;
-    if (rel === '..' || rel.startsWith('..' + path.sep) || rel.startsWith('../')) return false;
-    const rootWithSep = canonicalRoot.endsWith(path.sep) ? canonicalRoot : canonicalRoot + path.sep;
-    const targetNorm =
-      process.platform === 'win32' ? canonicalTarget.toLowerCase() : canonicalTarget;
-    const rootNorm = process.platform === 'win32' ? rootWithSep.toLowerCase() : rootWithSep;
-    return targetNorm.startsWith(rootNorm);
-  };
-}
+const { isPathContained } = requireKit('src/utils/path_containment');
 
 /**
  * Parse an evidence location string into file and line.

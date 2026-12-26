@@ -6,6 +6,7 @@
 
 'use strict';
 
+const { getKitProgram, requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 
@@ -15,8 +16,8 @@ const {
   SwarmPayloadSchema,
   validatePayloadOrThrow,
 } = require('./payload_schemas');
-const { assertWithinRoot } = require('../../src/utils/path_containment');
-const { validateResourceId } = require('../../src/security/boundary');
+const { assertWithinRoot } = requireKit('src/utils/path_containment');
+const { validateResourceId } = requireKit('src/security/boundary');
 
 // ─── ANSI TUI Renderer ────────────────────────────────────────────────────────
 class SwarmDashboard {
@@ -97,15 +98,7 @@ const _MAX_WORKERS_PER_SWARM = 10;
 
 function getBinaryPath(command = 'validate') {
   try {
-    const wrapperPath = path.resolve(__dirname, '..', '..', 'bin', 'wrapper.js');
-    let wrapper = null;
-    if (fs.existsSync(wrapperPath)) {
-      wrapper = require(wrapperPath);
-    } else {
-      try {
-        wrapper = require('tribunal-kit/bin/wrapper.js');
-      } catch (_) {}
-    }
+    const wrapper = requireKit('bin/wrapper');
     if (
       wrapper &&
       ((typeof wrapper.isCommandQuarantined === 'function' &&
@@ -117,7 +110,8 @@ function getBinaryPath(command = 'validate') {
       return null;
     }
   } catch {
-    // Standalone .agent/ installation without bin/wrapper.js
+    // Without the command lists it is unknown whether the native command is safe to use.
+    return null;
   }
   try {
     const { getBinaryPath: resolvedGetBinaryPath } = require('./_utils');
@@ -268,7 +262,7 @@ function buildWorkerPrompts(payloadData, workspaceRoot) {
         const res = execFileSync(
           'node',
           [
-            'bin/wrapper.js',
+            getKitProgram('bin/wrapper.js'),
             'compile',
             '--skills-dir',
             '.agent/skills',

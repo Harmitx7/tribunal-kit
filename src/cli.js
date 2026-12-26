@@ -8,6 +8,8 @@
  */
 Object.defineProperty(exports, '__esModule', { value: true });
 exports.main = main;
+// For tests only, so it stays out of the public export list.
+Object.defineProperty(exports, 'parseArgs', { value: parseArgs, enumerable: false });
 
 // ── Lazy Command Exports (Programmatic API parity with ESM & index.d.ts) ──
 exports.cmdInit = (flags, quiet) => loadCmd('./commands/init', 'cmdInit')(flags, quiet);
@@ -141,6 +143,7 @@ module.exports = new Proxy(baseExports, {
 });
 const logger_1 = require('./utils/logger');
 const helpers_1 = require('./utils/helpers');
+const { inspectInvocation } = require('./utils/cli_contract');
 exports.C = logger_1.C;
 exports.colorize = logger_1.colorize;
 exports.c = logger_1.c;
@@ -314,7 +317,7 @@ function cmdHelp(quiet = false) {
   console.log(cmd('uninstall', 'Remove .agent/ folder from current project'));
 
   section('Governance & Architecture Intelligence', '🛡');
-  console.log(cmd('validate', 'Verify JSON payloads or .agent/ with 28-reviewer grid'));
+  console.log(cmd('validate', 'Check JSON payloads or the structure of .agent/'));
   console.log(cmd('arch', 'Architecture Intelligence (map, verify, impact, audit)'));
   console.log(cmd('graph', 'Build and visualize dependency architecture graph'));
   console.log(cmd('contract', 'AI Agent Behavioral Contract Testing (verify, replay)'));
@@ -389,7 +392,7 @@ function loadCmd(modulePath, exportName) {
 }
 async function runWithUpdateCheck(command, flags) {
   const shouldSkip = flags.skipUpdateCheck || process.env.TK_SKIP_UPDATE_CHECK === '1';
-  if (!shouldSkip && (command === 'init' || command === 'update')) {
+  if (!shouldSkip && !flags.dryRun && (command === 'init' || command === 'update')) {
     // version.ts is only loaded for init/update — not every command
     const { autoUpdateCheck } = require('./utils/version');
     const originalArgs = process.argv.slice(2);
@@ -698,6 +701,21 @@ async function runWithUpdateCheck(command, flags) {
 }
 // ── Main ──────────────────────────────────────────────────
 async function main() {
+  const invocation = inspectInvocation(process.argv.slice(2));
+  if (invocation.action === 'help') {
+    console.log(invocation.text);
+    return;
+  }
+  if (invocation.action === 'version') {
+    console.log(CURRENT_VERSION);
+    return;
+  }
+  if (invocation.action === 'reject') {
+    (0, logger_1.err)(invocation.message);
+    (0, logger_1.err)(`Nothing was changed. Run: tribunal-kit ${invocation.command} --help`);
+    process.exitCode = 1;
+    return;
+  }
   const { command, flags } = parseArgs(process.argv);
   (0, logger_1.setLogLevels)(Boolean(flags.quiet || flags.json), flags.verbose || false);
   await runWithUpdateCheck(command, flags);

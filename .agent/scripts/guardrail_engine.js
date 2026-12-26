@@ -24,6 +24,7 @@
 
 'use strict';
 
+const { requireKit } = require('./_kit');
 const fs = require('fs');
 const path = require('path');
 
@@ -53,7 +54,7 @@ function ruleFileExists(content, manifest, _ctx) {
 
   // Check phantom references from the manifest
   const phantoms = refs.filter(
-    r => !r.exists && (!currentRelSource || r.source === currentRelSource),
+    r => !r.exists && !r.omitted && (!currentRelSource || r.source === currentRelSource),
   );
   for (const p of phantoms) {
     violations.push({
@@ -114,7 +115,9 @@ function ruleScriptExtension(content, manifest, _ctx) {
  */
 function ruleReviewerCount(content, manifest, _ctx) {
   const violations = [];
-  const actualCount = manifest.agents ? manifest.agents.reviewer_count : null;
+  // For a minimal installation this is the total of the complete kit.
+  const actualCount =
+    manifest.claim_counts?.reviewers ?? (manifest.agents ? manifest.agents.reviewer_count : null);
   if (actualCount === null) return violations;
 
   const countRegex =
@@ -157,6 +160,8 @@ function ruleSkillExists(content, manifest, _ctx) {
   }
   const skillNames = new Set(manifest.skills ? manifest.skills.names : []);
   if (skillNames.size === 0) return violations;
+  for (const name of manifest.omitted?.skills || []) skillNames.add(name);
+  for (const name of manifest.omitted?.agents || []) skillNames.add(name);
 
   // Look for backtick-quoted skill references that match the pattern
   const skillRefRegex = /`([\w-]+(?:-[\w-]+)*)`/g;
@@ -229,6 +234,7 @@ function ruleAgentExists(content, manifest, _ctx) {
   }
   const agentNames = new Set(manifest.agents ? manifest.agents.all : []);
   if (agentNames.size === 0) return violations;
+  for (const name of manifest.omitted?.agents || []) agentNames.add(name);
 
   // Look for agents/name.md references
   const agentRefRegex = /agents\/([\w-]+)\.md/g;
@@ -422,15 +428,7 @@ function ruleImportPhantom(content, _manifest, ctx) {
       let corePath = null;
       let isQuarantined = false;
       try {
-        const wrapperPath = path.resolve(__dirname, '..', '..', 'bin', 'wrapper.js');
-        let wrapper = null;
-        if (fs.existsSync(wrapperPath)) {
-          wrapper = require(wrapperPath);
-        } else {
-          try {
-            wrapper = require('tribunal-kit/bin/wrapper.js');
-          } catch (_) {}
-        }
+        const wrapper = requireKit('bin/wrapper');
         if (
           wrapper &&
           ((typeof wrapper.isCommandQuarantined === 'function' &&
@@ -441,7 +439,9 @@ function ruleImportPhantom(content, _manifest, ctx) {
         ) {
           isQuarantined = true;
         }
-      } catch (_) {}
+      } catch (_) {
+        isQuarantined = true; // unknown, so the native command is not used
+      }
       if (!isQuarantined) {
         try {
           const { getBinaryPath } = require('./_utils');
@@ -608,7 +608,7 @@ function validate(content, manifest, options = {}) {
     } catch (err) {
       allViolations.push({
         rule: _name,
-        severity: 'info',
+        severity: 'critical', // the check did not run, so nothing is known
         location: 'engine',
         message: `Rule "${_name}" threw an error: ${err.message}`,
         suggestion: null,
@@ -659,20 +659,16 @@ function main() {
   const projectRoot = process.cwd();
   let manifest;
 
-  const manifestPath = path.join(projectRoot, '.agent', 'history', 'integrity_manifest.json');
+  let installation;
 
-  if (false && fs.existsSync(manifestPath)) {
-    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  } else {
-    // Generate on the fly
-    try {
-      const { generateManifest } = require('./integrity_manifest');
-      manifest = generateManifest(projectRoot);
-    } catch {
-      console.error('❌ Cannot load or generate integrity manifest.');
-      console.error('   Run: node .agent/scripts/integrity_manifest.js first.');
-      process.exit(1);
-    }
+  try {
+    const { generateManifest, checkInstallation } = require('./integrity_manifest');
+    manifest = generateManifest(projectRoot);
+    installation = manifest.error ? null : checkInstallation(projectRoot);
+  } catch {
+    console.error('❌ Cannot load or generate integrity manifest.');
+    console.error('   Run: node .agent/scripts/integrity_manifest.js first.');
+    process.exit(1);
   }
 
   if (manifest.error) {
@@ -682,6 +678,7 @@ function main() {
 
   // Determine what to validate
   let filesToCheck = [];
+  const problems = installation.problems;
 
   if (fileIdx !== -1 && args[fileIdx + 1]) {
     filesToCheck.push(path.resolve(args[fileIdx + 1]));
@@ -690,7 +687,7 @@ function main() {
   } else if (scanMode) {
     // Scan all .agent/ markdown files
     const agentDir = path.join(projectRoot, '.agent');
-    filesToCheck = walkAgentFiles(agentDir);
+    filesToCheck = walkAgentFiles(agentDir, [], problems);
   } else {
     console.log('Usage:');
     console.log('  node .agent/scripts/guardrail_engine.js --file <path>   Validate a file');
@@ -698,7 +695,8 @@ function main() {
       '  node .agent/scripts/guardrail_engine.js --scan           Scan all .agent/ files',
     );
     console.log('  node .agent/scripts/guardrail_engine.js --fix <path>    Auto-fix a file');
-    process.exit(0);
+    // Nothing was checked, so an incomplete command must not look like a passed check.
+    process.exit(args.length === 0 || args.includes('--help') || args.includes('-h') ? 0 : 1);
   }
 
   // Run validation
@@ -707,12 +705,13 @@ function main() {
   const allResults = [];
 
   for (const file of filesToCheck) {
-    if (!fs.existsSync(file)) {
-      console.error(`⚠️  File not found: ${file}`);
+    let content;
+    try {
+      content = fs.readFileSync(file, 'utf8');
+    } catch (error) {
+      problems.push(unreadable(file, error));
       continue;
     }
-
-    const content = fs.readFileSync(file, 'utf8');
     const result = validate(content, manifest, {
       autoFix: fixMode,
       context: { projectRoot, filePath: file },
@@ -735,8 +734,17 @@ function main() {
     }
   }
 
+  if (problems.length > 0) {
+    const summary = summarizeProblems(problems);
+    allResults.unshift(summary);
+    totalViolations += problems.length;
+    totalCritical += summary.violations.filter(v => v.severity === 'critical').length;
+  }
+
   if (jsonMode) {
     console.log(JSON.stringify(allResults, null, 2));
+    // Not process.exit(): it could cut off long output that is sent to another program.
+    process.exitCode = totalCritical > 0 ? 1 : 0;
     return;
   }
 
@@ -763,13 +771,42 @@ function main() {
     console.log(`\n   ✅ All files clean. No violations detected.`);
   }
 
-  console.log();
-  process.exit(totalCritical > 0 ? 1 : 0);
+  // Must stay the last line: it proves to the Git hook that the whole check was done.
+  console.log(`\n   Verdict: ${totalCritical > 0 ? 'FAILED' : 'PASSED'}`);
+  // Not process.exit(): it could cut off long output that is sent to another program.
+  process.exitCode = totalCritical > 0 ? 1 : 0;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function walkAgentFiles(dir, fileList = []) {
+/** A file that could not be checked, as a violation. */
+function unreadable(file, error) {
+  return {
+    rule: 'file-unreadable',
+    severity: 'critical',
+    location: file,
+    message: `Cannot read ${file}: ${error.code || error.message}`,
+    suggestion: null,
+    autoFixable: false,
+  };
+}
+
+/** The entry for problems of the installation as a whole, next to the results per file. */
+function summarizeProblems(problems) {
+  const critical = problems.filter(v => v.severity === 'critical').length;
+  return {
+    file: '.agent',
+    passed: critical === 0,
+    violations: problems,
+    autoFixedContent: null,
+    summary:
+      critical > 0
+        ? `REJECTED — ${critical} critical violation(s)`
+        : `WARNING — ${problems.length} warning(s), no critical issues`,
+  };
+}
+
+function walkAgentFiles(dir, fileList = [], problems = []) {
   if (!fs.existsSync(dir)) return fileList;
 
   try {
@@ -783,7 +820,7 @@ function walkAgentFiles(dir, fileList = []) {
       try {
         const stat = fs.statSync(fullPath);
         if (stat.isDirectory()) {
-          walkAgentFiles(fullPath, fileList);
+          walkAgentFiles(fullPath, fileList, problems);
         } else if (
           entry.endsWith('.md') ||
           entry.endsWith('.json') ||
@@ -792,12 +829,12 @@ function walkAgentFiles(dir, fileList = []) {
         ) {
           fileList.push(fullPath);
         }
-      } catch {
-        // Skip files we can't stat
+      } catch (error) {
+        problems.push(unreadable(fullPath, error));
       }
     }
-  } catch {
-    // Skip dirs we can't read
+  } catch (error) {
+    problems.push(unreadable(dir, error));
   }
 
   return fileList;
@@ -807,6 +844,8 @@ function walkAgentFiles(dir, fileList = []) {
 
 module.exports = {
   validate,
+  unreadable,
+  summarizeProblems,
   RULES,
   ruleFileExists,
   ruleScriptExtension,

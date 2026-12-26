@@ -31,6 +31,7 @@ const path = require('path');
 const https = require('https');
 const { log, err, ok, c, bold } = require('../utils/logger');
 const { ReviewExecutor } = require('../execution/review_executor');
+const { resolveReviewerSpec } = require('../execution/reviewer_registry');
 const { VerdictAggregator } = require('../execution/verdict_aggregator');
 const { ProviderAdapter } = require('../execution/provider_adapter');
 const { evaluateDecision } = require('../system1/decision_engine');
@@ -129,6 +130,13 @@ async function runPrompt({ prompt, model, temperature, maxTokens }) {
 }
 
 // ─── CONFIGURATION DEFINITIONS ──────────────────────────────────────────────
+
+const REVIEWER_MARKS = {
+  APPROVED: ['✓', 'green'],
+  WARNING: ['⚠', 'yellow'],
+  REJECTED: ['✖', 'red'],
+  ERROR: ['✖', 'red'],
+};
 
 const REVIEWER_CONFIGS = {
   A: {
@@ -812,12 +820,21 @@ async function cmdReview(flags, argv, quiet) {
 
     const selection = dynamicReviewerSelection(decisionPlan, REVIEWER_CATALOG);
 
-    const forcedReviewers = reviewersArg
-      ? reviewersArg
-          .split(',')
-          .map(s => s.trim())
-          .filter(Boolean)
-      : null;
+    let forcedReviewers = null;
+    if (reviewersArg) {
+      const names = reviewersArg
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+      const specs = names.map(name => resolveReviewerSpec(name));
+      const unknown = names.filter((_, i) => specs[i].source === 'generic_fallback');
+      if (unknown.length > 0) {
+        err(`Unknown reviewer: ${unknown.join(', ')}. The reviewers are in .agent/agents/.`);
+        process.exitCode = 1;
+        return;
+      }
+      forcedReviewers = [...new Set(specs.map(spec => spec.id))];
+    }
 
     const selectedReviewers = forcedReviewers || selection.selected_reviewers;
 
@@ -862,7 +879,7 @@ async function cmdReview(flags, argv, quiet) {
         log(`  Socratic Gate:   ${c('cyan', decision.socratic_gate)}`);
         log(`  Selected Reviewers:`);
         for (const r of selectedReviewers) {
-          log(`    ${c('green', '✓')} ${r}`);
+          log(`    ${c('gray', '○')} ${r}`);
         }
         log(`  ${c('gray', '─'.repeat(50))}`);
         log(
@@ -1016,12 +1033,23 @@ async function cmdReview(flags, argv, quiet) {
         log(`  Tier: Tier ${decision.tier} (${decision.tier_name})`);
         log('');
         log(bold('  Reviewers:'));
-        for (const r of aggregated.reviewersExecuted) {
-          log(`  ${c('green', '✓')} ${r}`);
+        const verdicts = execRes.results.filter(
+          r => r.verdict !== 'ERROR' && aggregated.reviewersExecuted.includes(r.reviewerId),
+        );
+        for (const { reviewerId, verdict } of execRes.results) {
+          const didRun = aggregated.reviewersExecuted.includes(reviewerId);
+          const result = didRun ? verdict : 'NOT_RUN';
+          const [mark, markColor] =
+            !didRun || isMock ? ['○', 'gray'] : REVIEWER_MARKS[verdict] || REVIEWER_MARKS.ERROR;
+          log(
+            `  ${c(markColor, mark)} ${reviewerId} (${result}${didRun && isMock ? ', simulated' : ''})`,
+          );
         }
         log('');
         log(bold('  Execution:'));
-        log(`  ${execRes.results.length} reviewer(s)`);
+        log(
+          `  ${verdicts.length} of ${execRes.results.length} reviewer(s) ${isMock ? 'simulated' : 'gave a verdict'}`,
+        );
         log(`  ${(execRes.durationMs / 1000).toFixed(2)}s`);
         log(
           `  ${typeof execRes.telemetry.totalTokens === 'number' ? execRes.telemetry.totalTokens.toLocaleString() + ' tokens' : 'Tokens: UNAVAILABLE'}`,
