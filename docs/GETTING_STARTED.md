@@ -70,7 +70,11 @@ The guardrail engine scans for:
 npx tribunal-kit hook
 ```
 
-This installs a `pre-push` Git hook that automatically runs `tk guardrail` before every push — catching hallucinated code before it reaches your remote repository.
+This installs a `pre-push` Git hook that automatically runs `tk guardrail` before every push — catching hallucinated code before it reaches your remote repository. The hook does not change `CLAUDE.md`, `AGENTS.md` or your other project files.
+
+If you installed the hook with version 9.5.1 or older, update the package and run `tk update` and then `tk hook`. The older hook runs `tk sync` on every push. If you added your own lines to it, `tk hook` keeps the whole hook. Then remove the lines that start `tribunal-kit` yourself.
+
+The first `tk sync` after such an update also updates instruction files from the older version, and saves a copy in `.agent/.backups/bridges/`. If you added your own text to one of them, compare it with that copy.
 
 ---
 

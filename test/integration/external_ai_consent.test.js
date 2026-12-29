@@ -183,7 +183,6 @@ describe('sending repository content to an AI provider', () => {
     expect(arrived).toBe(true);
     expect(said).toContain('checking .agent/ before push');
     expect(said).toContain('Nothing is sent to an AI provider');
-    expect(said).toContain('Sync complete');
     expect(said).toContain('   Update: INCOMPLETE');
   };
 

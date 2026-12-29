@@ -128,7 +128,7 @@ const STRICT_COMMANDS = {
   update: { flags: ['path', 'force', 'minimal', 'profile', 'dry-run', 'dryRun'] },
   uninstall: { flags: ['path', 'force', 'dry-run', 'dryRun'] },
   hook: { flags: ['path', 'uninstall', 'remove'] },
-  sync: { positionals: true, oneProject: true, flags: ['path', 'q'] },
+  sync: { positionals: true, oneProject: true, flags: ['path', 'q', 'force'] },
   compile: { flags: ['target', 'file', 'skills'], values: ['skills'] },
   graph: { positionals: true, oneProject: true, flags: ['path'] },
   guardrail: { flags: ['path', 'write', 'fix', 'scan', 'file'] },

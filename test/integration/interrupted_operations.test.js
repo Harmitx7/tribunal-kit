@@ -123,14 +123,14 @@ afterAll(async () => {
 describe.each(['kill', 'fail'])('%s at every file operation', mode => {
   const originals = Object.values(USER_FILES);
 
-  test('sync: every original survives, and so does repeating it and uninstalling', async () => {
+  test('sync --force: every original survives, and so does repeating it and uninstalling', async () => {
     const stops = await atEveryOperation(
       mode,
       async () => {},
-      ['sync', '--quiet'],
+      ['sync', '--quiet', '--force'],
       async project => {
         expect(missing(project, originals)).toEqual([]);
-        expect(await run(project, ['sync', '--quiet'])).toBe(0);
+        expect(await run(project, ['sync', '--quiet', '--force'])).toBe(0);
         expect(missing(project, originals)).toEqual([]);
         expect(await run(project, ['uninstall'])).toBe(0);
         expect(missing(project, originals)).toEqual([]);
@@ -140,7 +140,7 @@ describe.each(['kill', 'fail'])('%s at every file operation', mode => {
   }, 180000);
 
   test('uninstall: the saved originals survive', async () => {
-    const synced = project => run(project, ['sync', '--quiet']);
+    const synced = project => run(project, ['sync', '--quiet', '--force']);
     const stops = await atEveryOperation(mode, synced, ['uninstall'], async project => {
       expect(missing(project, originals)).toEqual([]);
       expect(await run(project, ['uninstall'])).toBe(0);

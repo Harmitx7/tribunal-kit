@@ -2,8 +2,10 @@
 'use strict';
 
 /**
- * The learn and sync steps of the pre-push hook, for the project this file is installed in.
- * They run from the project's own copy of Tribunal-kit, without npx, and work without a network.
+ * The learn step of the pre-push hook, for the project this file is installed in.
+ * It runs from the project's own copy of Tribunal-kit, without npx, and works without a network.
+ * Files outside .agent/ are never changed: a push must not touch the files of the user.
+ * Instruction files such as CLAUDE.md that hold older rules are only named.
  * Learning sends nothing to a language model without the signed consent of the maintainer.
  *
  * The last line is the result: "   Update: DONE", "   Update: INCOMPLETE" (Skill Evolution was
@@ -31,25 +33,28 @@ function getProjectRoot() {
 async function main() {
   const root = getProjectRoot();
   const { cmdLearn } = requireKit('src/commands/learn');
-  const { cmdSync } = requireKit('src/commands/sync');
+  const { outdatedBridges } = requireKit('src/utils/bridge_content');
   // Learning loads these later. Loaded here, a damaged one stops the program before any change.
   requireKit('src/commands/memory');
   require('./engineering_memory.js');
-  const steps = [
-    ['Skill Evolution', () => cmdLearn({ path: root, head: true })],
-    ['IDE Sync', () => cmdSync({ path: root }, false, [])],
-  ];
   let failed = false;
   let skipped = false;
-  for (const [name, run] of steps) {
-    try {
-      const result = await run();
-      if (result && result.complete === false) throw new Error('see the messages above');
-      if (result && result.skippedEvolution) skipped = true;
-    } catch (error) {
-      failed = true;
-      console.log(`  ✖ ${name} failed: ${error.message}`);
+  try {
+    const result = await cmdLearn({ path: root, head: true });
+    if (result && result.complete === false) throw new Error('see the messages above');
+    if (result && result.skippedEvolution) skipped = true;
+  } catch (error) {
+    failed = true;
+    console.log(`  ✖ Skill Evolution failed: ${error.message}`);
+  }
+  try {
+    const outdated = outdatedBridges(root);
+    if (outdated.length > 0) {
+      console.log(`  Instruction files that may be out of date: ${outdated.join(', ')}`);
+      console.log('  To check and update them: npx tribunal-kit sync');
     }
+  } catch (error) {
+    console.log(`  The instruction files could not be compared: ${error.message}`);
   }
   console.log(`   Update: ${failed ? 'FAILED' : skipped ? 'INCOMPLETE' : 'DONE'}`);
   process.exitCode = failed ? 1 : 0;

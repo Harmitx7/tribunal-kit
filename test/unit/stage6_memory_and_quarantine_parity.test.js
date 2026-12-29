@@ -70,7 +70,7 @@ describe('Stage 6D JS Command Closures (optimize, sync, sdd)', () => {
     fs.mkdirSync(rulesDir, { recursive: true });
     fs.writeFileSync(path.join(rulesDir, 'GEMINI.md'), 'Legacy Gemini Rule\n', 'utf8');
     fs.writeFileSync(path.join(rulesDir, 'kernel.md'), 'Canonical Kernel Governance\n', 'utf8');
-    fs.writeFileSync(path.join(tmpDir, '.cursorrules'), 'STALE_CONTENT_SHOULD_BE_OVERWRITTEN', 'utf8');
+    fs.writeFileSync(path.join(tmpDir, '.cursorrules'), '# Tribunal Kit — Cursor Bridge\n\nSTALE_CONTENT_SHOULD_BE_OVERWRITTEN', 'utf8');
 
     const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});

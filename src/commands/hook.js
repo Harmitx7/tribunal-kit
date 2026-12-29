@@ -58,7 +58,7 @@ function generatePreCommitHookScript() {
 
 /**
  * The part of the pre-push hook that only checks. A user's own hook gets just this part:
- * learn and sync change files, which could make the user's checks fail.
+ * learning changes files in .agent/, which could make the user's checks fail.
  */
 function generateGuardrailScript() {
   const lines = [
@@ -121,8 +121,9 @@ function generateGuardrailScript() {
 
 /**
  * Generates the POSIX shell hook script with strict LF line endings.
- * Learn and sync are extras: when they fail, the project may still be correct, so the push goes on
- * with a warning. When the project's own copy cannot run them at all, nothing else is tried.
+ * Learning is an extra: when it fails, the project may still be correct, so the push goes on
+ * with a warning. When the project's own copy cannot run it at all, nothing else is tried.
+ * Instruction files such as CLAUDE.md are not written here. Only tk sync does that.
  */
 function generateHookScript() {
   const lines = [
@@ -133,18 +134,18 @@ function generateHookScript() {
     'case "$update_status:$report" in',
     '  0:*"   Update: DONE" | 0:*"   Update: INCOMPLETE") ;;',
     '  1:*"   Update: FAILED")',
-    '    echo "Tribunal: Skill Evolution or IDE Sync failed, see above. The push does not depend on them." >&2',
+    '    echo "Tribunal: Skill Evolution failed, see above. The push does not depend on it." >&2',
     `    echo "To try again, in the project folder: node ${UPDATER}" >&2`,
     '    echo "If it fails again, repair .agent/: npx tribunal-kit@latest update" >&2',
     '    ;;',
     '  *)',
-    '    echo "Push blocked: Skill Evolution and IDE Sync need node, and a complete .agent/ folder of this version." >&2',
+    '    echo "Push blocked: Skill Evolution needs node, and a complete .agent/ folder of this version." >&2',
     '    echo "To repair .agent/: npx tribunal-kit@latest update" >&2',
     '    echo "To push without this check: git push --no-verify" >&2',
     '    exit 1',
     '    ;;',
     'esac',
-    '# They change files in .agent/, so the first check no longer describes the project.',
+    '# Learning changes files in .agent/, so the first check no longer describes the project.',
     'check_guardrail',
     '',
   ];
@@ -535,16 +536,26 @@ function cmdHook(flags = {}) {
   const pushState = hooks[0].state;
   const keepsUserPush = ['user', 'extended'].includes(pushState.owner);
   // Says only that the name occurs: reading shell code is guesswork, and it can contain secrets.
-  if (keepsUserPush && pushState.own.includes('tribunal-kit')) {
+  const ownText = keepsUserPush ? pushState.own.toString('latin1') : '';
+  const [kitName] = /\b(?:tribunal-kit|tk)\b/.exec(ownText) || [];
+  if (kitName) {
     logger.warn(
-      `Your own pre-push hook mentions tribunal-kit. Lines that start it were kept, and may run another version: ${hooks[0].file}`,
+      `Your own pre-push hook mentions ${kitName}. Lines that start it were kept, and may run another version: ${hooks[0].file}`,
+    );
+    logger.warn(
+      'Remove "tribunal-kit sync" or "tk sync" from it if it is there: it can change CLAUDE.md, AGENTS.md and similar files during a push.',
     );
   }
   logger.log(
     keepsUserPush
-      ? `  ${logger.c('gray', '▸')} Skill Evolution and IDE Sync are not added to your own pre-push hook. Run them with: tk learn --head, tk sync`
-      : `  ${logger.c('gray', '▸')} Skill Evolution and IDE Sync run automatically every time you git push.`,
+      ? `  ${logger.c('gray', '▸')} Skill Evolution is not added to your own pre-push hook. Run it with: tk learn --head`
+      : `  ${logger.c('gray', '▸')} Skill Evolution runs automatically every time you git push.`,
   );
+  if (!kitName) {
+    logger.log(
+      `  ${logger.c('gray', '▸')} A push does not change CLAUDE.md, AGENTS.md or other instruction files. To update them: tk sync`,
+    );
+  }
   logger.log(
     `  ${logger.c('gray', '▸')} No code is sent to an AI provider without a signed consent: node .agent/scripts/skill_evolution.js consent`,
   );

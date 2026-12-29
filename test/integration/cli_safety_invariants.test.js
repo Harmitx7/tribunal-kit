@@ -395,6 +395,8 @@ describe('effects on real projects', () => {
     '%j acts only on the project it names',
     async args => {
       const { project, other } = projects();
+      // Gives sync something to write in both, so that a wrong choice shows.
+      for (const dir of [project, other]) fs.rmSync(path.join(dir, '.cursorrules'), { force: true });
       const before = snapshot(project);
       const otherBefore = snapshot(other);
       expect((await run(project, args)).status).toBe(0);
@@ -473,7 +475,7 @@ describe('effects on real projects', () => {
     [['adapt', 'gemini-cli'], '.gemini/settings.json'],
     [['adapt', 'opencode'], '.opencode/rules.md'],
     [['adapt', 'copilot-cli'], '.github/copilot-instructions.md'],
-    [['sync'], 'CLAUDE.md'],
+    [['sync', '--force'], 'CLAUDE.md'],
     [['init', '--force', '--minimal'], 'CLAUDE.md'],
   ])('after %j the previous %s can be recovered, even after uninstall', expectRecoverable, 90000);
 

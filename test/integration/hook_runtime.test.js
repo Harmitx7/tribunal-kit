@@ -1,8 +1,9 @@
 'use strict';
 
 /**
- * U45: the pre-push hook checks, learns and synchronizes with the Tribunal-kit in the project's
- * own .agent/ folder. A copy that npx, npm or PATH would find may be any version.
+ * U45: the pre-push hook checks and learns with the Tribunal-kit in the project's own .agent/
+ * folder. It never writes instruction files such as CLAUDE.md, only tk sync does.
+ * A copy that npx, npm or PATH would find may be any version.
  *
  * Real installations, real commits and pushes to a bare repository, and the real npx.
  */
@@ -78,27 +79,39 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
     return kit;
   };
 
-  /** Commits and pushes. `updated` tells whether the bridge files were written again. */
+  /** Files outside .agent/ and .git/, so everything in the project that is the user's. */
+  const projectFiles = cwd =>
+    fs
+      .readdirSync(cwd, { recursive: true, withFileTypes: true })
+      .map(entry => [path.join(entry.parentPath || entry.path, entry.name), entry])
+      .filter(([file]) => !/^(\.agent|\.git|node_modules)([\\/]|$)/.test(path.relative(cwd, file)))
+      .map(([file, entry]) => `${file} ${entry.isFile() ? fs.readFileSync(file, 'latin1') : ''}`)
+      .sort();
+
+  /** Commits and pushes. `updated` tells whether the update program ran to its end. */
   const push = async (cwd = repo) => {
-    fs.rmSync(path.join(cwd, '.cursorrules'), { force: true });
     fs.writeFileSync(path.join(cwd, 'a.txt'), String(Math.random()));
     await ok('git', ['add', 'a.txt'], { cwd });
     await ok('git', ['commit', '-qm', 'x'], { cwd });
+    const before = projectFiles(cwd);
     const { status, said } = await run('git', ['push', 'origin', 'HEAD:refs/heads/main', '-f'], {
       cwd,
     });
     const remote = await ok('git', ['ls-remote', 'origin', 'main'], { cwd });
     const arrived = remote.startsWith(await ok('git', ['rev-parse', 'HEAD'], { cwd }));
     expect(status === 0).toBe(arrived);
-    return { arrived, said, updated: fs.existsSync(path.join(cwd, '.cursorrules')) };
+    // Whatever the outcome, a push changes no file of the project.
+    expect(projectFiles(cwd)).toEqual(before);
+    return { arrived, said, updated: /^ {3}Update: [A-Z]+$/m.test(said) };
   };
   /** During a push nobody can answer the prompt of Skill Evolution, so it is skipped. */
   const expectHealthy = ({ arrived, said, updated }) => {
     expect(said).toContain('Fetching git diff (head)');
     expect(said).toContain('Learn cycle finished without Skill Evolution');
-    expect(said).toContain('Sync complete');
     expect(said).toContain('   Update: INCOMPLETE');
-    expect(said).not.toMatch(/npm err|blocked|failed|Learn cycle complete|Update: DONE/i);
+    expect(said).not.toMatch(
+      /Sync complete|out of date|npm err|blocked|failed|Learn cycle complete|Update: DONE/i,
+    );
     expect({ arrived, updated }).toEqual({ arrived: true, updated: true });
     expect(fs.readFileSync(inRepo('CLAUDE.md'), 'utf8')).toMatch(/^# Tribunal Kit/);
     expect(otherCopiesRan()).toBe('');
@@ -158,11 +171,8 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
     const programs = path.join(base, 'programs');
     const node = path.join(programs, path.basename(process.execPath));
     fs.mkdirSync(programs);
-    try {
-      fs.linkSync(process.execPath, node);
-    } catch {
-      fs.copyFileSync(process.execPath, node);
-    }
+    // A hard link to the running program cannot be deleted on Windows with Node 18 and 20.
+    fs.copyFileSync(process.execPath, node);
     const isFree = dir =>
       !['npx', 'npx.cmd', 'tribunal-kit', 'tribunal-kit.cmd'].some(name =>
         fs.existsSync(path.join(dir, name)),
@@ -196,6 +206,8 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
       env.npm_config_offline = 'false';
       // Without the global copy, so that npx has to use its cache.
       fs.rmSync(path.join(base, 'global'), { recursive: true });
+      // npm 10.8 stops if the folder for global packages is missing (lib, except on Windows).
+      fs.mkdirSync(path.join(base, 'global', 'lib'), { recursive: true });
       const plain = path.join(base, 'plain');
       fs.mkdirSync(plain);
       await ok('npx', ['--yes', 'tribunal-kit@9.3.0', 'filled'], { cwd: plain, shell: true });
@@ -222,7 +234,7 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
       () => {
         const file = inRepo('.agent/runtime/kit-runtime.json');
         const runtime = JSON.parse(fs.readFileSync(file, 'utf8'));
-        runtime.modules['src/commands/sync.js'].source += '\n';
+        runtime.modules['src/utils/bridge_content.js'].source += '\n';
         fs.writeFileSync(file, JSON.stringify(runtime));
       },
     ],
@@ -254,9 +266,9 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
   test('in a linked worktree, the copy of that worktree is used and updated', async () => {
     const worktree = path.join(base, 'work trée');
     await ok('git', ['worktree', 'add', '-q', worktree, '-b', 'side']);
-    fs.rmSync(inRepo('.cursorrules'));
+    const before = projectFiles(repo);
     expectHealthy(await push(worktree));
-    expect(fs.existsSync(inRepo('.cursorrules'))).toBe(false);
+    expect(projectFiles(repo)).toEqual(before);
     fs.rmSync(path.join(worktree, '.agent/scripts/push_update.js'));
     expect((await push(worktree)).arrived).toBe(false);
     expectHealthy(await push());
@@ -272,10 +284,10 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
     await ok('git', ['init', '-q'], at);
     await ok('git', ['remote', 'add', 'origin', path.join(base, 'remote.git')], at);
     await ok(process.execPath, [CLI, 'hook'], at);
-    fs.rmSync(inRepo('.cursorrules'));
+    const before = projectFiles(repo);
     const { arrived, updated } = await push(other);
     expect({ arrived, updated }).toEqual({ arrived: true, updated: true });
-    expect(fs.existsSync(inRepo('.cursorrules'))).toBe(false);
+    expect(projectFiles(repo)).toEqual(before);
     expect(fs.readFileSync(inRepo('.agent/history/memory/.memory.idx'), 'utf8')).toContain(
       'other-test-run',
     );
@@ -283,12 +295,12 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
 
   test('outside of its project the update stops without a change', async () => {
     const script = inRepo('.agent/scripts/push_update.js');
-    fs.rmSync(inRepo('.cursorrules'));
+    const before = projectFiles(repo);
     const { status, said } = await run(process.execPath, [script], { cwd: base });
     expect(status).toBe(2);
     expect(said).toMatch(/project folder/);
     expect(said).not.toContain('Update:');
-    expect(fs.existsSync(inRepo('.cursorrules'))).toBe(false);
+    expect(projectFiles(repo)).toEqual(before);
   });
 
   test.each([
@@ -403,7 +415,7 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
     expect(said).toContain('npx tribunal-kit@latest update');
     expect(said).toContain('   Update: FAILED');
     expect(said).not.toMatch(/Update: DONE|Learn cycle complete/);
-    // Synchronizing does not depend on it, and the project itself still passes its check.
+    // The project itself still passes its check.
     expect({ arrived, updated }).toEqual({ arrived: true, updated: true });
   });
 
@@ -461,13 +473,37 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
     expect(second.said).toContain('No new memories');
   });
 
-  test('a failed sync step is reported as failed, not as done', async () => {
+  test('instruction files of older rules are named, and stay as they are', async () => {
+    fs.appendFileSync(inRepo('.agent/rules/kernel.md'), '\nA new rule.\n');
+    fs.writeFileSync(inRepo('AGENTS.md'), 'my own instructions\n');
+    fs.rmSync(inRepo('.cursorrules'));
+    const { arrived, said } = await push();
+    expect(said).toMatch(/out of date: .*CLAUDE\.md/);
+    // Not for a file of the user, or one the user removed.
+    expect(said).not.toMatch(/out of date: .*(AGENTS\.md|\.cursorrules)/);
+    expect(said).toContain('npx tribunal-kit sync');
+    expect(said).toContain('   Update: INCOMPLETE');
+    expect(arrived).toBe(true);
+    await tk('sync', '--quiet');
+    expect((await push()).said).not.toContain('out of date');
+    expect(fs.readFileSync(inRepo('AGENTS.md'), 'utf8')).toBe('my own instructions\n');
+  });
+
+  test('an instruction file that cannot be read does not stop the push', async () => {
     fs.rmSync(inRepo('CLAUDE.md'));
     fs.mkdirSync(inRepo('CLAUDE.md'));
     const { arrived, said } = await push();
-    expect(said).toMatch(/IDE Sync failed/);
-    expect(said).toContain('   Update: FAILED');
-    expect(said).not.toMatch(/Update: DONE|Sync complete/);
+    expect(said).toContain('   Update: INCOMPLETE');
+    expect(arrived).toBe(true);
+  });
+
+  test('an instruction file behind a link does not stop the push', async () => {
+    const outside = path.join(base, 'elsewhere');
+    fs.renameSync(inRepo('.claude'), outside);
+    fs.symlinkSync(outside, inRepo('.claude'), process.platform === 'win32' ? 'junction' : 'dir');
+    const { arrived, said } = await push();
+    expect(said).toMatch(/instruction files could not be compared: .*Symlink/);
+    expect(said).toContain('   Update: INCOMPLETE');
     expect(arrived).toBe(true);
   });
 
@@ -507,15 +543,12 @@ describe('the pre-push hook uses the Tribunal-kit of the project', () => {
     expect(otherCopiesRan()).toBe('');
   });
 
-  test('instructions written by the user are kept as a copy', async () => {
+  test('instructions written by the user stay as they are', async () => {
     fs.writeFileSync(inRepo('CLAUDE.md'), 'my own instructions\n');
-    expectHealthy(await push());
-    const copies = inRepo('.agent/.backups/bridges');
-    const kept = fs
-      .readdirSync(copies, { recursive: true, withFileTypes: true })
-      .filter(entry => entry.isFile())
-      .map(entry => fs.readFileSync(path.join(entry.parentPath || entry.path, entry.name), 'utf8'));
-    expect(kept).toContain('my own instructions\n');
+    const { arrived, updated } = await push();
+    expect({ arrived, updated }).toEqual({ arrived: true, updated: true });
+    expect(fs.readFileSync(inRepo('CLAUDE.md'), 'utf8')).toBe('my own instructions\n');
+    expect(fs.existsSync(inRepo('.agent/.backups'))).toBe(false);
   });
 
   test('memories are checked before they are stored, as with the full program', async () => {

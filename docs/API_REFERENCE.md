@@ -112,7 +112,7 @@ tk <command> [subcommand] [flags]
 | `init`             | Lifecycle    | Install `.agent/` into current workspace              | `--force`, `--path`, `--minimal`, `--profile` |
 | `status`           | Lifecycle    | Display high-density architecture cockpit             | `--quiet`, `--json`                           |
 | `update`           | Lifecycle    | Upgrade `.agent/` to latest engine version            | `--force`                                     |
-| `sync`             | Lifecycle    | Synchronize IDE bridge files (`.cursorrules`, etc.)   | None                                          |
+| `sync`             | Lifecycle    | Synchronize IDE bridge files (`.cursorrules`, etc.)   | `--path`, `--force`                           |
 | `uninstall`        | Lifecycle    | Remove `.agent/` folder from project                  | `--force`, `--quiet`                          |
 | `guardrail`        | Lifecycle    | Validate `.agent/` integrity and detect drift         | `--quiet`                                     |
 | `understand`       | Intelligence | Codebase intelligence (overview, trace, impact)       | `--depth`, `--focus`, `--json`                |
@@ -142,7 +142,7 @@ tk <command> [subcommand] [flags]
 | `deconstruct`      | Browser      | Reverse-engineer live DOM elements to React TSX       | `--url`, `--selector`                         |
 | `heal`             | Browser      | Runtime Sentinel error hunter & live fix verifier     | `--url`                                       |
 | `system1`          | System-1     | Fast-inference heuristic classification               | `--json`                                      |
-| `hook`             | Platform     | Install git hooks: check, learn, sync before a push   | None                                          |
+| `hook`             | Platform     | Install git hooks: check and learn before a push      | None                                          |
 | `min-context`      | Native       | Remove empty lines from context file                  | None                                          |
 | `dag-schedule`     | Native       | Compute parallel execution waves from DAG             | None                                          |
 | `context-compress` | Native       | Compress context while preserving `// VERIFY`         | None                                          |

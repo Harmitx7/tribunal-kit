@@ -267,13 +267,13 @@ describe('Stage 6A/6G/6I Remediation — Hardening, Performance, and Distributio
     test('mcp-server sync_ide_bridges forces bridge regeneration, get_sparse_context blocks flags, and McpServer handles legacy syscalls via processSingleRequest', async () => {
       const { handleRequest, McpServer } = require('../../bin/mcp-server');
 
-      // 1. sync_ide_bridges overwrites stale bridge files
+      // 1. sync_ide_bridges overwrites stale generated bridge files
       const ws = makeTempDir('tk-mcp-sync-');
       tempDirs.push(ws);
       fs.mkdirSync(path.join(ws, '.agent', 'rules'), { recursive: true });
       fs.writeFileSync(path.join(ws, '.agent', 'rules', 'GEMINI.md'), '# Fresh Rules\n');
       fs.writeFileSync(path.join(ws, '.agent', 'rules', 'kernel.md'), '# Fresh Kernel\n');
-      fs.writeFileSync(path.join(ws, '.cursorrules'), '# Stale Cursor Rules\n');
+      fs.writeFileSync(path.join(ws, '.cursorrules'), '# Tribunal Kit — Cursor Bridge\n\n# Stale Cursor Rules\n');
 
       const origCwd = process.cwd();
       try {

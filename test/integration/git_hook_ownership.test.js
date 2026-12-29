@@ -359,15 +359,21 @@ describe('git hook ownership', () => {
       `echo ${'a'.repeat(6000)}; "node_modules/.bin/tribunal-kit" --path . sync`,
       true,
     ],
+    ['the short command', 'npm test && tk sync', true],
+    ['both names', 'tk learn && npx tribunal-kit sync', true],
     ['no call of Tribunal-kit', 'npm test', false],
+    ['a longer word', 'npm run gtk-demo', false],
   ])('nothing of the hook of the user is printed: %s', (_label, line, isWarned) => {
     fs.writeFileSync(hook('pre-push'), `#!/bin/sh\n${line}\n`, { mode: 0o755 });
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
     cmdHook({ path: repo });
     const said = [...log.mock.calls, ...logger.log.mock.calls].join('\n');
     log.mockRestore();
-    expect(/mentions tribunal-kit\..*pre-push/.test(said)).toBe(isWarned);
-    expect(said).toContain('are not added to your own pre-push hook');
+    expect(/mentions (tribunal-kit|tk)\..*pre-push/.test(said)).toBe(isWarned);
+    expect(said).toContain('is not added to your own pre-push hook');
+    // Nobody can promise that for a hook that starts some version of tribunal-kit.
+    expect(said.includes('A push does not change CLAUDE.md')).toBe(!isWarned);
+    expect(said.includes('Remove "tribunal-kit sync" or "tk sync" from it')).toBe(isWarned);
     expect(said).not.toMatch(/made-up|aaaa|npm test/);
   });
 
@@ -518,7 +524,7 @@ describe('git hook ownership', () => {
         expect(calls()).toBe('guardrail --scan\nuser hook\n');
         expect(fs.existsSync(manifest)).toBe(committed);
         if (committed) expect(fs.readFileSync(manifest, 'utf8')).toBe('before\n');
-        expect(logger.log.mock.calls.join()).toContain('are not added to your own pre-push hook');
+        expect(logger.log.mock.calls.join()).toContain('is not added to your own pre-push hook');
       },
     );
 

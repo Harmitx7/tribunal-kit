@@ -12,6 +12,26 @@
 All notable changes to **Tribunal Kit** are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/) and adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+> [!IMPORTANT]
+> **Update the installed hook.** A pre-push hook from version 9.5.1 or older stays in `.git/hooks/` until you replace it. Update the package, then run `tk update` and `tk hook` in each project. Until then, a push can still send code to an AI provider when an API key is set, and can still rewrite your instruction files. If you added your own lines to the old hook, also remove its `tribunal-kit` lines yourself.
+
+### Fixed
+
+- **A push no longer changes your files:** The pre-push hook ran `tk sync`, which replaced `CLAUDE.md`, `AGENTS.md`, `.cursorrules` and five other files, even when you had written them yourself. The hook now only names generated files that may be out of date.
+- **`tk sync` and the MCP tool `sync_ide_bridges` keep your text:** Generated files now end the Tribunal part with `<!-- tribunal-kit:end -->`. Only that part is updated. Text above or below it, and files you wrote yourself, are kept. `tk sync --force` replaces the whole files, after saving a copy.
+- **Files from version 9.5.1 or older are updated once:** They have no end marker yet. The next `tk sync` adds it, after saving a copy in `.agent/.backups/bridges/`. Your own text stays where the end of the old rules can be recognized. That is the case when the rules are still the current ones, or end as Tribunal Kit shipped them. Text you added between older rules is only in the copy. If the end is not clear, or `tk compile` wrote the file, the whole file is replaced. A file of unclear end that starts with your own text is left alone, and `tk sync` says so.
+- **No changes directly after `tk init`:** `tk sync` no longer rewrites the files that `tk init` has just created.
+- **`sync_ide_bridges` no longer empties files:** It fails, as `tk sync` does, when `.agent/rules/` is missing or empty.
+
+### Security
+
+- **Nothing is sent to an AI provider without a signed consent:** An API key in the environment is no longer treated as permission. See `docs/API_REFERENCE.md`.
+- **Skill reconstruction no longer writes to live skills:** It shows a preview, or creates a proposal that needs a signed approval.
+
+---
+
 ## [9.5.1] — 2026-11-26 — 🛡️ Autopilot/Cockpit Release Sync & Fail-Closed Governance Patch
 
 > [!IMPORTANT]

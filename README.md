@@ -402,7 +402,7 @@ tk <command> [subcommand] [flags]
 | :---------------------- | :------------ | :------------------------------------------------ | :----------------------------------------------------------------------------- |
 | **Core Lifecycle**      | `init`        | `tk init [--force] [--minimal] [--dry-run]`       | Initializes `.agent/` and scaffolds IDE bridges in target directory.           |
 |                         | `status`      | `tk status [--json] [--quiet]`                    | Displays high-density architecture cockpit and reviewer readiness.             |
-|                         | `sync`        | `tk sync`                                         | Synchronizes IDE rule bridges (`.cursorrules`, `CLAUDE.md`, `AGENTS.md`).      |
+|                         | `sync`        | `tk sync [--force]`                               | Synchronizes IDE rule bridges (`.cursorrules`, `CLAUDE.md`, `AGENTS.md`).      |
 |                         | `mcp`         | `tk mcp`                                          | Runs the MCP server over stdio for MCP clients.                                |
 |                         | `guardrail`   | `tk guardrail [--file <path>] [--fix] [--json]`   | Audits changes for phantom packages, broken links, and `// VERIFY` tags.       |
 |                         | `update`      | `tk update`                                       | Upgrades installed `.agent/` directory to match the latest engine version.     |
@@ -539,7 +539,13 @@ Reviewers automatically adapt to the code under review. Unrelated reviewers are 
 
 ### IDE Bridge Architecture
 
-When `tk init` or `tk sync` runs, Tribunal Kit generates bridge files that hook directly into the system prompts of major AI coding environments:
+When `tk init` or `tk sync` runs, Tribunal Kit generates bridge files that hook directly into the system prompts of major AI coding environments.
+
+- **Your own files are left alone.** If you already have a `CLAUDE.md` of your own, `tk init` and `tk sync` do not change it.
+- **You can add your own text.** Tribunal Kit updates only its part of a file, from the line `# Tribunal Kit — … Bridge` to `<!-- tribunal-kit:end -->`. Text above or below that part is kept.
+- **Files from version 9.5.1 or older are updated once.** They have no end marker yet. The next `tk sync` adds it, and first saves a copy in `.agent/.backups/bridges/`. Your own text in such a file is kept where the end of the old rules can be recognized. Text you added between older rules is only in the copy.
+- **A `git push` never changes these files.** The pre-push hook only tells you when they may be out of date.
+- **`tk sync --force` replaces the whole files**, including your own. It first saves a copy in `.agent/.backups/bridges/`. `tk adapt` and `tk compile --target claude` do the same with the files they write.
 
 ```text
 Your Project Root
@@ -896,7 +902,7 @@ tribunal-kit/
     <tr>
       <td>Editor AI assistant ignores governance rules</td>
       <td>Bridge files are missing or out of sync with master rules.</td>
-      <td>Run <code>tk status</code> to inspect bridge health, then run <code>tk sync</code> to regenerate all bridge configurations.</td>
+      <td>Run <code>tk status</code> to inspect bridge health, then run <code>tk sync</code>. It names files that it left alone because they are your own. <code>tk sync --force</code> replaces those too, after a backup.</td>
     </tr>
     <tr>
       <td><code>tk init</code> pauses in air-gapped environments</td>

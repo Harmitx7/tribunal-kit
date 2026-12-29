@@ -2154,8 +2154,27 @@ async function handleRequest(req) {
             quiet: true,
           });
           const saved = written.filter(bridge => bridge.backup);
+          const keptAs = kind => written.filter(b => b.kept === kind).map(b => b.relPath);
+          const own = keptAs('user');
+          const damaged = keptAs('damaged');
+          const older = written.filter(b => b.isOlder).map(b => b.relPath);
           const text = ['Sync complete']
             .concat(saved.map(b => `Previous ${b.relPath} saved to ${b.backup}`))
+            .concat(
+              own.length
+                ? `Not changed, because it has no Tribunal part and counts as written by the user: ${own.join(', ')}`
+                : [],
+            )
+            .concat(
+              damaged.length
+                ? `Not changed, because the start or end of its Tribunal part is missing: ${damaged.join(', ')}`
+                : [],
+            )
+            .concat(
+              older.length
+                ? `Updated from an older version: ${older.join(', ')}. Text of the user between the old rules is only in the saved versions. Text above and below them was kept if their end was clear, and can hold old rules.`
+                : [],
+            )
             .join('\n');
           return { content: [{ type: 'text', text }] };
         } catch (e) {

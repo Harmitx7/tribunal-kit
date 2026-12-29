@@ -62,7 +62,7 @@ function backUpBridge(targetDir, relPath, content) {
  * and all backups are written before the first file is replaced.
  *
  * @param {string} targetDir
- * @param {string[][]} bridges pairs of relative path and content
+ * @param {Array<string[] | [string, Buffer]>} bridges pairs of relative path and content
  * @returns {Array<{ relPath: string, backup: string | null }>}
  */
 function overwriteBridges(targetDir, bridges) {
@@ -72,7 +72,7 @@ function overwriteBridges(targetDir, bridges) {
     return { relPath, filePath, content, existing, backup: null };
   });
   const changed = planned.filter(
-    ({ existing, content }) => existing === null || !existing.equals(Buffer.from(content, 'utf8')),
+    ({ existing, content }) => existing === null || !existing.equals(Buffer.from(content)),
   );
   for (const bridge of changed) {
     if (bridge.existing !== null) {
