@@ -193,6 +193,7 @@ fn extract_traps(content: &str) -> HashSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::security::test_support::{link_dir, TestDir};
 
     #[test]
     fn test_pollinate_skills_success() {
@@ -262,5 +263,49 @@ domain: database
             .to_string()
             .contains("Skills directory not found"));
         let _ = fs::remove_dir_all(&missing_root);
+    }
+
+    fn write_skill(dir: &Path, body: &str) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(
+            dir.join("SKILL.md"),
+            format!("---\ndomain: database\n---\n# Skill\n{body}"),
+        )
+        .unwrap();
+    }
+
+    /// Regression for aliased temp roots, plus: only authorized skill files may change.
+    #[test]
+    fn pollinates_through_an_aliased_root_without_touching_links_or_deprecated() {
+        let repo = TestDir::new("pollinate_alias");
+        let outside = TestDir::new("pollinate_outside");
+        let skills = repo.path().join("skills");
+        write_skill(&skills.join("source"), "- ❌ B trap\n- ❌ A trap\n");
+        write_skill(&skills.join("target"), "");
+        write_skill(&skills.join("_deprecated").join("old"), "");
+        write_skill(outside.path(), "- ❌ foreign trap\n");
+        link_dir(outside.path(), &skills.join("linked"));
+        let holder = TestDir::new("pollinate_alias_link");
+        let alias = holder.path().join("repo");
+        link_dir(repo.path(), &alias);
+        let alias_skills = alias.join("skills");
+        let read = |rel: &str| fs::read_to_string(skills.join(rel).join("SKILL.md")).unwrap();
+        let before = (read("target"), read("_deprecated/old"), read("linked"));
+
+        let run = |dry_run: bool| -> serde_json::Value {
+            let out =
+                pollinate_skills_in_root(&alias_skills, alias_skills.to_str().unwrap(), dry_run)
+                    .unwrap();
+            serde_json::from_str(&out).unwrap()
+        };
+        assert_eq!(run(true)["skills_updated"], 1);
+        assert_eq!(read("target"), before.0, "dry run must not write");
+        assert!(!skills.join(".pollinate.lock").exists());
+
+        assert_eq!(run(false)["skills_updated"], 1);
+        assert!(read("target").ends_with("## Epistemic Traps\n\n- ❌ A trap\n- ❌ B trap\n"));
+        assert_eq!(read("_deprecated/old"), before.1);
+        assert_eq!(read("linked"), before.2);
+        assert!(!skills.join(".pollinate.lock").exists());
     }
 }

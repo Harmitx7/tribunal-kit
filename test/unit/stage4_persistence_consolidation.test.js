@@ -25,6 +25,7 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 
 const {
   acquireOwnershipLock,
+  inspectProcessStartTime,
   releaseOwnershipLock,
   readLockRecord,
   refreshOwnershipLock,
@@ -121,7 +122,7 @@ describe('Stage 4 — Canonical Persistence, Durable Evidence & Transaction Cons
             runtime: 'node',
             pid: child.pid,
             host: os.hostname(),
-            procStartTime: String(Date.now()),
+            procStartTime: inspectProcessStartTime(child.pid), // the format differs per system
             nonce: 'live-holder-nonce',
             generation: 1,
             acquiredAtMs: Date.now() - 60000,

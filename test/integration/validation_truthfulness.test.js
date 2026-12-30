@@ -420,9 +420,11 @@ describe('installed scripts that run tests', () => {
         const output = `✔ ${title} (1ms)\nℹ tests 1\nℹ pass 1`;
         expect([title, classifyTestRun(0, output, undefined, REPO)]).toEqual([title, 'PASSED']);
       }
-      const outside = stat.mock.calls.filter(([file]) =>
-        path.relative(REPO, String(file)).match(/^\.\.|^[a-z]:|^[\\/]/i),
-      );
+      // Outside Windows, a backslash is an ordinary character in a file name.
+      const outside = stat.mock.calls.filter(([file]) => {
+        const relative = path.relative(REPO, String(file));
+        return relative.split(path.sep)[0] === '..' || path.isAbsolute(relative);
+      });
       expect(outside).toEqual([]);
     } finally {
       stat.mockRestore();

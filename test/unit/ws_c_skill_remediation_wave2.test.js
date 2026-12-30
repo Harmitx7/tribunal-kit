@@ -410,6 +410,73 @@ cases:
     );
   });
 
+  test('mutation_runner still uses a worktree when the repository is reached through another path', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-w2-alias-'));
+    cleanupDirs.push(base);
+    const repo = path.join(base, 'repo');
+    const alias = path.join(base, 'alias');
+    fs.mkdirSync(path.join(repo, 'lib'), { recursive: true });
+    fs.symlinkSync(repo, alias, 'junction');
+    const source = 'module.exports = (a, b) => {\n  return a === b;\n};\n';
+    fs.writeFileSync(path.join(repo, 'lib', 'eq.js'), source);
+    fs.writeFileSync(
+      path.join(repo, 'lib', 'eq.test.js'),
+      "const eq = require('./eq');\nif (!eq(1, 1) || eq(1, 2)) process.exit(1);\n",
+    );
+    const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+    git('init');
+    git('add', '.');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-m', 'init');
+
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const result = mutationRunner.runMutationTesting('eq.js', 'node eq.test.js', 1, {
+      cwd: path.join(alias, 'lib'),
+      exit: false,
+    });
+    log.mockRestore();
+
+    expect(result.isolatedType).toBe('worktree');
+    expect(result.totalMutants).toBeGreaterThan(0);
+    expect(result.killedMutants).toBe(result.totalMutants);
+    expect(fs.readFileSync(path.join(repo, 'lib', 'eq.js'), 'utf8')).toBe(source);
+  });
+
+  test('mutation_runner rejects out-of-repo target when hostCwd aliases a nested subdirectory', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-w2-rebase-escape-'));
+    cleanupDirs.push(base);
+    const repo = path.join(base, 'repo');
+    const nested = path.join(repo, 'sub', 'dir');
+    const alias = path.join(base, 'alias');
+    const evilDir = path.join(base, 'alias-evil');
+    fs.mkdirSync(nested, { recursive: true });
+    fs.mkdirSync(evilDir, { recursive: true });
+    fs.symlinkSync(nested, alias, 'junction');
+    fs.writeFileSync(path.join(nested, 'ok.js'), 'module.exports = 1;\n');
+    const evilFile = path.join(evilDir, 'secret.js');
+    fs.writeFileSync(evilFile, 'module.exports = "OUTSIDE_REPO";\n');
+
+    const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+    git('init');
+    git('add', '.');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-m', 'init');
+
+    let caught = null;
+    try {
+      mutationRunner.createIsolatedMutationSandbox(alias, evilFile);
+    } catch (err) {
+      caught = err;
+    } finally {
+      mutationRunner.safeRestore();
+    }
+
+    expect(caught).toBeTruthy();
+    expect(caught.message).toMatch(/Path traversal|escapes authorized root|Path security violation/i);
+    const wtDir = path.join(repo, '.tribunal', 'worktrees');
+    if (fs.existsSync(wtDir)) {
+      expect(fs.readdirSync(wtDir).filter(f => f !== '.gitignore')).toHaveLength(0);
+    }
+  });
+
   test('DEF-037.1: mutation_runner executes strictly inside isolated sandbox with zero host mutations or .bak files', () => {
     const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-w2-0371-'));
     cleanupDirs.push(ws);

@@ -552,4 +552,72 @@ describe('Security Containment & Boundary Hardening (Phase 2 TDD)', () => {
       }
     });
   });
+
+  // Temp folders are often reached this way: /var on macOS, RUNNER~1 on Windows CI runners.
+  describe('12. Absolute paths under a root that has a second spelling', () => {
+    const {
+      assertContainedPath,
+      resolveCanonicalRoot,
+    } = require('../../src/utils/path_containment');
+    let base;
+    let root;
+    let realRoot;
+    const link = (target, name) => fs.symlinkSync(target, name, 'junction');
+    const codeOf = (target, options) => {
+      try {
+        assertContainedPath(target, root, options);
+        return 'accepted';
+      } catch (error) {
+        return error.code;
+      }
+    };
+
+    beforeAll(() => {
+      base = fs.mkdtempSync(path.join(os.tmpdir(), 'tk_sec_alias_'));
+      const real = path.join(base, 'real');
+      root = path.join(base, 'alias');
+      for (const dir of ['real/sub', 'alias-evil', 'outside']) {
+        fs.mkdirSync(path.join(base, dir), { recursive: true });
+      }
+      for (const file of ['real/sub/in.txt', 'alias-evil/x.txt', 'outside/x.txt']) {
+        fs.writeFileSync(path.join(base, file), 'x');
+      }
+      link(real, root);
+      link(path.join(base, 'outside'), path.join(real, 'escape'));
+      link(path.join(base, 'gone'), path.join(real, 'dangling'));
+      realRoot = resolveCanonicalRoot(real);
+    });
+
+    afterAll(() => fs.rmSync(base, { recursive: true, force: true }));
+
+    it.each([
+      ['an existing file', ['sub', 'in.txt'], true],
+      ['a file that does not exist yet', ['sub', 'new', 'out.txt'], false],
+    ])('accepts %s and resolves it inside the real root', (_label, parts, isExisting) => {
+      expect(assertContainedPath(path.join(root, ...parts), root, { operation: 'write' })).toEqual({
+        canonicalRoot: realRoot,
+        resolvedPath: path.join(realRoot, ...parts),
+        canonicalPath: path.join(realRoot, ...parts),
+        relativePath: parts.join('/'),
+        isExisting,
+      });
+    });
+
+    it('accepts the root itself only when that is allowed', () => {
+      expect(codeOf(root, { allowRoot: true })).toBe('accepted');
+      expect(codeOf(root)).not.toBe('accepted');
+    });
+
+    it.each([
+      ['a sibling that shares the prefix', () => path.join(base, 'alias-evil', 'x.txt')],
+      ['another folder', () => path.join(base, 'outside', 'x.txt')],
+      ['parent traversal', () => `${root}/../outside/x.txt`],
+      ['a file behind a link that leads out', () => path.join(root, 'escape', 'x.txt')],
+      ['a new file behind a link that leads out', () => path.join(root, 'escape', 'new.txt')],
+      ['a new file behind a dangling link', () => path.join(root, 'dangling', 'new.txt')],
+      ['a reserved device name', () => path.join(root, 'sub', 'NUL')],
+    ])('still rejects %s', (_label, target) => {
+      expect(codeOf(target(), { operation: 'write' })).toMatch(/^ERR_/);
+    });
+  });
 });

@@ -424,8 +424,10 @@ describe('Tribunal Kit: Long-Run Lifecycle, State Continuity & Recovery Protocol
       fs.writeFileSync(indexPath, validSeed, 'utf8');
       const validSeedHash = sha256File(indexPath);
       const origReadFileSync = fs.readFileSync;
+      // The code reads the real path, which differs if the temp folder has a second spelling.
+      const realIndexPath = fs.realpathSync.native(indexPath);
       const readSpy = jest.spyOn(fs, 'readFileSync').mockImplementation((target, ...rest) => {
-        if (path.resolve(String(target)) === path.resolve(indexPath)) {
+        if (path.resolve(String(target)) === realIndexPath) {
           const e = new Error('permission denied');
           e.code = 'EACCES';
           throw e;

@@ -58,8 +58,8 @@ fn sdd_workspace_in_root(repo_root: &Path, plan_file: &str) -> Result<PathBuf> {
         return Err(anyhow!("Invalid workspace name derived from: {plan_file}"));
     }
 
-    let base = repo_root.join(".tribunal").join("sdd");
-    crate::commands::security::assert_no_symlink(&base)?;
+    // Rejects links at every level, so neither `.tribunal` nor `sdd` can redirect output.
+    let base = crate::commands::security::contain_path_in_root(repo_root, ".tribunal/sdd")?;
     let workspace = crate::commands::security::assert_within_root(&base, &base.join(file_stem))?;
 
     fs::create_dir_all(&workspace)
@@ -300,12 +300,13 @@ fn sdd_diff_in_root(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::security::test_support::{link_dir, TestDir};
     use std::io::Write;
 
     #[test]
     fn test_sdd_brief_extraction() {
-        let temp_dir = std::env::temp_dir().join("tribunal_sdd_test");
-        let _ = fs::create_dir_all(&temp_dir);
+        let test_dir = TestDir::new("sdd_brief");
+        let temp_dir = test_dir.path();
         let plan_file = temp_dir.join("sample-plan.md");
 
         let content = r#"# Sample Plan
@@ -334,7 +335,7 @@ mod tests {
 
         let out_file = temp_dir.join("task-2-brief.md");
         let result = sdd_brief_in_root(
-            &temp_dir,
+            temp_dir,
             plan_file.to_str().unwrap(),
             2,
             Some(out_file.to_str().unwrap()),
@@ -351,7 +352,7 @@ mod tests {
         // Verify Task 1 does NOT match Task 10
         let out_file_1 = temp_dir.join("task-1-brief.md");
         let result_1 = sdd_brief_in_root(
-            &temp_dir,
+            temp_dir,
             plan_file.to_str().unwrap(),
             1,
             Some(out_file_1.to_str().unwrap()),
@@ -364,7 +365,7 @@ mod tests {
         // Verify Task 10 extracts cleanly
         let out_file_10 = temp_dir.join("task-10-brief.md");
         let result_10 = sdd_brief_in_root(
-            &temp_dir,
+            temp_dir,
             plan_file.to_str().unwrap(),
             10,
             Some(out_file_10.to_str().unwrap()),
@@ -373,25 +374,17 @@ mod tests {
         let brief_10 = fs::read_to_string(result_10).unwrap();
         assert!(brief_10.contains("Task 10: Deploy Production Infrastructure"));
         assert!(!brief_10.contains("Task 1: Initialize Database"));
-
-        let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[test]
     fn test_sdd_scratchpad_and_out_of_repo_plan_dir_rejection() {
-        let temp_dir = std::env::temp_dir().join(format!(
-            "tribunal_sdd_scratch_{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let _ = fs::create_dir_all(&temp_dir);
+        let test_dir = TestDir::new("sdd_scratch");
+        let temp_dir = test_dir.path();
         let plan_file = temp_dir.join("sample-plan.md");
         fs::write(&plan_file, "# Plan\n### Task 1: Demo\n").unwrap();
 
         // Scratchpad creation inside root succeeds
-        let sp = sdd_scratchpad_in_root(&temp_dir, plan_file.to_str().unwrap(), 1, None).unwrap();
+        let sp = sdd_scratchpad_in_root(temp_dir, plan_file.to_str().unwrap(), 1, None).unwrap();
         assert!(sp.exists());
         assert!(fs::read_to_string(&sp)
             .unwrap()
@@ -406,14 +399,12 @@ mod tests {
         )
         .expect_err("Out-of-repo plan_dir fallback must be rejected");
         assert!(err.to_string().contains("Path security violation"));
-
-        let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[test]
     fn test_sdd_diff_rejects_option_injection() {
-        let temp_dir = std::env::temp_dir().join("tribunal_sdd_sec_diff");
-        let _ = fs::create_dir_all(&temp_dir);
+        let test_dir = TestDir::new("sdd_diff_opts");
+        let temp_dir = test_dir.path();
         let plan_file = temp_dir.join("plan.md");
         fs::write(&plan_file, "# Plan\n### Task 1: Demo\n").unwrap();
 
@@ -440,14 +431,12 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("disallowed metacharacters"));
-
-        let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[test]
     fn test_sdd_brief_rejects_path_traversal() {
-        let temp_dir = std::env::temp_dir().join("tribunal_sdd_sec_brief");
-        let _ = fs::create_dir_all(&temp_dir);
+        let test_dir = TestDir::new("sdd_brief_trav");
+        let temp_dir = test_dir.path();
         let plan_file = temp_dir.join("plan.md");
         fs::write(&plan_file, "# Plan\n### Task 1: Demo\nContent\n").unwrap();
 
@@ -458,14 +447,12 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("Path security violation"));
-
-        let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[test]
     fn test_sdd_diff_rejects_path_traversal() {
-        let temp_dir = std::env::temp_dir().join("tribunal_sdd_sec_diff_trav");
-        let _ = fs::create_dir_all(&temp_dir);
+        let test_dir = TestDir::new("sdd_diff_trav");
+        let temp_dir = test_dir.path();
         let plan_file = temp_dir.join("plan.md");
         fs::write(&plan_file, "# Plan\n### Task 1: Demo\n").unwrap();
 
@@ -481,7 +468,70 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("Path security violation"));
+    }
 
-        let _ = fs::remove_dir_all(&temp_dir);
+    const THREE_TASKS: &str =
+        "# Plan\n### Task 1: One\nalpha\n### Task 2: Two\nbeta\n### Task 10: Ten\ngamma\n";
+
+    /// Regression: a repository reached through another name (macOS `/var`, Windows 8.3 names).
+    #[test]
+    fn briefs_and_scratchpads_work_when_repo_root_is_aliased() {
+        let repo = TestDir::new("sdd_alias");
+        fs::write(repo.path().join("plan.md"), THREE_TASKS).unwrap();
+        let holder = TestDir::new("sdd_alias_link");
+        let alias = holder.path().join("repo");
+        link_dir(repo.path(), &alias);
+        let plan = alias.join("plan.md");
+        let plan = plan.to_str().unwrap();
+        let workspace = repo.canonical().join(".tribunal").join("sdd").join("plan");
+
+        for (task, body) in [(1, "alpha"), (2, "beta"), (10, "gamma")] {
+            let brief = sdd_brief_in_root(&alias, plan, task, None).unwrap();
+            assert_eq!(brief, workspace.join(format!("task-{task}-brief.md")));
+            let text = fs::read_to_string(brief).unwrap();
+            for other in ["alpha", "beta", "gamma"] {
+                assert_eq!(text.contains(other), other == body, "task {task}: {text}");
+            }
+        }
+        let pad = sdd_scratchpad_in_root(&alias, plan, 1, None).unwrap();
+        assert_eq!(pad, workspace.join("task-1-scratchpad.md"));
+    }
+
+    #[test]
+    fn outputs_cannot_leave_the_repository_through_links() {
+        let outside = TestDir::new("sdd_outside");
+
+        // `.tribunal` itself, or its `sdd` directory, points outside the repository.
+        for linked in [".tribunal", ".tribunal/sdd"] {
+            let repo = TestDir::new("sdd_link_workspace");
+            fs::write(repo.path().join("plan.md"), THREE_TASKS).unwrap();
+            let link = repo.path().join(linked);
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            link_dir(outside.path(), &link);
+            for result in [
+                sdd_brief_in_root(repo.path(), "plan.md", 1, None),
+                sdd_scratchpad_in_root(repo.path(), "plan.md", 1, None),
+            ] {
+                let err = result.expect_err("linked workspace must be rejected");
+                assert!(
+                    err.to_string().contains("Path security violation"),
+                    "{linked}: {err}"
+                );
+            }
+        }
+
+        // An explicit output below a link that leaves the repository.
+        let repo = TestDir::new("sdd_link_out");
+        fs::write(repo.path().join("plan.md"), THREE_TASKS).unwrap();
+        link_dir(outside.path(), &repo.path().join("out"));
+        let err = sdd_brief_in_root(repo.path(), "plan.md", 1, Some("out/brief.md"))
+            .expect_err("linked output directory must be rejected");
+        assert!(err.to_string().contains("Path security violation"));
+
+        assert_eq!(
+            fs::read_dir(outside.path()).unwrap().count(),
+            0,
+            "nothing may be written outside the repository"
+        );
     }
 }

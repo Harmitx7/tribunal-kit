@@ -67,7 +67,9 @@ describe('WS-D Wave 2 — Persistence, Atomic Locking, Read-Only Recall, Telemet
 
   test('DEF-019.1 & DEF-019.2: live session.jsonl free of mcp-test-* rows and session_manager unifies sessionId + SessionEnded', () => {
     const liveSessPath = path.join(REPO_ROOT, '.agent', '.tribunal', 'session.jsonl');
-    const liveSessLines = fs.readFileSync(liveSessPath, 'utf8').trim().split(/\r?\n/).filter(Boolean);
+    // The live log is gitignored runtime state, so a fresh checkout has none.
+    const liveSess = fs.existsSync(liveSessPath) ? fs.readFileSync(liveSessPath, 'utf8') : '';
+    const liveSessLines = liveSess.trim().split(/\r?\n/).filter(Boolean);
     expect(liveSessLines.some(l => /mcp-test-/.test(l))).toBe(false);
 
     const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'tk-w2-019-'));
