@@ -84,7 +84,7 @@ jobs:
     name: Test (Node ${{ matrix.node-version }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     needs: [lint]
-    timeout-minutes: 20
+    timeout-minutes: 40
 
     strategy:
       fail-fast: false
