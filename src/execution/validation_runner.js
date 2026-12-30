@@ -223,7 +223,11 @@ class ValidationRunner {
     this.allowedEnv = {
       PATH: process.env.PATH,
       ...(process.platform === 'win32'
-        ? { SystemRoot: process.env.SystemRoot, PATHEXT: process.env.PATHEXT }
+        ? {
+            SystemRoot: process.env.SystemRoot,
+            PATHEXT: process.env.PATHEXT,
+            ComSpec: process.env.ComSpec, // npm 10 and older cannot start scripts without it
+          }
         : {}),
       NODE_ENV: 'test',
       CI: 'true',

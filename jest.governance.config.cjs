@@ -10,6 +10,8 @@ module.exports = {
     '**/test/unit/evidence_aggregator.test.js',
     '**/test/unit/structured_validation_results.test.js',
     '**/test/unit/validation_runner.test.js',
+    '**/test/integration/validation_argument_safety.test.js',
+    '**/test/integration/validation_truthfulness.test.js',
   ],
   collectCoverageFrom: [
     'src/execution/security_reproduction.js',

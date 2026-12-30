@@ -79,6 +79,9 @@ jobs:
       - name: Verify release metadata and public count claims
         run: node scripts/sync-version.js
 
+      - name: Generate skill and reference mirrors
+        run: npm run skills:sync
+
       - name: Check skills and references parity (read-only)
         run: node scripts/sync-skills.js --check
 
@@ -159,6 +162,7 @@ jobs:
         run: |
           mkdir -p "${{ runner.temp }}/root-pack"
           npm run clean:pycache
+          npm run skills:sync
           node scripts/sync-skills.js --check
           npm pack --ignore-scripts --pack-destination "${{ runner.temp }}/root-pack"
 

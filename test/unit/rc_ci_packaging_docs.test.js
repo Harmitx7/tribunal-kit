@@ -279,6 +279,25 @@ describe('RC-B1/B2, RC-C init.js, and RC-E1/E3 Remediation Verification', () => 
     expect(audit.allViolations).toEqual([]);
   });
 
+  // The mirrors are gitignored, so a fresh CI checkout has none until they are generated.
+  test.each(['ci.yml', 'release.yml'])(
+    '%s generates the skill and reference mirrors before checking them',
+    file => {
+      const workflow = fs.readFileSync(
+        path.join(REPO_ROOT, '.github', 'workflows', file),
+        'utf8',
+      );
+      const jobs = workflow.split(/^ {2}(?=[\w-]+:\s*$)/m);
+      const checking = jobs.filter(job => job.includes('node scripts/sync-skills.js --check'));
+      expect(checking.length).toBeGreaterThan(0);
+      for (const job of checking) {
+        const generated = job.indexOf('npm run skills:sync');
+        expect(generated).toBeGreaterThan(-1);
+        expect(generated).toBeLessThan(job.indexOf('node scripts/sync-skills.js --check'));
+      }
+    },
+  );
+
   test('RC-F05: immutable release approval binding, evidence-report fields, and publish bundle re-verification invariants', () => {
     const releaseYml = fs.readFileSync(
       path.join(REPO_ROOT, '.github', 'workflows', 'release.yml'),
