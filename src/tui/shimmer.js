@@ -5,98 +5,91 @@
  * Mirrors the Brainless CSS shimmer effect in Node.js ANSI TrueColor.
  */
 
-const { isTTY, hasColor, hasTrueColor, RGB, GLYPHS, color, bold } = require('./theme');
+const { colorOverride } = require('./capabilities');
+const { canAnimate, hasTrueColor, isUtf8, RGB, COLORS, GLYPHS, color, bold } = require('./theme');
 
 function renderShimmerText(text, frame) {
-  if (process.env.NO_COLOR) return String(text || '');
+  if (colorOverride() === false) return String(text || '');
   let out = '';
-  const numChars = text.length;
+  const characters = Array.from(text);
+  const numChars = characters.length;
   const wavePos = ((frame * 0.18) % (numChars + 4)) - 2;
 
   for (let i = 0; i < numChars; i++) {
     const dist = Math.abs(i - wavePos);
     const intensity = Math.max(0, Math.min(1, 1.0 - dist / 3.0));
 
-    // Interpolate between FLAME #cd694a and bright CORAL #ffe4d6
-    const r = Math.floor(205 + intensity * 50);
-    const g = Math.floor(105 + intensity * 123);
-    const b = Math.floor(74 + intensity * 140);
+    const [r, g, b] = COLORS.accent.map((channel, index) =>
+      Math.floor(channel + intensity * (COLORS.accentTint[index] - channel)),
+    );
 
-    out += `\x1b[38;2;${r};${g};${b}m\x1b[1m${text[i]}\x1b[0m`;
+    out += `\x1b[38;2;${r};${g};${b}m\x1b[1m${characters[i]}\x1b[0m`;
   }
   return out;
 }
 
+const FRAMES = {
+  unicode: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'],
+  ascii: ['|', '/', '-', '\\'],
+};
+
+/** A line that moves while work goes on. It uses the timer and live region that KERN uses. */
 class ShimmerSpinner {
   constructor(verb, details = '') {
     this.verb = verb;
     this.details = details;
+    /** What the shared scheduler draws while the spinner runs, otherwise null. */
     this.timer = null;
     this.frame = 0;
     this.startTime = Date.now();
-    this._sigintHandler = null;
+    this._region = null;
+    this._scheduler = null;
   }
 
   start() {
-    if (!isTTY || !hasColor) {
+    if (this.timer) return this;
+    if (!canAnimate || !process.stderr.isTTY) {
       console.log(`  · ${this.verb} (${this.details})`);
       return this;
     }
 
-    const braille = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-
-    // Hide cursor to prevent flicker
-    process.stderr.write('\x1b[?25l');
-
-    // Register cleanup on interruption to restore cursor
-    this._sigintHandler = () => {
-      this.finish();
-      process.exit(130);
+    // Loaded here, because most commands start no spinner.
+    const { LiveRegion } = require('./live-region');
+    const { getScheduler } = require('./scheduler');
+    const region = new LiveRegion({ stream: process.stderr });
+    this._region = region;
+    this._scheduler = getScheduler();
+    this.timer = {
+      isAnimated: () => !region.isDisposed,
+      render: () => region.render([this._line()]),
+      onError: () => this.finish(),
     };
-    process.once('SIGINT', this._sigintHandler);
-
-    this.timer = setInterval(() => {
-      const elapsed = ((Date.now() - this.startTime) / 1000).toFixed(1);
-      const spinnerChar = braille[this.frame % braille.length];
-
-      const shimmerVerb = hasTrueColor ? renderShimmerText(this.verb, this.frame) : bold(this.verb);
-
-      const dot = color(RGB.FLAME, '·');
-      const timerText = color(RGB.ZINC_500, `(${elapsed}s · ${this.details})`);
-      const spinColored = color(RGB.FLAME, spinnerChar);
-
-      process.stderr.write(`\r\x1b[2K  ${dot} ${spinColored} ${shimmerVerb} ${timerText}`);
-      this.frame++;
-    }, 60);
-
-    if (this.timer.unref) {
-      this.timer.unref();
-    }
-
+    this._scheduler.add(this.timer);
     return this;
+  }
+
+  _line() {
+    const elapsed = ((Date.now() - this.startTime) / 1000).toFixed(1);
+    const frames = isUtf8 ? FRAMES.unicode : FRAMES.ascii;
+    const spinner = color(COLORS.accent, frames[this.frame % frames.length]);
+    const verb = hasTrueColor ? renderShimmerText(this.verb, this.frame) : bold(this.verb);
+    const dot = color(COLORS.accent, GLYPHS.dot);
+    this.frame++;
+    return `  ${dot} ${spinner} ${verb} ${color(
+      RGB.ZINC_500,
+      `(${elapsed}s ${GLYPHS.dot} ${this.details})`,
+    )}`;
   }
 
   finish(successMsg = null) {
     if (this.timer) {
-      clearInterval(this.timer);
+      this._scheduler.remove(this.timer);
       this.timer = null;
-    }
-
-    if (this._sigintHandler) {
-      process.removeListener('SIGINT', this._sigintHandler);
-      this._sigintHandler = null;
-    }
-
-    if (isTTY && hasColor) {
-      // Clear line and restore cursor
-      process.stderr.write('\r\x1b[2K\x1b[?25h');
+      this._region.dispose();
     }
 
     if (successMsg) {
-      const g = GLYPHS;
-      const check = color(RGB.EMERALD, g.success);
-      const boldMsg = bold(successMsg);
-      console.log(`  ${check} ${boldMsg}`);
+      console.log(`  ${color(RGB.EMERALD, GLYPHS.success)} ${bold(successMsg)}`);
     }
 
     return this;

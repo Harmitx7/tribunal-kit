@@ -25,6 +25,10 @@ function getCrypto() {
   if (!_crypto) _crypto = require('crypto');
   return _crypto;
 }
+// Loaded only when there is a message to colour, to keep the start fast.
+function tint(color, text) {
+  return require('../src/utils/logger').c(color, text);
+}
 
 // Commands that have been fully ported to Rust so far
 const RUST_COMMANDS = new Set([
@@ -302,11 +306,14 @@ function getBinaryPath(command = null) {
   } catch (err) {
     if (err && err.code === 'MODULE_NOT_FOUND') {
       if (process.env.TK_VERBOSE === '1' || process.env.VERBOSE === '1') {
-        console.debug(`\x1b[90m[wrapper] Optional native package ${pkgName} not found.\x1b[0m`);
+        console.debug(tint('gray', `[wrapper] Optional native package ${pkgName} not found.`));
       }
     } else {
       console.warn(
-        `\x1b[93m⚠ Unexpected error resolving native package ${pkgName}: ${err ? err.message : err}\x1b[0m`,
+        tint(
+          'yellow',
+          `⚠ Unexpected error resolving native package ${pkgName}: ${err ? err.message : err}`,
+        ),
       );
     }
   }
@@ -317,7 +324,7 @@ function getBinaryPath(command = null) {
     process.env.NODE_ENV !== 'production';
   if (process.env.TK_AUTO_BUILD === '1' && isExplicitDevMode && isDevRepo) {
     try {
-      console.log('\x1b[90m⚡ Building Rust core engine (TK_AUTO_BUILD=1, dev mode)...\x1b[0m');
+      console.log(tint('gray', '⚡ Building Rust core engine (TK_AUTO_BUILD=1, dev mode)...'));
       const buildResult = spawnSyncLazy('cargo', ['build', '--release'], {
         cwd: kitRoot,
         stdio: 'inherit',
@@ -338,12 +345,15 @@ function getBinaryPath(command = null) {
           ? `killed by signal ${buildResult.signal}`
           : `exit code ${buildResult.status}`;
         console.warn(
-          `\x1b[93m⚠ Native build failed (${exitMsg}). Falling back to JS engine.\x1b[0m`,
+          tint('yellow', `⚠ Native build failed (${exitMsg}). Falling back to JS engine.`),
         );
       }
     } catch (err) {
       console.warn(
-        `\x1b[93m⚠ Native build execution error (${err.message}). Falling back to JS engine.\x1b[0m`,
+        tint(
+          'yellow',
+          `⚠ Native build execution error (${err.message}). Falling back to JS engine.`,
+        ),
       );
     }
   }
@@ -358,7 +368,7 @@ function runRustBinary(binPath, args) {
       fs.chmodSync(binPath, 0o755);
     } catch (err) {
       console.warn(
-        `\x1b[93m⚠ Failed to chmod 0755 ${binPath} (${err.code || err.message}).\x1b[0m`,
+        tint('yellow', `⚠ Failed to chmod 0755 ${binPath} (${err.code || err.message}).`),
       );
     }
   }
@@ -374,7 +384,10 @@ function runRustBinary(binPath, args) {
     // Spawn errors include missing binaries, permission denied, corrupted
     // executables, missing shared libraries, and OS-level exec failures.
     console.warn(
-      `\x1b[93m⚠ Rust engine failed (${result.error.code || result.error.message}). Falling back to JS engine.\x1b[0m`,
+      tint(
+        'yellow',
+        `⚠ Rust engine failed (${result.error.code || result.error.message}). Falling back to JS engine.`,
+      ),
     );
     return false; // Signal caller to fall back
   }
@@ -392,7 +405,7 @@ function runLegacyFallback() {
   // Each command module is require()'d only when invoked (~70% fewer files loaded).
   const { main } = require('../src/cli.js');
   main().catch(err => {
-    console.error(`\x1b[91m✖ Fatal Error:\x1b[0m ${err.message || err}`);
+    console.error(`${tint('red', '✖ Fatal Error:')} ${err.message || err}`);
     process.exit(1);
   });
 }
@@ -423,7 +436,9 @@ function main() {
         env: process.env,
       });
       if (brokerRes.error) {
-        console.error(`\x1b[91m✖ Failed to launch JS context broker:\x1b[0m ${brokerRes.error.message}`);
+        console.error(
+          `${tint('red', '✖ Failed to launch JS context broker:')} ${brokerRes.error.message}`,
+        );
         process.exit(1);
       }
       process.exit(brokerRes.status !== null && brokerRes.status !== undefined ? brokerRes.status : 1);
@@ -469,14 +484,14 @@ function main() {
           if (args[pathIdx].startsWith('--path=')) {
             pathVal = args[pathIdx].slice('--path='.length);
             if (!pathVal || pathVal.startsWith('-')) {
-              console.error('\x1b[91m✖ Invalid or missing --path value.\x1b[0m');
+              console.error(tint('red', '✖ Invalid or missing --path value.'));
               process.exit(1);
             }
             args.splice(pathIdx, 1);
           } else {
             const candidate = args[pathIdx + 1];
             if (!candidate || candidate.startsWith('-')) {
-              console.error('\x1b[91m✖ Missing value for --path flag.\x1b[0m');
+              console.error(tint('red', '✖ Missing value for --path flag.'));
               process.exit(1);
             }
             pathVal = candidate;
@@ -503,7 +518,7 @@ function main() {
       // Warn if Rust command was requested but binary is missing (in verbose mode)
       if (process.env.TK_VERBOSE || process.env.VERBOSE) {
         console.warn(
-          '\x1b[93m⚠ Rust binary not found in target/. Falling back to JS engine.\x1b[0m',
+          tint('yellow', '⚠ Rust binary not found in target/. Falling back to JS engine.'),
         );
       }
     }

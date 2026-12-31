@@ -19,6 +19,9 @@ const os = require('os');
 const { execFileSync } = require('child_process');
 const { inspectInvocation } = require('../src/utils/cli_contract');
 const { overwriteBridges } = require('../src/utils/bridge_files');
+const { printIdentity } = require('../src/utils/helpers');
+const { startOperation } = require('../src/utils/operation');
+const { sanitizeTerminal } = require('../src/tui/theme');
 
 const ADAPTERS = {
   'claude-code': {
@@ -113,11 +116,14 @@ const ADAPTERS = {
 
 // --- Utility Functions ---
 
+/** A path as text: the name of a folder can contain escape sequences. */
+const shown = file => sanitizeTerminal(file, { redactSecrets: false, maxLength: Infinity });
+
 /** Write a file the user may have edited. The previous version is saved first. */
 function writeInstructions(projectRoot, relPath, content) {
   const [{ backup }] = overwriteBridges(projectRoot, [[relPath, content]]);
-  console.log(`  ✓ Wrote ${path.join(projectRoot, relPath)}`);
-  if (backup) console.log(`    Previous version saved to ${backup}`);
+  console.log(`  ✓ Wrote ${shown(path.join(projectRoot, relPath))}`);
+  if (backup) console.log(`    Previous version saved to ${shown(backup)}`);
 }
 
 function commandExists(cmd) {
@@ -179,7 +185,24 @@ function installMcpConfig(projectRoot, target, globalMode) {
   };
 
   writeInstructions(projectRoot, configRel, JSON.stringify(existing, null, 2));
-  console.log(`  ✓ MCP server registered at ${configPath}`);
+  console.log(`  ✓ MCP server registered at ${shown(configPath)}`);
+}
+
+/** @returns {boolean} Whether the result was shown */
+function endOperation(operation, { installed, failed, targetAgent, facts }) {
+  if (failed > 0) {
+    return operation.fail(`${failed} of ${installed + failed} agents could not be configured.`);
+  }
+  if (installed > 0) {
+    const agents = installed === 1 ? '1 agent is' : `${installed} agents are`;
+    return operation.complete(`${agents} configured.`, facts);
+  }
+  operation.warn(
+    targetAgent
+      ? `No agent has the name "${targetAgent}".`
+      : 'No CLI agents detected on this machine.',
+  );
+  return operation.complete('Nothing was configured.', facts);
 }
 
 // --- Main ---
@@ -204,24 +227,31 @@ function main() {
   const targetAgent = args.find(a => !a.startsWith('-'));
   const projectRoot = globalMode ? path.join(os.homedir(), '.tribunal-kit') : process.cwd();
 
-  console.log('');
-  console.log('┌─────────────────────────────────────────────┐');
-  console.log('│  🔱 Tribunal Kit — Universal Agent Adapter  │');
-  console.log('│  v9.5.1 · 64 specialists · 398 skills       │');
-  console.log('└─────────────────────────────────────────────┘');
-  console.log('');
+  const operation = startOperation('Configure CLI agents', { printsSteps: false });
+  if (operation.isShown) {
+    printIdentity('Universal Agent Adapter');
+  } else {
+    console.log('');
+    console.log('┌─────────────────────────────────────────────┐');
+    console.log('│  🔱 Tribunal Kit — Universal Agent Adapter  │');
+    console.log('│  v9.5.1 · 64 specialists · 398 skills       │');
+    console.log('└─────────────────────────────────────────────┘');
+    console.log('');
+  }
 
   if (globalMode) {
     ensureDir(projectRoot);
-    console.log(`📁 Global mode: Installing to ${projectRoot}`);
+    console.log(`📁 Global mode: Installing to ${shown(projectRoot)}`);
   } else {
-    console.log(`📁 Project mode: Installing to ${projectRoot}`);
+    console.log(`📁 Project mode: Installing to ${shown(projectRoot)}`);
   }
   console.log('');
 
   let installed = 0;
   let detected = 0;
 
+  operation.check('Looking for CLI agents');
+  const agents = [];
   for (const [name, adapter] of Object.entries(ADAPTERS)) {
     const matchesTarget =
       !targetAgent ||
@@ -232,23 +262,41 @@ function main() {
 
     const isDetected = adapter.detect();
     if (isDetected) detected++;
-
-    if (targetAgent || isDetected) {
-      console.log(`⚡ ${adapter.description} ${isDetected ? '(detected)' : '(manual)'}`);
-      try {
-        adapter.setup(projectRoot, globalMode);
-        installed++;
-        console.log(`  ✅ Tribunal Kit configured for ${adapter.description}`);
-      } catch (err) {
-        console.error(`  ❌ Failed: ${err.message}`);
-        process.exitCode = 1;
-      }
-      console.log('');
-    }
+    if (targetAgent || isDetected) agents.push({ adapter, isDetected });
   }
 
-  if (installed === 0 && !targetAgent) {
-    console.log('⚠️  No CLI agents detected on this machine.');
+  for (const { adapter, isDetected } of agents) {
+    operation.step(adapter.description);
+    console.log(`⚡ ${adapter.description} ${isDetected ? '(detected)' : '(manual)'}`);
+    try {
+      adapter.setup(projectRoot, globalMode);
+      installed++;
+      operation.completeStep();
+      console.log(`  ✅ Tribunal Kit configured for ${adapter.description}`);
+    } catch (err) {
+      operation.failStep(err);
+      console.error(`  ❌ Failed: ${err.message}`);
+      process.exitCode = 1;
+    }
+    console.log('');
+  }
+
+  const isShown = endOperation(operation, {
+    installed,
+    failed: agents.length - installed,
+    targetAgent,
+    facts: {
+      Target: projectRoot,
+      Mode: globalMode ? 'Global' : 'Project',
+      Configured: installed,
+      Detected: detected,
+    },
+  });
+
+  if (isShown && installed === 0 && agents.length > 0) {
+    // All of them failed, and the panel says why.
+  } else if (installed === 0 && (isShown || !targetAgent)) {
+    if (!isShown) console.log('⚠️  No CLI agents detected on this machine.');
     console.log('');
     console.log('   Supported agents:');
     for (const [name, adapter] of Object.entries(ADAPTERS)) {
@@ -258,8 +306,10 @@ function main() {
     console.log('   Install one, then run this command again.');
     console.log('   Or specify manually: node bin/adapter-install.js claude-code');
   } else {
-    console.log('─────────────────────────────────────────────');
-    console.log(`✅ Configured ${installed} agent(s) (${detected} auto-detected)`);
+    if (!isShown) {
+      console.log('─────────────────────────────────────────────');
+      console.log(`✅ Configured ${installed} agent(s) (${detected} auto-detected)`);
+    }
     console.log('');
     console.log('   Next steps:');
     console.log('   1. Open your CLI agent normally');

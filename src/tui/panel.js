@@ -1,16 +1,31 @@
 'use strict';
 
 const {
-  RGB,
+  COLORS,
+  EMPHASIS,
   GLYPHS,
+  PANEL,
+  SPACING,
+  hasColor,
   color,
-  bold,
   dim,
+  paint,
   getColumns,
-  stripAnsi,
-  visibleWidth,
+  padText,
   sanitizeTerminal,
+  truncateText,
+  visibleWidth,
 } = require('./theme');
+
+const TAB = ' '.repeat(SPACING.tab);
+
+/** Text of one panel value. Colours are kept only when this terminal shows them. */
+function toPanelText(value, sanitize) {
+  if (value === null || value === undefined) return '';
+  const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  const safe = sanitize ? sanitizeTerminal(text, { keepStyle: hasColor }) : text;
+  return safe.replace(/\t/g, TAB);
+}
 
 /**
  * Render a bordered panel with an optional title and content.
@@ -19,7 +34,7 @@ const {
  * @param {string} title The title of the panel
  * @param {Array<string|object>} lines Array of strings/objects to render inside the panel
  * @param {object} [options]
- * @param {string} [options.accessory] Right-aligned text in the header
+ * @param {string} [options.accessory] Right-aligned header text, left out when space is short
  * @param {number} [options.width] Max width of the panel (defaults to terminal width or 100)
  * @param {number[]} [options.borderColor] RGB array for border color
  * @param {number[]} [options.titleColor] RGB array for title color
@@ -28,81 +43,46 @@ const {
  */
 function renderPanel(title, lines = [], options = {}) {
   const g = GLYPHS;
-  const cols = getColumns();
+  const sanitize = options.sanitize !== false;
 
-  // Responsive width calculation respecting narrow terminal environments
-  const width = Math.min(options.width || 100, Math.max(20, cols - 2));
-  const innerWidth = Math.max(16, width - 4);
+  const available = Math.max(PANEL.minWidth, getColumns() - SPACING.indent);
+  const width = Math.min(options.width || PANEL.maxWidth, available);
+  const innerWidth = Math.max(1, width - 2 * (1 + SPACING.padding));
 
-  const borderColor = options.borderColor || RGB.SLATE_700;
-  const topBorder = color(borderColor, g.boxTl + g.boxH.repeat(innerWidth + 2) + g.boxTr);
-  const bottomBorder = color(borderColor, g.boxBl + g.boxH.repeat(innerWidth + 2) + g.boxBr);
-  const divider = color(
-    borderColor,
-    (g.teeL || '├') + g.boxH.repeat(innerWidth + 2) + (g.teeR || '┤'),
-  );
-  const pipe = color(borderColor, g.boxV);
+  const indent = ' '.repeat(SPACING.indent);
+  const padding = ' '.repeat(SPACING.padding);
+  const border = text => color(options.borderColor || COLORS.border, text);
+  const rule = (left, right) =>
+    indent + border(left + g.boxH.repeat(innerWidth + 2 * SPACING.padding) + right);
+  const row = text => {
+    const content = padText(truncateText(text, innerWidth), innerWidth);
+    return indent + border(g.boxV) + padding + content + padding + border(g.boxV);
+  };
 
-  const out = [];
-
-  out.push(`  ${topBorder}`);
+  const out = [rule(g.boxTl, g.boxTr)];
 
   if (title) {
-    const titleColor = options.titleColor || RGB.WHITE;
-    const accessoryText = options.accessory ? String(options.accessory) : '';
-    const accessoryLen = accessoryText ? visibleWidth(accessoryText) : 0;
-
-    let displayTitle = String(title);
-    let titleLen = visibleWidth(displayTitle);
-
-    // Truncate title if it overflows the available header width
-    const maxTitleWidth = innerWidth - accessoryLen - 1;
-    if (titleLen > maxTitleWidth && maxTitleWidth > 4) {
-      displayTitle = stripAnsi(displayTitle).slice(0, maxTitleWidth - 3) + '...';
-      titleLen = visibleWidth(displayTitle);
+    const titleText = toPanelText(title, sanitize).replace(/\n/g, ' ');
+    let accessory = toPanelText(options.accessory, sanitize).replace(/\n/g, ' ');
+    let titleRoom = innerWidth - visibleWidth(accessory) - 1;
+    if (titleRoom < Math.min(visibleWidth(titleText), PANEL.minTitleWidth)) {
+      accessory = '';
+      titleRoom = innerWidth;
     }
 
-    const boldTitle = bold(color(titleColor, displayTitle));
-    const accessory = accessoryText ? dim(accessoryText) : '';
-    const spaceCount = Math.max(1, innerWidth - titleLen - accessoryLen);
-
-    out.push(`  ${pipe} ${boldTitle}${' '.repeat(spaceCount)}${accessory} ${pipe}`);
-    out.push(`  ${divider}`);
+    const style = { ...EMPHASIS.title, color: options.titleColor || EMPHASIS.title.color };
+    const heading = paint(style, truncateText(titleText, titleRoom));
+    const headingWidth = innerWidth - visibleWidth(accessory);
+    out.push(row(padText(heading, headingWidth) + (accessory && dim(accessory))));
+    out.push(rule(g.teeL, g.teeR));
   }
 
-  // Flatten and sanitize lines, splitting embedded newlines to preserve box geometry
-  const flattenedLines = [];
-  const rawList = Array.isArray(lines) ? lines : [lines];
-
-  for (const rawLine of rawList) {
-    if (rawLine === null || rawLine === undefined) {
-      flattenedLines.push('');
-    } else if (typeof rawLine === 'object') {
-      flattenedLines.push(JSON.stringify(rawLine));
-    } else {
-      const sanitized = options.sanitize !== false ? sanitizeTerminal(rawLine) : String(rawLine);
-      const splitLines = sanitized.split('\n');
-      for (const subLine of splitLines) {
-        flattenedLines.push(subLine);
-      }
-    }
+  // Embedded newlines become rows of their own, so that they cannot break the border.
+  for (const value of Array.isArray(lines) ? lines : [lines]) {
+    for (const line of toPanelText(value, sanitize).split('\n')) out.push(row(line));
   }
 
-  flattenedLines.forEach(line => {
-    let vLen = visibleWidth(line);
-    let displayLine = line;
-
-    if (vLen > innerWidth) {
-      // Clean truncation protecting border geometry
-      displayLine = stripAnsi(line).slice(0, Math.max(1, innerWidth - 3)) + '...';
-      vLen = visibleWidth(displayLine);
-    }
-
-    const padding = Math.max(0, innerWidth - vLen);
-    out.push(`  ${pipe} ${displayLine}${' '.repeat(padding)} ${pipe}`);
-  });
-
-  out.push(`  ${bottomBorder}`);
+  out.push(rule(g.boxBl, g.boxBr));
 
   if (options.returnLines) {
     return out;

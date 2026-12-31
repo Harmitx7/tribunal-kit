@@ -2,7 +2,7 @@
 name: plan-writing
 description: 'Use when executing, coordinating, planning, or reviewing plan writing agent workflows, cognitive loops, and architecture standards.'
 version: 6.0.0
-last-updated: 2026-09-29
+last-updated: 2026-12-31
 skills:
   - project-planner
   - brainstorming
@@ -77,7 +77,7 @@ Before reading, generating, or refactoring code in the `plan-writing` domain, in
 
 ## 1. The Implementation Plan Structure (ADR-Lite)
 
-Before altering multiple files or introducing a new system architecture, a rigid `implementation_plan.md` MUST be generated and approved.
+Before altering multiple files or introducing a new system architecture, a `docs/PLAN-{slug}.md` MUST be generated and approved. Its fields are defined in `.agent/rules/GEMINI_PLANNER.md`. The points below say how to fill them in.
 
 **Core Sections:**
 
@@ -88,7 +88,7 @@ Before altering multiple files or introducing a new system architecture, a rigid
    - `Consumes:` Exact function signatures and types it imports from prior tasks.
    - `Produces:` Exact function signatures and types it exports for subsequent tasks.
 4. **The Zero-Placeholder Invariant:**
-   Never write "TBD", "TODO", "implement later", "add validation", or "write tests for above". Every step must contain complete, exact code blocks and verification commands.
+   Never write "TBD", "TODO", "implement later", "add validation", or "write tests for above". Every step names the exact files, signatures and verification commands. The implementation itself is not part of the plan. An open point goes under Unresolved Questions.
 5. **Dependency Tree Execution Order:** (Cannot build frontend UI until backend API exists).
 6. **File Blueprint:** Exact files expected to be touched (`[NEW] src/api/user.ts`, `[MODIFY] src/db/schema.prisma`).
 7. **Verification Protocol:** Exactly how the agent/human will prove the task is completed successfully.
@@ -133,7 +133,7 @@ No plan survives first contact with the compiler. The plan must implicitly inclu
 
 ## 4. The `task.md` Execution Ledger
 
-Unlike the high-level `implementation_plan.md`, the `task.md` serves as the live, mutating execution state.
+Unlike the high-level `docs/PLAN-{slug}.md`, the `task.md` serves as the live, mutating execution state.
 
 ```markdown
 # Current Objective: Upgrade Authentication

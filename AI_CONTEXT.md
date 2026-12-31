@@ -7,7 +7,7 @@
 
 ## 1. What This Project Actually Is
 
-**Tribunal Kit** (`tribunal-kit`, version `9.5.0`) is the **operating system and governance layer for AI software engineering**.
+**Tribunal Kit** (`tribunal-kit`, version `9.5.1`) is the **operating system and governance layer for AI software engineering**.
 
 It was built because autonomous and semi-autonomous AI coding agents (such as Claude Code, Cursor, Windsurf, Copilot, Devin, and Aider) suffer from structural blind spots:
 
@@ -27,7 +27,7 @@ When verifying any claim or inspecting repository state, always inspect these ca
 
 | Area of Concern                     | Canonical File Path                                                                                                                                   | Why It Is Authoritative                                                  |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
-| **Package Identity & Dependencies** | [package.json](package.json)                                                     | Declares version 9.5.0, single runtime dep `zod`, scripts, and binaries. |
+| **Package Identity & Dependencies** | [package.json](package.json)                                                     | Declares version 9.5.1, runtime deps `zod` and `ws`, scripts, and binaries. |
 | **Rust Native Workspace**           | [crates/core/Cargo.toml](crates/core/Cargo.toml)                                 | Declares native core dependencies (`oxc_parser`, `tokio`, `clap`).       |
 | **CLI Dispatch Entry Point**        | [bin/wrapper.js](bin/wrapper.js)                                                 | Decides whether to route to native Rust core or Node.js runtime.         |
 | **JavaScript Command Router**       | [src/cli.js](src/cli.js)                                                         | Defines all 37 lazy-loaded subcommands and programmatic APIs.            |

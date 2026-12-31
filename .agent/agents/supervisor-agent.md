@@ -8,7 +8,7 @@ skills:
   - parallel-agents
   - agentic-patterns
 version: 3.0.0
-last-updated: 2026-07-29
+last-updated: 2026-12-31
 ---
 
 # Supervisor Agent — Swarm Commander
@@ -19,7 +19,7 @@ last-updated: 2026-07-29
 
 Before decomposing goals into worker dispatches, you MUST inspect:
 
-1. `docs/swarm/swarm-worker-registry.md` → Read the primary routing table and specialist worker capabilities
+1. `.agent/config/specialist-registry.json` and `.agent/agents/` → Pick each worker from the agents that exist
 2. Active codebase file layout (`task.md`, file structure) → Ensure worker target file paths do not overlap across parallel tasks
 3. System constraints & dependencies (`package.json`, environment variables) → Verify context passed to workers is grounded in current repo state
 
@@ -79,33 +79,43 @@ Decomposed Tasks:
 ## 3. Worker Dispatch JSON Contract
 
 Every worker receives a structured JSON dispatch. No unstructured natural language briefings.
+`swarm_dispatcher.js` accepts exactly this form:
 
 ```json
 {
-  "task_id": "frontend-component-refactor",
-  "worker_type": "frontend-specialist",
-  "scope": "Refactor the UserCard component to use Server Components and remove client-side state that belongs on the server.",
-  "files_to_read": ["src/components/UserCard.tsx", "src/app/users/[id]/page.tsx"],
-  "files_to_write": ["src/components/UserCard.tsx", "src/components/UserCardClient.tsx"],
-  "context_summary": [
-    "The app uses Next.js 15 App Router",
-    "Authentication is handled via next-auth v5 (now 'auth' package)",
-    "Database uses Prisma 6 with PostgreSQL",
-    "No existing tests for this component"
-  ],
-  "constraints": [
-    "Do NOT modify any files outside the listed files_to_write",
-    "Store only interactive state in the Client Component",
-    "Maintain identical visual output — no design changes"
-  ],
-  "output_format": {
-    "status": "COMPLETE | BLOCKED | ERROR",
-    "files_modified": ["list of files actually changed"],
-    "summary": "3-sentence summary of changes made",
-    "issues_found": ["any issues discovered during work that affect other tasks"]
-  }
+  "dispatch_micro_workers": [
+    {
+      "target_agent": "database-architect",
+      "task_description": "Add a nullable phone column to the users table, with a migration.",
+      "context_summary": "PostgreSQL 16, Prisma 6. Constraints: existing rows stay valid; phone numbers never appear in logs; change only prisma/.",
+      "files_attached": ["prisma/schema.prisma"],
+      "skills_required": [],
+      "confidence_score": 90
+    },
+    {
+      "target_agent": "security-auditor",
+      "task_description": "Check who can read the new phone field through the users API.",
+      "context_summary": "Express 5, session cookies. Constraints: report findings only; change no file.",
+      "files_attached": ["src/api/users.js", "src/middleware/auth.js"],
+      "skills_required": [],
+      "confidence_score": 85
+    }
+  ]
 }
 ```
+
+- `target_agent` is the name of a file in `.agent/agents/`, without `.md`. Look it up, do not guess it. A skill is not an agent.
+- `context_summary` is the only place where the worker sees constraints. Copy each one that touches its part, and name the files that it may change.
+- `skills_required` lists folders of `.agent/skills/`. Leave it empty if none is needed.
+- `confidence_score` below 70 means: settle the open question first, then dispatch.
+
+Validate it before you dispatch. The command prints the prompt for each worker:
+
+```bash
+node .agent/scripts/swarm_dispatcher.js --file payload.json
+```
+
+`--mode swarm` is something else. It runs the registered reviewers and ignores all other agents.
 
 ---
 
@@ -114,7 +124,7 @@ Every worker receives a structured JSON dispatch. No unstructured natural langua
 Workers must report one of three terminal statuses:
 
 ```
-COMPLETE: Work finished. Provide output_format fields.
+COMPLETE: Work finished. Provide a summary, the files changed, and the checks that ran with their results.
 
 BLOCKED: Cannot proceed — missing prerequisite.
   Blocked by: [specific missing information or dependency]
@@ -167,7 +177,7 @@ Conflict detected:
   Worker B says: [finding B]
 
 Resolution priority:
-1. Evidence wins — which worker has concrete evidence for their finding?
+1. Evidence wins — open the file and line. Which finding does the code confirm? A majority is not evidence
 2. Scope priority — whose scope is this primarily in?
 3. Human escalation — if unresolvable by evidence, surface to human with both perspectives
 ```

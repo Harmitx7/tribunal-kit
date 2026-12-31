@@ -131,6 +131,9 @@ class ControlledBrowserProxy {
         }
       }
 
+      // The browser can be gone by now, and then nobody waits for the answer.
+      if (res.destroyed) return;
+
       // 3. Pin Connection Directly to Safe Resolved IP (Zero Rebinding Window)
       const outgoingHeaders = { ...req.headers };
       outgoingHeaders.host = parsedUrl.host;
@@ -157,6 +160,11 @@ class ControlledBrowserProxy {
         }
       });
 
+      // Without this, an unfinished download would keep the process running.
+      res.on('close', () => {
+        if (!res.writableFinished) outboundReq.destroy();
+      });
+
       req.pipe(outboundReq);
     } catch (unexpected) {
       if (!res.headersSent) {
@@ -172,6 +180,14 @@ class ControlledBrowserProxy {
    * @param {Buffer} head
    */
   async handleHttpsConnect(req, clientSocket, head) {
+    // From the start, because the browser can go away during the name lookup. An error that
+    // nobody listens for would end the process.
+    let targetSocket = null;
+    clientSocket.on('error', () => {});
+    clientSocket.on('close', () => {
+      if (targetSocket) targetSocket.destroy();
+    });
+
     try {
       let hostname;
       let port = 443;
@@ -242,7 +258,8 @@ class ControlledBrowserProxy {
       }
 
       // 3. Connect Outbound Socket Directly to Verified IP
-      const targetSocket = net.connect({ host: safeIp, port }, () => {
+      if (clientSocket.destroyed) return;
+      targetSocket = net.connect({ host: safeIp, port }, () => {
         clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head && head.length > 0) {
           targetSocket.write(head);
@@ -254,16 +271,13 @@ class ControlledBrowserProxy {
       targetSocket.on('error', () => {
         clientSocket.destroy();
       });
-
-      clientSocket.on('error', () => {
-        targetSocket.destroy();
-      });
     } catch {
       this.rejectSocket(clientSocket, 500, 'Proxy internal error');
     }
   }
 
   sendBlockedResponse(res, statusCode, message) {
+    if (res.destroyed) return;
     res.writeHead(statusCode, {
       'Content-Type': 'text/plain; charset=utf-8',
       'X-Tribunal-Security': 'Blocked-Prohibited-Destination',

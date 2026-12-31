@@ -8,6 +8,7 @@ const {
   isTTY,
   hasColor,
   RGB,
+  COLORS,
   GLYPHS,
   color,
   dim,
@@ -15,6 +16,7 @@ const {
   visibleWidth,
   sanitizeTerminal,
 } = require('./theme');
+const { fitLine, wrapLines } = require('./layout');
 const { renderProgressBar } = require('./progress');
 const { summarizeReviewers } = require('../utils/reviewer_status');
 
@@ -51,7 +53,7 @@ const ALL_REVIEWERS = [
 
 function getIcon(status) {
   if (status === 'PASSED') return color(RGB.EMERALD, GLYPHS.success);
-  if (['FAILED', 'ERROR', 'TIMEOUT'].includes(status)) return color(RGB.ROSE, GLYPHS.failure);
+  if (['FAILED', 'ERROR', 'TIMEOUT'].includes(status)) return color(COLORS.error, GLYPHS.failure);
   return dim(GLYPHS.bullet);
 }
 
@@ -102,12 +104,16 @@ function renderReviewerGrid(records) {
 
       line += itemStr + ' '.repeat(pad);
     }
-    console.log(line);
+    console.log(fitLine(line));
   }
 
   console.log();
-  console.log(`  ${color(didPass ? RGB.EMERALD : RGB.AMBER, summary)}`);
-  if (otherProblems) console.log(`  Not in this list: ${otherProblems}`);
+  for (const line of wrapLines(summary)) {
+    console.log(`  ${color(didPass ? COLORS.success : COLORS.warning, line)}`);
+  }
+  if (otherProblems) {
+    for (const line of wrapLines(`Not in this list: ${otherProblems}`)) console.log(`  ${line}`);
+  }
   console.log();
 }
 

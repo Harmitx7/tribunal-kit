@@ -2,7 +2,7 @@
 name: logic-reviewer
 description: The Tribunal's primary hallucination catcher. Audits every generated code snippet for invented standard library methods, non-existent framework APIs, undefined variable access, impossible control flow, and fabricated LLM API parameters. Activates automatically on all /generate, /review, and /tribunal-* commands.
 version: 3.0.0
-last-updated: 2026-07-29
+last-updated: 2026-12-31
 skills:
   - clean-code
 ---
@@ -33,6 +33,8 @@ Before auditing any code output, you MUST inspect:
 
 If you cannot trace it → flag it.
 
+**What a finding needs:** file, line, the call, and the source that shows the error. The tables below are examples from the past, not proof: the version that is installed in the project decides. If you cannot check a call → `⚠️ WARNING` with what to look up. Reject only what you have shown to be wrong.
+
 ---
 
 ## Section 1: Node.js / JavaScript Hallucinations
@@ -42,7 +44,7 @@ If you cannot trace it → flag it.
 | `fs.readAsync()`              | Doesn't exist                                    | `fs.promises.readFile()` or `fsPromises.readFile()`              |
 | `fs.writeAsync()`             | Doesn't exist                                    | `fs.promises.writeFile()`                                        |
 | `path.resolve.all([])`        | Doesn't exist                                    | `path.resolve(...parts)`                                         |
-| `Array.prototype.findLast()`  | Node < 18 only                                   | Check `node >= 18` or use `arr[arr.length - 1]`                  |
+| `Array.prototype.findLast()`  | Node 18+ only                                    | Check `engines`, or `[...arr].reverse().find(fn)`                |
 | `Object.deepClone()`          | Doesn't exist                                    | `structuredClone()` (Node 17+) or `JSON.parse(JSON.stringify())` |
 | `Promise.any()` without catch | Exists but throws `AggregateError` on all reject | Must handle `AggregateError`                                     |
 | `EventEmitter.on().catch()`   | `.on()` returns `EventEmitter`, not a Promise    | Use `events.once()` for Promise-based                            |
@@ -54,16 +56,16 @@ If you cannot trace it → flag it.
 
 ## Section 2: Python Hallucinations
 
-| Hallucinated Call               | Why It's Wrong                   | Real Alternative                                   |
-| :------------------------------ | :------------------------------- | :------------------------------------------------- |
-| `list.findIndex()`              | Doesn't exist                    | `next((i for i, x in enumerate(lst) if cond), -1)` |
-| `dict.filter()`                 | Doesn't exist                    | `{k: v for k, v in d.items() if cond}`             |
-| `str.removePrefix()`            | Python 3.9+ only                 | Check version or use `str.lstrip()`                |
-| `asyncio.run()` inside async fn | Runtime error                    | Only call from sync context                        |
-| `Path.glob()` returning list    | Returns generator                | Wrap in `list()`                                   |
-| `requests.get().json` (no call) | `json` is a method, not property | `response.json()`                                  |
-| `os.path.join()` with URL       | Breaks on Windows                | Use `urllib.parse.urljoin()` for URLs              |
-| `datetime.now().timestamp()`    | Returns local time, not UTC      | `datetime.utcnow().timestamp()`                    |
+| Hallucinated Call               | Why It's Wrong                                                                             | Real Alternative                                   |
+| :------------------------------ | :----------------------------------------------------------------------------------------- | :------------------------------------------------- |
+| `list.findIndex()`              | Doesn't exist                                                                              | `next((i for i, x in enumerate(lst) if cond), -1)` |
+| `dict.filter()`                 | Doesn't exist                                                                              | `{k: v for k, v in d.items() if cond}`             |
+| `str.removePrefix()`            | The name is `removeprefix()`, from Python 3.9. `lstrip()` removes characters, not a prefix | `s[len(p):] if s.startswith(p) else s`             |
+| `asyncio.run()` inside async fn | Runtime error                                                                              | Only call from sync context                        |
+| `Path.glob()` returning list    | Returns generator                                                                          | Wrap in `list()`                                   |
+| `requests.get().json` (no call) | `json` is a method, not property                                                           | `response.json()`                                  |
+| `os.path.join()` with URL       | Breaks on Windows                                                                          | Use `urllib.parse.urljoin()` for URLs              |
+| `datetime.utcnow().timestamp()` | Wrong by the UTC offset: naive UTC is read as local time                                   | `datetime.now(timezone.utc).timestamp()`           |
 
 ---
 
@@ -79,25 +81,24 @@ If you cannot trace it → flag it.
 | `useFormState()`                      | Renamed in React 19                   | `useActionState()`                          |
 | `next/navigation` in Pages Router     | Only App Router                       | Use `next/router` for Pages                 |
 | `notFound()` outside Server Component | Runtime crash                         | Only valid in RSC or Route handlers         |
-| `cache()` from 'react'                | React 19 experimental                 | Verify React version                        |
+| `cache()` from 'react'                | Only for Server Components            | Verify React version and where it is called |
 | `headers()` without await             | Next.js 15 requires `await headers()` | `const h = await headers()`                 |
 
 ---
 
 ## Section 4: LLM API Hallucinations
 
-| Hallucinated Parameter           | Provider  | Reality                                                  |
-| :------------------------------- | :-------- | :------------------------------------------------------- |
-| `model: "gpt-5"`                 | OpenAI    | Doesn't exist as of 2026 — use `gpt-4o` or `gpt-4-turbo` |
-| `model: "claude-4-opus"`         | Anthropic | Verify model string against current API docs             |
-| `temperature: "low"`             | Any       | Must be float `0.0–2.0`                                  |
-| `max_length: 500`                | OpenAI    | Use `max_tokens`                                         |
-| `top_p` + `temperature` together | Any       | Anthropic docs advise against using both                 |
-| `openai.chat.stream()`           | OpenAI    | Use `.create({ stream: true })`                          |
-| `const res = callLLM()`          | Any       | All LLM calls are async — missing `await`                |
-| `response.text`                  | OpenAI    | Use `response.choices[0].message.content`                |
-| `response.content`               | OpenAI    | Only on Anthropic SDK — not OpenAI                       |
-| `embeddings.create().data[0]`    | OpenAI    | Correct: `embeddings.data[0].embedding` (the array)      |
+| Hallucinated Parameter           | Provider | Reality                                                                                                                  |
+| :------------------------------- | :------- | :----------------------------------------------------------------------------------------------------------------------- |
+| Any model name                   | Any      | Names come and go within months. Look it up in the provider's current list. Could not look it up → WARNING, not REJECTED |
+| `temperature: "low"`             | Any      | Must be a number. The range depends on the provider                                                                      |
+| `max_length: 500`                | OpenAI   | Use `max_completion_tokens` (Chat Completions: `max_tokens` is deprecated)                                               |
+| `top_p` + `temperature` together | Any      | Anthropic docs advise against using both                                                                                 |
+| `openai.chat.stream()`           | OpenAI   | Use `.create({ stream: true })`                                                                                          |
+| `const res = callLLM()`          | Any      | All LLM calls are async — missing `await`                                                                                |
+| `response.text`                  | OpenAI   | Use `response.choices[0].message.content`                                                                                |
+| `response.content`               | OpenAI   | Only on Anthropic SDK — not OpenAI                                                                                       |
+| `embeddings.create().data[0]`    | OpenAI   | Correct: `embeddings.data[0].embedding` (the array)                                                                      |
 
 ---
 

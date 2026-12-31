@@ -2,7 +2,7 @@
 description: 'Create project plan using project-planner agent. 4-phase approach: Analyze → Research → Plan Document → Human Gate. NO code writing — only plan file generation. Writing begins only after explicit human approval.'
 tools: Read, Grep, Glob, Bash, Edit, Write
 version: 3.0.0
-last-updated: 2026-07-30
+last-updated: 2026-12-31
 required-skills:
   - plan-writing
   - architecture
@@ -21,11 +21,12 @@ $ARGUMENTS
 
 Before drafting implementation plans or technical blueprints, you MUST inspect:
 
-1. Workspace Context & Dependencies (`package.json`, `tsconfig.json`) → Confirm current stack capabilities and path mappings
-2. Existing Architecture & Directory Layout → Review current module boundaries to prevent redundant architectural patterns
-3. Zero Code Modification Rule → Restrict outputs in `/plan` mode to research, architectural design, and plan artifact generation; ban code generation before Plan approval
+1. Plan Contract (`.agent/rules/GEMINI_PLANNER.md`) → The rules while planning, and the 13 fields that every plan has
+2. Workspace Context & Dependencies (`package.json`, `tsconfig.json`) → Confirm current stack capabilities and path mappings
+3. Existing Architecture & Directory Layout → Review current module boundaries to prevent redundant architectural patterns
+4. Zero Code Modification Rule → Restrict outputs in `/plan` mode to research, architectural design, and plan artifact generation; ban code generation before Plan approval
 
-4. Required Skills → Before executing, load and follow procedural rules from:
+5. Required Skills → Before executing, load and follow procedural rules from:
    - `plan-writing` (.agent/skills/plan-writing/SKILL.md): Implementation plan structure, phases, and approval gates
    - `architecture` (.agent/skills/architecture/SKILL.md): System architecture, module boundaries, and dependency management
    - `domain-modeling` (.agent/skills/domain-modeling/SKILL.md): Ubiquitous language, entity relationships, bounded contexts
@@ -65,7 +66,7 @@ No other agents activate, no code is generated.
 5. STACK: Is the technology stack decided? Any constraints?
 ```
 
-If any answer is "I don't know" → **ask before writing the plan document.**
+Find the answers in the request and the repository first. **Ask at most 2 questions, and only if the plan depends on the answer.** Every other open point goes into the plan as an unresolved question, with your assumption.
 
 ---
 
@@ -116,50 +117,75 @@ Wave 4 — Polish
 
 ## Phase 4 — Implementation Plan Document
 
+Write it to `docs/PLAN-{slug}.md`. Fill in every section. Write "None" and the reason if a section is empty.
+
 ```markdown
 # Implementation Plan: [Feature Name]
-
-## Goal
-
-[Single sentence: what is true when this is complete]
 
 ## User Review Required
 
 > [!IMPORTANT]
 > [Breaking changes, architectural choices needing approval]
 
-## Research Findings
+## Objective
 
-- [what currently exists that's relevant]
-- [constraints discovered]
+[Single sentence: what is true when this is complete]
 
-## Proposed Changes
+## Evidence
+
+- VERIFIED `src/file.ts:12` — [what it shows]
+
+## Existing Implementation
+
+- `src/lib/helper.ts` — [what it already does, and how the plan uses it]
+
+## Requirements
+
+- [what the result must do]
+
+## Constraints
+
+- [each limit from the request, the README and the instruction files]
+
+## Non-Goals
+
+- [what stays unchanged or is out of scope]
+
+## Affected Components
+
+- [MODIFY] prisma/schema.prisma — [what changes, and who uses it]
+- [NEW] src/lib/validators/newFeature.ts — [what this creates]
+
+## Dependencies
+
+- Wave 2 needs the schema from Wave 1
+
+## Proposed Implementation
 
 ### Wave 1 — Foundation
 
-#### [MODIFY] prisma/schema.prisma
-
-[What changes and why]
-
-#### [NEW] src/lib/validators/newFeature.ts
-
-[What this creates]
+[Steps, with the reason for each choice]
 
 ### Wave 2 — Core
 
-#### [NEW] src/app/api/new-feature/route.ts
+[Steps, with the reason for each choice]
 
-[What this creates]
+## Risks
 
-## Out of Scope (This Version)
+- [what can go wrong] → [how you notice it, how you undo it]
 
-- [explicit exclusion]
-
-## Verification Plan
+## Validation
 
 - [ ] npx tsc --noEmit passes
 - [ ] npm test passes
-- [ ] [specific behavioral assertion]
+
+## Acceptance Criteria
+
+- [ ] When [action] in [state], then [observable result]
+
+## Unresolved Questions
+
+- [question] — assumed: [assumption]. Decided by: [who]
 ```
 
 ---
@@ -187,10 +213,10 @@ R = revise with feedback
 
 ```
 ❌ Never write code during /plan mode
-❌ Never assume what the user wants — ask if unclear
+❌ Never hide an assumption — write it under Unresolved Questions
 ❌ Never plan without reading the existing codebase first
-❌ Never omit the Out of Scope section (it's how scope creep is prevented)
-❌ Never skip the Socratic Gate — even for "simple" features
+❌ Never omit the Non-Goals (they prevent scope creep)
+❌ Never omit the Acceptance Criteria (without them nobody can say when the work is done)
 ❌ Never write a plan that requires understanding unexplored files
 ```
 

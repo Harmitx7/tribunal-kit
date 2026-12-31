@@ -348,7 +348,7 @@ function cmdInit(spec, startDir = process.cwd()) {
     `  ${DIM}2.${RESET} Add each feature with: ${CYAN}add-feature "category" "description" "step1" "step2" ...${RESET}`,
   );
   console.log(
-    `  ${DIM}3.${RESET} Make an initial git commit: ${CYAN}git commit -m "marathon: initial scaffold"${RESET}`,
+    `  ${DIM}3.${RESET} If the user approved commits: ${CYAN}git commit -m "marathon: initial scaffold"${RESET}`,
   );
   console.log(`  ${DIM}4.${RESET} Start the first session: ${CYAN}session-start${RESET}`);
   console.log();
@@ -840,7 +840,9 @@ function cmdSessionStart(startDir = process.cwd()) {
   );
   console.log(`    ${DIM}2.${RESET} Smoke test the app to verify it's not broken`);
   console.log(`    ${DIM}3.${RESET} Implement the next feature shown above`);
-  console.log(`    ${DIM}4.${RESET} Test, mark as passing, commit, then pick next feature`);
+  console.log(
+    `    ${DIM}4.${RESET} Test, mark as passing, commit if the user approved it, then pick next feature`,
+  );
   console.log();
 }
 

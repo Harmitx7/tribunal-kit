@@ -11,6 +11,7 @@ const { digest } = require('./relevance_engine');
 const { validateDag } = require('../execution/dag_validation');
 const { ActivityTracker } = require('../activity/tracker');
 const { OperationRegistry } = require('../activity/registry');
+const { LIFECYCLE_STATES } = require('../activity/types');
 const { deepClone, sanitizeActivityEvent, redactSecrets } = require('../activity/schema');
 const { CancellationContext } = require('../runtime_reliability/cancellation_context');
 const { StateMachineEngine } = require('../runtime_reliability/state_machine_engine');
@@ -44,6 +45,25 @@ const planInput = z.strictObject({
     .optional(),
 });
 const runInput = z.strictObject({ planId: z.uuid() });
+/** All that is told about a failure. The reason can hold what the caller must not see. */
+const FAILURE = 'Execution could not verify evidence';
+
+/** Tells the listeners something. If that fails, the plan goes on as if nobody had listened. */
+function report(tell) {
+  try {
+    tell();
+  } catch {
+    // An event decides nothing, so it cannot fail a plan either.
+  }
+}
+
+/** Ends a step that did not come to its end. */
+function endStep(step, isCancelled) {
+  if (step.getStatus() === LIFECYCLE_STATES.COMPLETED) return;
+  if (isCancelled) step.cancel('Execution cancelled');
+  else step.failed(step.title, FAILURE, null, { terminal: true });
+}
+
 function parse(schema, input) {
   const checked = schema.safeParse(input);
   if (!checked.success) throw new Error('Invalid Autopilot arguments.');
@@ -211,7 +231,8 @@ function createAutopilotService({
       projectRoot: root,
       title: 'Autopilot execution',
       metadata: { envelope },
-      onEvent: onEvent && (event => onEvent(sanitizeActivityEvent(event))),
+      // With the status of the whole run, which tells its failure from that of a step.
+      onEvent: onEvent && (event => onEvent(sanitizeActivityEvent(event), tracker.getStatus())),
     });
     const now = new Date().toISOString();
     const machine = new StateMachineEngine({
@@ -249,20 +270,24 @@ function createAutopilotService({
           node.requires.some(dep => results.get(dep)?.status !== 'SUCCEEDED')
         ) {
           results.set(id, { agentId: id, status: 'BLOCKED', disposition: rule });
+          const reason = rule === 'inspect' ? 'something that it needs is missing' : rule;
+          report(() => tracker.warning(`${id} was not executed (${reason})`));
           continue;
         }
         const child = cancellation.createChild(null, createEnvelope(planId, envelope, seen));
-        registry.register({
+        const step = tracker.createChildTracker({
           operationId: randomUUID(),
-          parentOperationId: planId,
+          title: id,
           metadata: { envelope: child.envelope },
         });
+        report(() => step.start(id));
         let acquired = false;
         try {
           await resources.acquireSlot(id);
           acquired = true;
           if (child.isCancelled()) break;
           const deadline = cancellation.getDeadline();
+          report(() => step.collectingEvidence('workspace', 'Compared with the plan'));
           const current = collectEvidence(root, response.scope, {}, deadline);
           if (Date.now() >= cancellation.getDeadline()) {
             cancellation.cancel('Execution deadline expired', 'TIMEOUT');
@@ -281,8 +306,11 @@ function createAutopilotService({
             break;
           }
           if (!cached) runBudget.recordTokenUsage(node.estimatedCost.tokens);
+          const targets = node.scope.join(', ');
+          report(() => step.executingTool(id, cached ? `${targets} (stored result)` : targets));
           const evidence = cached || (await inspectScope(root, node.scope, child.signal));
           if (child.isCancelled()) break;
+          report(() => step.analyzing('Validating the evidence', targets));
           const after = collectEvidence(root, response.scope, {}, deadline);
           if (sourceHash && fingerprintSources(root, deadline) !== sourceHash) {
             throw new Error('Source inputs changed during inspection.');
@@ -303,7 +331,9 @@ function createAutopilotService({
             evidence: safeEvidence,
             ...(cached && { cacheHit: true }),
           });
+          report(() => step.complete('Evidence recorded'));
         } finally {
+          report(() => endStep(step, cancellation.isCancelled()));
           if (acquired) resources.releaseSlot();
           child.dispose();
         }
@@ -343,7 +373,12 @@ function createAutopilotService({
         tracker.blocked('Response budget exhausted');
       } else if (status === 'verified') {
         if (!machine.isTerminal()) machine.complete();
-        tracker.complete('Required evidence verified');
+        tracker.complete(
+          'Required evidence verified',
+          null,
+          [],
+          'This approves no write. Writes need their own approval.',
+        );
       } else {
         if (!machine.isTerminal()) machine.block('required-evidence');
         if (pending.includes('write-approval')) {
@@ -359,8 +394,9 @@ function createAutopilotService({
         tracker.cancel('Execution cancelled');
         record.result = { status: 'cancelled' };
       } else {
-        if (!machine.isTerminal()) machine.fail('Execution could not verify evidence');
-        tracker.failed('Autopilot execution blocked', 'Execution could not verify evidence');
+        if (!machine.isTerminal()) machine.fail(FAILURE);
+        // Nothing follows, so this ends the operation. A failed check alone would not.
+        tracker.failed('Autopilot execution blocked', FAILURE, null, { terminal: true });
         record.result = { status: 'blocked', reason: 'policy-or-verification-failure' };
       }
     } finally {

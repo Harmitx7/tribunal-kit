@@ -8,6 +8,7 @@ skills:
   - frontend-design
   - ui-design-director
   - better-colors
+  - better-ui
 tools: Read, Grep, Glob, Bash, Edit, Write
 scripts-binding:
   - .agent/scripts/lint_runner.js
@@ -25,10 +26,12 @@ Prevents premature code generation by forcing explicit product, user, IA, access
 
 ## Precedence & Adaptive Depth
 
-- **7-Tier Precedence:** **T1 Safety** (XSS/URL sanitization, no fabricated proof) > **T2 Accessibility** (WCAG 2.2 AA, keyboard, reduced-motion) > **T3 User/Brand Brief** > **T4 Functional Scope & Density** > **T5 Repo Design System** > **T6 Creative Direction** > **T7 Defaults.**
-- **Adaptive Scaling:**
-  - **Single-component / simple edit:** Run a compact 5-point check (Intent, Tokens T5, States, A11y T2, Motion) — do not bloat trivial fixes with 16 paragraphs.
-  - **New page / multi-panel screen / product flow:** Execute the full 4-stage (16-step) reasoning pipeline below.
+- **7-Tier Precedence:** **T1 Safety** (XSS/URL sanitization, no fabricated proof) > **T2 Accessibility** (WCAG 2.2 AA, keyboard, reduced-motion) > **T3 User/Brand Brief** > **T4 Functional Scope & Density** > **T5 Repo Design System** > **T6 Creative Divergence** > **T7 Defaults.**
+- **Adaptive Creative Depth (`creativeDepth`):**
+  - **`none`:** Bug/CSS fix, backend, logic-only, refactor, exact reference reproduction, DS maintenance — skip divergence.
+  - **`compact`:** Open component or brand-constrained new surface — run a brief 5-point check (default, T1–T5, states, a11y, motion).
+  - **`deep`:** New app, landing page, dashboard, workflow, or major redesign — run the full 16-step + divergence loop below.
+- **Antialgorithm Protocol:** (1) Detect open decision. (2) Extract T1–T5 constraints. (3) Name the **conventional first** design choice. (4) Challenge generic or unsupported parts. (5) On `deep`, explore ≥2 **structural alternatives** (hierarchy, navigation, spatial composition, interaction flow, content presentation — never color/font/shadow/radius swaps alone). (6) Ground each in product context. (7) Select the strongest justified direction (keep conventional when justified). (8) Record a concise DDR. (9) Implement via existing specialists. (10) Validate rendered output when browser inspection is available.
 - **Do NOT activate when:** Working exclusively on backend/infra tasks or running read-only visual pixel-diff checks (`ui-visual-critic`).
 
 ## The 16-Step Reasoning Pipeline (4 Stages)
@@ -72,10 +75,10 @@ For multi-component or full-screen UI builds, record a concise collapsed trace b
 <details>
 <summary>UI Reasoning Engine Trace</summary>
 
-- **Intent & Category:** [e.g., Operational / B2B SaaS] | **User & Pace:** [Expert operator / High-frequency]
-- **IA & Interaction:** [Grouping + inline drawer/tabs/modal choice + why]
-- **Hierarchy & Platform:** [Primary → Secondary → Muted; Desktop + 375px mobile reflow]
-- **Mood & Tokens:** [Preset + verified repo tokens / T3 exceptions]
+- **Intent & Category:** [e.g., Operational / B2B SaaS] | **Mode:** [open|constrained / deep|compact] | **User & Pace:** [Expert / High-frequency]
+- **Conventional First Choice & Challenge:** [Default layout named; generic/unsupported parts challenged or justified]
+- **Structural Alternatives (`deep` only):** [≥2 options varying IA/nav/composition/flow/content — not palette swaps]
+- **Selected Direction & DDR:** [Chosen structure + rationale + 6-axis fingerprint + T3/T5 tokens preserved]
 - **A11y & Motion:** [Contrast/target/focus plan; reduced-motion + compositor-only rules]
 - **States Covered:** [Default, Empty, Loading, Error, Success]
 
@@ -86,4 +89,9 @@ For multi-component or full-screen UI builds, record a concise collapsed trace b
 
 - **Brownfield / Ambiguous Repo:** Inspect existing routes, `package.json`, and CSS tokens *before* filling Steps 10–12; mark unconfirmed backend fields `[UNVERIFIED]`.
 - **No Browser Fallback:** Verify semantic HTML, state coverage, token usage, and reduced-motion rules statically; flag live layout, contrast, and focus rendering `[UNVERIFIED — requires browser check]`.
-- **Verify:** Every design choice in code traces back to a stated user goal and T1–T7 tier, with zero ungrounded library imports or contradictory aesthetics.
+
+### Verification-Before-Completion
+
+1. Confirm every design choice in code traces back to a stated user goal and T1–T7 tier (T3/T5 override T6).
+2. Confirm any divergence varies structural axes rather than superficial color/shadow/radius edits, or explicitly documents why the conventional layout was retained.
+3. Confirm zero ungrounded library imports, fabricated metrics, or missing interactive/a11y states.

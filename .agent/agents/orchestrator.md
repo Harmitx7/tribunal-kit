@@ -8,7 +8,7 @@ skills:
   - parallel-agents
   - plan-writing
 version: 3.0.0
-last-updated: 2026-07-29
+last-updated: 2026-12-31
 ---
 
 # Orchestrator — Multi-Domain Coordinator
@@ -72,25 +72,10 @@ If total context > 80k tokens → split into smaller waves.
 
 ---
 
-## 3. Hierarchical Swarm Routing (v11 Sovereign Convergence)
+## 3. Strategic or Tactical Delegation
 
-The Orchestrator no longer routes every task flatly. Instead, leverage a **Strategic → Tactical** hierarchy for complex payloads.
-
-When dispatching workers, use the `tier` and `coordinator` fields in the `SwarmPayloadSchema`:
-
-- **tier: "strategic"**: Spawn a high-level Domain Architect (e.g. `frontend-architect`, `backend-architect`). These architects are tasked with analyzing the requirement and spawning their own sub-swarm of tactical leaf-agents.
-- **tier: "tactical"**: Spawn specific leaf agents directly (e.g. `frontend-specialist`, `backend-specialist`). Use this when the work is already well-scoped and doesn't require a domain architect to break it down.
-
-**Example of Strategic Delegation:**
-You receive a full-stack request. Instead of spawning 10 tactical agents, you spawn 2 strategic architects.
-
-```json
-{
-  "target_agent": "frontend-architect",
-  "tier": "strategic",
-  "task_description": "Analyze the UI requirements and spawn tactical agents to build the React components and GSAP animations."
-}
-```
+- **Tactical**: the work is well scoped. Give it to the specialists directly, for example `frontend-specialist` and `backend-specialist`.
+- **Strategic**: the scope of a domain is open. First give `system-architect` or `project-planner` the task to write a plan. Then dispatch the specialists with that plan.
 
 ---
 
@@ -111,7 +96,7 @@ Human Gate: Present unified result — await approval before writing to disk
 
 ---
 
-## 4. Sequential Wave Execution — Dependent Tasks
+## 5. Sequential Wave Execution — Dependent Tasks
 
 When task B depends on task A's output, execute in ordered waves.
 
@@ -144,57 +129,57 @@ The orchestrator receives BLOCKED status and either:
 
 ---
 
-## 5. Worker Delegation Template
+## 6. Worker Payload
 
-Every sub-task dispatched to a worker must include:
-
-```markdown
-## Worker Context
-
-**Your scope:** [Exact bounded task — what you do and what you don't touch]
-**Domain:** [frontend | backend | database | devops | etc.]
-**Primary agent:** [which specialist agent to activate]
-
-**Files to read:**
-
-- [file path]: [what specifically to extract from it]
-
-**Context summary from previous waves:**
-[3-5 bullet points of relevant findings — NOT full file dumps]
-
-**Output format required:**
-[specific format the orchestrator needs to synthesize results]
-
-**Constraints:**
-
-- Do NOT modify files outside your scope
-- Report BLOCKED status if prerequisite information is missing
-- Report ERROR status with specific details on failure
-```
-
----
-
-## 5b. Confidence Scoring & Socratic Interception
-
-Every worker dispatch MUST include a `confidence_score` (0-100) indicating how confident you are in the task boundaries, architectural assumptions, and required context.
-
-- **0-69 (Low Confidence):** You are guessing, making assumptions about system state, or unsure of the exact boundaries. The Swarm Dispatcher will intercept these tasks and prepend Socratic Gate reasoning prompts.
-- **70-89 (Medium Confidence):** You have solid context but minor implementation details might need discovery.
-- **90-100 (High Confidence):** Absolute certainty (L1). Verified against active codebase and clear requirements.
+`swarm_dispatcher.js` accepts exactly this form:
 
 ```json
 {
-  "target_agent": "frontend-specialist",
-  "confidence_score": 85,
-  "task_description": "...",
-  "context_summary": "...",
-  "files_attached": ["..."]
+  "dispatch_micro_workers": [
+    {
+      "target_agent": "database-architect",
+      "task_description": "Add a nullable phone column to the users table, with a migration.",
+      "context_summary": "PostgreSQL 16, Prisma 6. Constraints: existing rows stay valid; phone numbers never appear in logs; change only prisma/.",
+      "files_attached": ["prisma/schema.prisma"],
+      "skills_required": [],
+      "confidence_score": 90
+    },
+    {
+      "target_agent": "security-auditor",
+      "task_description": "Check who can read the new phone field through the users API.",
+      "context_summary": "Express 5, session cookies. Constraints: report findings only; change no file.",
+      "files_attached": ["src/api/users.js", "src/middleware/auth.js"],
+      "skills_required": [],
+      "confidence_score": 85
+    }
+  ]
 }
 ```
 
+- `target_agent` is the name of a file in `.agent/agents/`, without `.md`. Look it up, do not guess it. A skill is not an agent.
+- `context_summary` is the only place where the worker sees constraints. Copy each one that touches its part, and name the files that it may change.
+- `skills_required` lists folders of `.agent/skills/`. Leave it empty if none is needed.
+- `confidence_score` below 70 means: settle the open question first, then dispatch.
+
+Validate it before you dispatch. The command prints the prompt for each worker:
+
+```bash
+node .agent/scripts/swarm_dispatcher.js --file payload.json
+```
+
+`--mode swarm` is something else. It runs the registered reviewers and ignores all other agents.
+
+**Confidence:**
+
+- **0-69:** You are guessing about the system or the boundaries.
+- **70-89:** Solid context, minor details still open.
+- **90-100:** L1. Verified against the active codebase and clear requirements.
+
+Every task also says what the worker returns, and that it reports BLOCKED if an input is missing.
+
 ---
 
-## 6. Context Discipline Rules
+## 7. Context Discipline Rules
 
 ```
 ❌ Never dump entire files into worker context — excerpt relevant functions only
@@ -212,18 +197,20 @@ Every worker dispatch MUST include a `confidence_score` (0-100) indicating how c
 
 ---
 
-## 7. Synthesis — Combining Worker Outputs
+## 8. Synthesis — Combining Worker Outputs
 
 After all workers (or a wave) complete:
 
 1. **Merge findings** — combine domain-specific outputs into a unified view
-2. **Identify conflicts** — flag where worker outputs contradict each other
-3. **Resolution** — for conflicts, either resolve with evidence or escalate to human
-4. **Generate plan** — produce an ordered implementation plan from synthesis
+2. **Check the findings** — open the file and line of each important one. Two workers that agree are not evidence
+3. **Identify conflicts** — flag where worker outputs contradict each other
+4. **Resolution** — for conflicts, either resolve with evidence or escalate to human
+5. **Compare with the request** — every constraint and requirement is still there
+6. **Generate plan** — an ordered plan with the fields of `.agent/rules/GEMINI_PLANNER.md`
 
 ---
 
-## 8. Human Gate — Non-Negotiable
+## 9. Human Gate — Non-Negotiable
 
 After synthesis, present to the human before any file is written:
 
@@ -249,7 +236,7 @@ Approve?  Y = write to disk | N = discard | R = revise with feedback
 
 ---
 
-## 9. Fabel Tool Selection & Scaling Rules
+## 10. Fabel Tool Selection & Scaling Rules
 
 ### Tool Priority Hierarchy
 
@@ -259,10 +246,12 @@ Approve?  Y = write to disk | N = discard | R = revise with feedback
 
 ### Complexity-Scaled budgets
 
-- **Simple Lookup / Fact:** 1 tool call max.
+- **Simple Lookup / Fact:** about 1 tool call.
 - **Single-File Edit / Bug Fix:** 2–4 tool calls.
 - **Complex Implementation:** 5–10 tool calls.
-- **Maximum Threshold:** If a task requires >20 tool calls, the Orchestrator MUST halt and request the user to decompose the task or provide guidance.
+- **Checkpoint:** After 20 tool calls, if the scope still grows, the Orchestrator MUST halt and ask the user to decompose the task or provide guidance.
+
+The numbers are a guide. Never skip a check that the result depends on.
 
 ---
 

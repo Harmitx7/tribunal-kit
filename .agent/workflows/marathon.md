@@ -2,7 +2,7 @@
 description: Long-running agent harness for multi-session projects. Decomposes specs into atomic features tracked in JSON, ensures clean handoffs between sessions, and provides structured progress tracking. Based on Anthropic's long-running agent patterns.
 tools: Read, Grep, Glob, Bash, Edit, Write
 version: 3.0.0
-last-updated: 2026-07-30
+last-updated: 2026-12-31
 required-skills:
   - harness-protocol
   - agent-organizer
@@ -24,7 +24,7 @@ Before initiating or resuming a multi-session marathon harness, you MUST inspect
 
 1. Marathon State Ledger (`progress.json`, `feature_list.json`) → Verify current session index, completed features, and active task
 2. Session Continuity Manager (`.agent/scripts/session_manager.js`) → Verify state snapshot before context truncation
-3. Atomic Feature Handoff Protocol → Ensure each session completes exactly ONE atomic feature, runs `verify_all.js`, and commits state before handoff
+3. Atomic Feature Handoff Protocol → Ensure each session completes exactly ONE atomic feature, runs `verify_all.js`, and records its state before handoff. Commits need the user's approval
 
 4. Required Skills → Before executing, load and follow procedural rules from:
    - `harness-protocol` (.agent/skills/harness-protocol/SKILL.md): Marathon long-running agent harness rules and handoff protocols
@@ -79,8 +79,14 @@ This phase runs the **Initializer Agent** pattern — a specialized first sessio
    ```
 4. **Scaffold the project** — Create initial files, install dependencies
 5. **Create init.sh** — Write a bootstrap script that starts the dev environment
-6. **Initial git commit:** `git commit -m "marathon: initial scaffold for [spec]"`
-7. **Human Gate:** User reviews the feature list before proceeding
+6. **Human Gate:** User reviews the feature list before proceeding. In the same step, ask whether the marathon may commit, and on which branch. Record the answer:
+   ```bash
+   node .agent/scripts/marathon_harness.js log "Commits: approved on branch marathon/build-x"
+   ```
+7. **Initial commit, only if approved:** `git commit -m "marathon: initial scaffold for [spec]"`
+
+> [!IMPORTANT]
+> `/marathon` alone is no permission to commit. If the log of the session start shows no approval, ask before the first commit of that session. Without approval, leave the changes in the working tree and list the files in the log. Never push.
 
 ### Feature JSON Format
 
@@ -160,7 +166,7 @@ Work on exactly **one feature at a time**. This incremental approach prevents th
    ```bash
    node .agent/scripts/marathon_harness.js mark <id> pass
    ```
-5. **Git commit** with a descriptive message:
+5. **Commit, only if approved,** with a descriptive message:
    ```bash
    git commit -m "marathon: implement feature #13 — dark mode toggle"
    ```
@@ -199,7 +205,7 @@ Every session MUST leave the codebase in a clean, merge-ready state.
    node .agent/scripts/marathon_harness.js session-end "Implemented dark mode, user settings page, and notification bell"
    ```
 
-3. **Final git commit:**
+3. **Final commit, only if approved:**
 
    ```bash
    git commit -m "marathon: session N complete, 15/47 features passing"

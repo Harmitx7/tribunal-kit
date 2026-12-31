@@ -57,7 +57,7 @@
       "ui-multilingual-typography",
       "ui-technical-illustration-engineer"
     ],
-    "missingVBC": 153,
+    "missingVBC": 152,
     "missingEvidenceStd": 246,
     "missingEdgeCases": 115,
     "missingChecklist": 215,
@@ -10596,7 +10596,7 @@
     "ui-design-director": {
       "name": "ui-design-director",
       "domain": "ui-design-engineering",
-      "lineCount": 106,
+      "lineCount": 108,
       "purpose": "Formulates bespoke art direction, visual theme presets, and authoritative Design Decision Records (DDR) prior to frontend implementation. Translates product category, user persona, and brand attributes into structured OKLCH palettes, spatial formulas, typography hierarchies, and strict anti-slop exclusions.",
       "triggers": "design-director, art-direction, visual-direction, formulate-ddr",
       "inputs": [
@@ -10919,8 +10919,8 @@
     "ui-reasoning-engine": {
       "name": "ui-reasoning-engine",
       "domain": "frontend",
-      "lineCount": 90,
-      "purpose": "Domain specialized execution.",
+      "lineCount": 98,
+      "purpose": "Executes a structured product-to-implementation reasoning loop across user intent, product archetype, information architecture, interaction model, T1–T7 precedence, accessibility, and motion before emitting UI code.",
       "triggers": "ui-reasoning, reasoning-engine, design-reasoning, pre-ui-pipeline",
       "inputs": [
         "Codebase files",
@@ -10937,9 +10937,15 @@
       ],
       "workflow": "Ad-hoc execution",
       "output": "Unstructured text",
-      "dependencies": [],
+      "dependencies": [
+        "product-aware-heuristics",
+        "frontend-design",
+        "ui-design-director",
+        "better-colors",
+        "better-ui"
+      ],
       "relatedSkills": [],
-      "hasVbc": false,
+      "hasVbc": true,
       "hasEv": false,
       "hasEdges": true,
       "hasChecklist": false,

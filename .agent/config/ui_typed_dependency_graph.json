@@ -730,6 +730,12 @@
       "notes": "Broken fan-out hub edge preventing >200k backend closure explosion"
     },
     {
+      "from": "create",
+      "to": "ui-reasoning-engine",
+      "edge_type": "CONTEXTUAL_DEPENDENCY",
+      "notes": "Activates Antialgorithm pre-UI reasoning when creativeDepth is compact or deep"
+    },
+    {
       "from": "create-design-md",
       "to": "governance/shared-runtime-contract",
       "edge_type": "GOVERNANCE_REQUIREMENT",
@@ -2470,6 +2476,12 @@
       "notes": "Acyclic downward layer edge (L3 -> L2)"
     },
     {
+      "from": "tribunal-frontend",
+      "to": "ui-reasoning-engine",
+      "edge_type": "CONTEXTUAL_DEPENDENCY",
+      "notes": "Activates Antialgorithm pre-UI reasoning when creativeDepth is compact or deep"
+    },
+    {
       "from": "tribunal-full",
       "to": "governance/shared-runtime-contract",
       "edge_type": "GOVERNANCE_REQUIREMENT",
@@ -3086,6 +3098,12 @@
       "to": "better-ui",
       "edge_type": "HARD_DEPENDENCY",
       "notes": "Acyclic downward layer edge (L2 -> L1)"
+    },
+    {
+      "from": "ui-reasoning-engine",
+      "to": "ui-design-director",
+      "edge_type": "CONTEXTUAL_DEPENDENCY",
+      "notes": "Reconciles frontmatter reference; formulates DDR when creativeDepth is compact or deep"
     },
     {
       "from": "ui-reference-analyst",

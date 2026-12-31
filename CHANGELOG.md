@@ -4,7 +4,7 @@
 [![SemVer](https://img.shields.io/badge/SemVer-2.0.0-green.svg?style=flat-square)](https://semver.org/)
 [![Specialists](https://img.shields.io/badge/Specialists-64-cyan.svg?style=flat-square)](#)
 [![Reviewers](https://img.shields.io/badge/Reviewers-28-emerald.svg?style=flat-square)](#)
-[![Skills Corpus](https://img.shields.io/badge/Corpus-398%20Skills-teal.svg?style=flat-square)](#)
+[![Skills Corpus](https://img.shields.io/badge/Corpus-403%20Skills-teal.svg?style=flat-square)](#)
 [![Workflows](https://img.shields.io/badge/Workflows-52%20Audited-indigo.svg?style=flat-square)](#)
 [![Harnesses](https://img.shields.io/badge/Harnesses-9%20Supported-orange.svg?style=flat-square)](#)
 [![Test Suite](<https://img.shields.io/badge/Tests-100%25%20Passing%20(1,070%20tests)-brightgreen.svg?style=flat-square>)](#)
@@ -14,41 +14,46 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and adheres to [S
 
 ## [Unreleased]
 
-> [!IMPORTANT]
-> **Update the installed hook.** A pre-push hook from version 9.5.1 or older stays in `.git/hooks/` until you replace it. Update the package, then run `tk update` and `tk hook` in each project. Until then, a push can still send code to an AI provider when an API key is set, and can still rewrite your instruction files. If you added your own lines to the old hook, also remove its `tribunal-kit` lines yourself.
+### Changed
 
-### Fixed
-
-- **A push no longer changes your files:** The pre-push hook ran `tk sync`, which replaced `CLAUDE.md`, `AGENTS.md`, `.cursorrules` and five other files, even when you had written them yourself. The hook now only names generated files that may be out of date.
-- **`tk sync` and the MCP tool `sync_ide_bridges` keep your text:** Generated files now end the Tribunal part with `<!-- tribunal-kit:end -->`. Only that part is updated. Text above or below it, and files you wrote yourself, are kept. `tk sync --force` replaces the whole files, after saving a copy.
-- **Files from version 9.5.1 or older are updated once:** They have no end marker yet. The next `tk sync` adds it, after saving a copy in `.agent/.backups/bridges/`. Your own text stays where the end of the old rules can be recognized. That is the case when the rules are still the current ones, or end as Tribunal Kit shipped them. Text you added between older rules is only in the copy. If the end is not clear, or `tk compile` wrote the file, the whole file is replaced. A file of unclear end that starts with your own text is left alone, and `tk sync` says so.
-- **No changes directly after `tk init`:** `tk sync` no longer rewrites the files that `tk init` has just created.
-- **`sync_ide_bridges` no longer empties files:** It fails, as `tk sync` does, when `.agent/rules/` is missing or empty.
-
-### Security
-
-- **Nothing is sent to an AI provider without a signed consent:** An API key in the environment is no longer treated as permission. See `docs/API_REFERENCE.md`.
-- **Skill reconstruction no longer writes to live skills:** It shows a preview, or creates a proposal that needs a signed approval.
+- **New Screen for `tk init` and `tk update`:** At a terminal both show a pixel-art robot with the name of the kit, a progress bar that counts the bytes really copied, every step, and at the end what was installed and what to run next. The finished screen takes 0.9 s to appear. `REDUCED_MOTION=1` turns the movement off. Pipes, CI, `TERM=dumb` and `--quiet` get the same plain text as before.
+- **KERN and Result Panels Look Different:** KERN is a robot now, and panels have their title inside a thin frame. This applies to every command that shows them.
 
 ---
 
-## [9.5.1] — 2026-11-26 — 🛡️ Autopilot/Cockpit Release Sync & Fail-Closed Governance Patch
+## [9.5.1] — 2026-12-30 — 🛡️ Autopilot/Cockpit Release Sync, Governance Hardening & Cross-Platform CI Remediation
 
 > [!IMPORTANT]
-> **Patch Release 9.5.1** packages Tribunal Autopilot and Swarm Cockpit (merged on `main` after the `v9.5.0` tag), hardens governance/evaluation/proxy fail-closed boundaries, and synchronizes all npm, Cargo, and IDE plugin release manifests.
+> **Update the installed hook.** A pre-push hook from version 9.5.0 or earlier 9.5.1 builds stays in `.git/hooks/` until you replace it. Update the package, then run `tk update` and `tk hook` in each project. Until then, a push can still send code to an AI provider when an API key is set, and can still rewrite your instruction files. If you added your own lines to the old hook, also remove its `tribunal-kit` lines yourself.
+>
+> **Patch Release 9.5.1** packages Tribunal Autopilot and Swarm Cockpit (merged on `main` after the `v9.5.0` tag), hardens authorization/governance/containment/durability boundaries, protects user-authored instruction files on sync and push, and resolves cross-platform CI failures.
 
 ### Security & Hardening
 
+- **Nothing Sent to an AI Provider Without Signed Consent (`99f74fb`):** An API key in the environment is no longer treated as permission. See `docs/API_REFERENCE.md`.
+- **Skill Reconstruction Isolated from Live Skills (`99f74fb`):** Shows a preview or creates a proposal requiring signed approval instead of modifying live skills directly.
+- **Authorization, Runtime Integrity & Truthful Verification (`5a51a51`):** Enforced fail-closed authorization, runtime integrity, and truthful verification gates, resolving critical/high npm advisories (`cross-spawn`, `ws`).
+- **Cross-Platform Path Containment & Mutation Sandbox Hardening (`3cb83d2`):** Re-anchored aliased root paths (Windows 8.3 short paths, macOS `/var` → `/private/var`) in Rust and JS while keeping descendant symlink checks intact; enforced reserved device names inside root on all platforms; routed `sdd` workspace checks through `contain_path_in_root`; normalized `.agent` backslashes on POSIX; and canonicalized/contained `hostTargetFile` and `sandboxCwd` in `.agent/scripts/mutation_runner.js` so out-of-repo files and nested-alias escapes cannot be copied into worktree sandboxes.
+- **MCP `tribunal_get_context` Parent-Traversal Rejection (`8e4c7c1`):** Explicitly rejects `..` path segments in `target` and `compareWith` so `../tribunal-kit/package.json` cannot bounce back inside a parent directory sharing the repository name (such as GitHub Actions' `/home/runner/work/tribunal-kit/tribunal-kit`).
 - **Fail-Closed Governance, Reproduction & Provenance Verification:** Added verifiable workspace/command provenance (`src/execution/workspace_provenance.js`), finding-specific baseline-vs-post security reproduction (`src/execution/security_reproduction.js`), and fail-closed verification across `correction_run_engine.js`, `correction_verifier.js`, `resolution_certificate.js`, `resolution_policy.js`, `validation_runner.js`, `evaluation_runner.js`, `statistical_evaluator.js`, and `worktree_sandbox.js`.
 - **Proxy Governance Fail-Closed Enforcement:** Hardened `bin/proxy-server.js` to require valid governance rules on intercepted paths (returning HTTP 400 on missing/empty rules instead of falling back) and match `URL.pathname` strictly.
 
 ### Added
 
+- **Expanded Design Knowledge & Context Routing (`87ca905`):** Integrated expanded design knowledge (403 total skills) and improved context routing; added `acorn` and `acorn-jsx` as optional dependencies.
 - **Tribunal Autopilot & Swarm Cockpit Packaged in Release:** Includes `src/autopilot/` (`capabilities.json` with 843 descriptors, policy gate, manifest checker), `src/commands/autopilot.js`, `src/commands/cockpit.js`, and Autopilot MCP tools in `bin/mcp-server.js`.
 - **MCP Semantic Graph & Governance Test Suite:** Added `src/mcp/semantic_graph.js`, `jest.governance.config.cjs`, and verification tests (`correction_provenance.test.js`, `evaluation_integrity_boundary.test.js`, `evaluation_trust_boundary.test.js`, `governance_fail_closed.test.js`, `proxy_injection_fail_closed.test.js`, `public_command_contract.test.js`, `security_reproduction.test.js`, `skill_mirror_parity.test.js`, `structured_validation_results.test.js`, `workspace_provenance.test.js`).
 
 ### Changed & Fixed
 
+- **Safe Sync & Non-Destructive Pre-Push Hook (`d2bbef7`):**
+  - The pre-push hook no longer runs `tk sync` or overwrites `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, and sibling instruction files; it only lists generated files that may be out of date.
+  - `tk sync` and MCP `sync_ide_bridges` end generated blocks with `<!-- tribunal-kit:end -->` so text above or below it and user-authored files are preserved (`tk sync --force` saves a backup before replacing).
+  - Legacy files without the end marker are migrated once with a backup in `.agent/.backups/bridges/`, preserving recognizable user text (files with unclear boundaries that start with user text are left untouched).
+  - `tk sync` no longer rewrites files freshly created by `tk init`, and `sync_ide_bridges` fails closed when `.agent/rules/` is missing or empty.
+- **Evidence Ledger Compaction Race Fix (`0211a80`):** Persists `manifest.json` while still holding `writerLock` (and clears tail/read caches) before unlinking empty active segments in `compactLedger` Phase 1 so concurrent fast-path `appendEvent` writes cannot be orphaned and swept; wires explicit `needsRetryEnsure` handling in `appendEvent` with 2 deterministic regression tests.
+- **CI Mirror Parity, Windows `ComSpec`, Governance Coverage & Timeouts (`c4e7e65`, `8e4c7c1`):** Runs `npm run skills:sync` before mirror parity checks in `.github/workflows/ci.yml` and `.github/workflows/release.yml`, passes `ComSpec` on Windows in `src/execution/validation_runner.js` for npm 10, includes the 2 missing validation integration tests in `jest.governance.config.cjs`, raises the CI `test` matrix timeout from `20` to `40` minutes, and updates `package-lock.json` (`semver` `7.8.6` / `6.3.2` plus `acorn`/`acorn-jsx` `optionalDependencies` sync from `87ca905`).
+- **CLI Schema Parsing, Hygiene & Test Isolation (`dba13a0`, `4f0668b`, `5355e86`):** Untracked generated mirrors and runtime state, archived reports, restored the micro-worker schema alias, parsed the `--schema` flag, derived routing version dynamically, and isolated the A10 mirror parity test from outer parent workspaces.
 - **Release Manifests & Public Contract Parity:** Synchronized `9.5.1` across npm (`package.json`, `package-lock.json`, `npm/core-template`, `npm/packages/core-*`), Cargo (`crates/core/Cargo.toml`, `Cargo.lock`), all host plugin manifests (`plugins/*`, `.agent/config/plugin.json`, `.agent/config/claude.json`, `.agent/config/system-prompt.md`), `README.md`, `bin/adapter-install.js`, `src/tui/banner.js`, and dynamic version display in `src/commands/cockpit.js`.
 - **ESM / TypeScript / CJS Export Parity:** Aligned `src/esm/index.mjs` and `src/index.d.ts` with `src/cli.js` command exports.
 - **Cross-Platform CI & Test Reliability:** Fixed Windows 8.3 short-path realpath canonicalization (`9e1c66e`), CI/Scorecard workflow checks (`.github/workflows/ci.yml`), and test hermeticity/timeouts in `phase3_proxy_hardening.test.js`, `evaluation_runner.test.js`, and `security_reproduction.test.js`.

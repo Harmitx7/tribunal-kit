@@ -9,6 +9,7 @@ const fs_1 = __importDefault(require('fs'));
 const path_1 = __importDefault(require('path'));
 const logger_1 = require('../utils/logger');
 const { rankContext } = require('../context/ranker');
+const { sanitizeTerminal } = require('../tui/theme');
 
 function cmdContextRank(flags = {}, processArgs, quiet = false) {
   if (typeof processArgs === 'boolean') {
@@ -90,7 +91,9 @@ function cmdContextRank(flags = {}, processArgs, quiet = false) {
     console.log(`  Ranked Evidence Items:`);
     for (const item of result.ranked_items) {
       const tag = item.is_mandatory ? ' [MANDATORY]' : '';
-      console.log(`  - \x1b[96m${item.path}\x1b[0m (score: \x1b[93m${item.score}\x1b[0m${tag})`);
+      const file = (0, logger_1.c)('cyan', item.path);
+      const score = (0, logger_1.c)('yellow', item.score);
+      console.log(`  - ${file} (score: ${score}${tag})`);
       for (const reason of item.reasons) {
         console.log(`      * ${reason}`);
       }
@@ -99,7 +102,7 @@ function cmdContextRank(flags = {}, processArgs, quiet = false) {
     if (result.truncated_items.length > 0) {
       console.log(`\n  Truncated from Context Budget (${result.truncated_items.length}):`);
       for (const item of result.truncated_items) {
-        console.log(`  - \x1b[90m${item.path} (score: ${item.score})\x1b[0m`);
+        console.log(`  - ${(0, logger_1.c)('gray', `${item.path} (score: ${item.score})`)}`);
       }
     }
     console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`);
@@ -135,13 +138,17 @@ function cmdContext(flags = {}, processArgs) {
     relativePath === '..' ||
     path_1.default.isAbsolute(relativePath)
   ) {
-    console.error('  \x1b[91m✖\x1b[0m File must be within the project directory: ' + targetFile);
+    console.error(
+      `  ${(0, logger_1.c)('red', '✖')} File must be within the project directory: ${sanitizeTerminal(targetFile)}`,
+    );
     process.exit(1);
   }
   const snapshotName = relativePath.replace(/[\\\/]/g, '__') + '.json';
   const snapshotPath = path_1.default.join(agentDest, 'history', 'snapshots', snapshotName);
   if (!fs_1.default.existsSync(snapshotPath)) {
-    console.error('  \x1b[91m✖\x1b[0m Context Snapshot not found for: ' + targetFile);
+    console.error(
+      `  ${(0, logger_1.c)('red', '✖')} Context Snapshot not found for: ${sanitizeTerminal(targetFile)}`,
+    );
     console.log('    Run: npx tribunal-kit graph  (to generate snapshots)');
     process.exit(1);
   }

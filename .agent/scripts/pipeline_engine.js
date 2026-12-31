@@ -18,8 +18,8 @@
  * Usage:
  *   node .agent/scripts/pipeline_engine.js --task "Build a login form" --file Login.tsx
  *   node .agent/scripts/pipeline_engine.js --task "..." --phase plan --output json
- *   node .agent/scripts/pipeline_engine.js --task "..." --phase build --spec spec.json
- *   node .agent/scripts/pipeline_engine.js --task "..." --phase validate --code output.tsx
+ *   node .agent/scripts/pipeline_engine.js --phase build --spec spec.json --output prompt
+ *   node .agent/scripts/pipeline_engine.js --phase validate --code output.tsx
  *   node .agent/scripts/pipeline_engine.js --task "..." --dry-run
  *
  * API:
@@ -46,6 +46,8 @@ const {
   timer,
 } = require('./_colors');
 const { findAgentDir, parseArgs, loadJson } = require('./_utils');
+const { requireKit } = require('./_kit');
+const { assertWithinRoot } = requireKit('src/utils/path_containment');
 
 let sessionLogger = null;
 try {
@@ -385,6 +387,39 @@ function planPhase(task, files = [], agentDir = null) {
 // Zero governance overhead — no GEMINI.md, no agent personas, no tribunal rules.
 // ══════════════════════════════════════════════════════════════════════════════
 
+// The plan contract of .agent/rules/GEMINI_PLANNER.md, with the headings for the builder.
+const PLAN_FIELDS = {
+  objective: 'Objective',
+  evidence: 'Repository Evidence',
+  existing_implementation: 'Existing Implementation (reuse it)',
+  requirements: 'Detailed Requirements',
+  constraints: 'Constraints',
+  non_goals: 'Non-Goals (leave these unchanged)',
+  affected_components: 'Affected Components',
+  dependencies: 'Dependency Relationships',
+  proposed_implementation: 'Proposed Implementation',
+  risks: 'Risks',
+  validation: 'Validation',
+  acceptance_criteria: 'Acceptance Criteria',
+  unresolved_questions: 'Unresolved Questions (mark affected lines with // VERIFY)',
+};
+
+/** The planner writes text or a list, the engine writes an object with flags. */
+function toListItems(value) {
+  if (Array.isArray(value)) return value.map(String);
+  if (value && typeof value === 'object') {
+    return Object.entries(value).map(([key, val]) => `${key.replace(/_/g, ' ')}: ${val}`);
+  }
+  return value ? [String(value)] : [];
+}
+
+/** The content of the file to change, or null if it is a new file. */
+function readTargetFile(targetFile, agentDir) {
+  if (!targetFile) return null;
+  const file = assertWithinRoot(path.dirname(agentDir), targetFile);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+}
+
 /**
  * Assemble a minimal builder prompt from the planner spec.
  *
@@ -416,15 +451,10 @@ function buildPhase(spec, agentDir = null, opts = {}) {
   lines.push(spec.spec);
   lines.push('');
 
-  // Constraints
-  const constraintEntries = Object.entries(spec.constraints || {});
-  if (constraintEntries.length > 0) {
-    lines.push('## Constraints');
-    lines.push('');
-    for (const [key, val] of constraintEntries) {
-      lines.push(`- ${key.replace(/_/g, ' ')}: ${val}`);
-    }
-    lines.push('');
+  for (const [field, heading] of Object.entries(PLAN_FIELDS)) {
+    const items = toListItems(spec[field]);
+    if (items.length === 0) continue;
+    lines.push(`## ${heading}`, '', ...items.map(item => `- ${item}`), '');
   }
 
   // ── Section 2: Essential Skill Key-Rules (max 3 skills) ────────────────────
@@ -457,7 +487,9 @@ function buildPhase(spec, agentDir = null, opts = {}) {
     const fileLines = opts.targetFileContent.split('\n');
     if (fileLines.length > 200) {
       lines.push(fileLines.slice(0, 200).join('\n'));
-      lines.push(`\n... (${fileLines.length - 200} more lines truncated)`);
+      lines.push(
+        `\n... (${fileLines.length - 200} more lines truncated. Read ${spec.target_file || 'the file'} before you change it)`,
+      );
     } else {
       lines.push(opts.targetFileContent);
     }
@@ -698,6 +730,7 @@ module.exports = {
   validatePhase,
   fullPipeline,
   detectLang,
+  PLAN_FIELDS,
   TASK_TYPES,
   STACK_KEYWORDS,
 };
@@ -717,7 +750,8 @@ if (require.main === module) {
     'dry-run': { type: 'boolean', default: false },
   });
 
-  if (flags.help || (!flags.task && positional[0] !== 'demo')) {
+  const needsTask = !['build', 'validate'].includes(flags.phase) && positional[0] !== 'demo';
+  if (flags.help || (needsTask && !flags.task)) {
     console.log(`
 ${BOLD}pipeline_engine.js${RESET} — Tribunal Hybrid Pipeline Engine
 
@@ -743,6 +777,7 @@ ${BOLD}Phases:${RESET}
 ${BOLD}Examples:${RESET}
   node .agent/scripts/pipeline_engine.js --task "React login form" --dry-run
   node .agent/scripts/pipeline_engine.js --task "Express JWT API" --phase plan --output json
+  node .agent/scripts/pipeline_engine.js --phase build --spec spec.json --output prompt
   node .agent/scripts/pipeline_engine.js --phase validate --code ./output.tsx
 `);
     process.exit(0);
@@ -783,6 +818,16 @@ ${BOLD}Examples:${RESET}
   // ── Phase Execution ────────────────────────────────────────────────────────
   const files = flags.file ? [flags.file] : [];
 
+  const buildFromSpec = spec => {
+    try {
+      const targetFileContent = readTargetFile(spec.target_file, agentDir);
+      return buildPhase(spec, agentDir, { targetFileContent });
+    } catch (error) {
+      console.error(`${RED}✖ Could not read target file: ${error.message}${RESET}`);
+      return process.exit(1);
+    }
+  };
+
   if (flags.phase === 'plan' || flags.phase === 'full') {
     const t = timer();
     const spec = planPhase(flags.task, files, agentDir);
@@ -804,7 +849,7 @@ ${BOLD}Examples:${RESET}
     }
 
     if (flags.phase === 'full' && !flags['dry-run']) {
-      const builderResult = buildPhase(spec, agentDir);
+      const builderResult = buildFromSpec(spec);
 
       if (flags.output === 'json') {
         console.log(
@@ -847,7 +892,7 @@ ${BOLD}Examples:${RESET}
       process.exit(1);
     }
 
-    const result = buildPhase(spec, agentDir);
+    const result = buildFromSpec(spec);
 
     if (flags.output === 'prompt') {
       console.log(result.prompt);

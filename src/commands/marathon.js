@@ -20,7 +20,7 @@ async function cmdMarathon(flags, processArgs, quiet = false) {
     (0, helpers_1.banner)(quiet);
     (0, logger_1.log)(`  ${(0, logger_1.c)('cyan', '╔' + '═'.repeat(60) + '╗')}`);
     (0, logger_1.log)(
-      `  ${(0, logger_1.c)('cyan', '║')}\x1b[1m\x1b[97m  Marathon — Long-Running Agent Harness                  \x1b[0m${(0, logger_1.c)('cyan', '║')}`,
+      `  ${(0, logger_1.c)('cyan', '║')}${(0, logger_1.bold)((0, logger_1.c)('white', '  Marathon — Long-Running Agent Harness'.padEnd(60)))}${(0, logger_1.c)('cyan', '║')}`,
     );
     (0, logger_1.log)(`  ${(0, logger_1.c)('cyan', '╚' + '═'.repeat(60) + '╝')}`);
     console.log();

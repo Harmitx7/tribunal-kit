@@ -6,7 +6,17 @@ exports.countMarkdownAgents = countMarkdownAgents;
 
 const fs = require('fs');
 const path = require('path');
-const { color, bold, dim, RGB, GLYPHS, renderBanner, renderPanel } = require('../tui');
+const {
+  color,
+  bold,
+  dim,
+  RGB,
+  COLORS,
+  GLYPHS,
+  fitLine,
+  renderBanner,
+  renderPanel,
+} = require('../tui');
 
 function countMarkdownAgents(dir) {
   if (!fs.existsSync(dir)) return 0;
@@ -86,15 +96,15 @@ function cmdStatus(flags = {}, quiet = false) {
 
   if (!isInstalled) {
     const alertLines = [
-      `${color(RGB.ROSE, g.failure)} ${bold('Tribunal Governance Layer is NOT active in this workspace.')}`,
+      `${color(COLORS.error, g.failure)} ${bold('Tribunal Governance Layer is NOT active in this workspace.')}`,
       '',
       `  ${dim('Initialize now:')} ${color(RGB.CYAN, 'npx tribunal-kit init')}`,
       `  ${dim('Custom path:')}    ${color(RGB.CYAN, 'tk init --path <directory>')}`,
     ];
     renderPanel('Governance Status', alertLines, {
       accessory: '[NOT INSTALLED]',
-      borderColor: RGB.ROSE,
-      titleColor: RGB.ROSE,
+      borderColor: COLORS.error,
+      titleColor: COLORS.error,
     });
     return;
   }
@@ -103,7 +113,7 @@ function cmdStatus(flags = {}, quiet = false) {
   const archLines = [
     `  ${color(RGB.EMERALD, g.success)} ${bold(color(RGB.EMERALD, 'Installed & Active'))}  ${dim('·')}  ${dim(displayDest)}`,
     '',
-    `    ${color(RGB.FLAME, '🤖')}  ${color(RGB.WHITE, 'Agents'.padEnd(12))} ${bold(color(RGB.CYAN, `[${String(agentsCount).padStart(3)}]`))} ${dim('specialists (registry locked)')}`,
+    `    ${color(COLORS.accent, '🤖')}  ${color(RGB.WHITE, 'Agents'.padEnd(12))} ${bold(color(RGB.CYAN, `[${String(agentsCount).padStart(3)}]`))} ${dim('specialists (registry locked)')}`,
     `    ${color(RGB.AMBER, '⚡')}  ${color(RGB.WHITE, 'Workflows'.padEnd(12))} ${bold(color(RGB.CYAN, `[${String(workflowsCount).padStart(3)}]`))} ${dim('commands (Socratic gates armed)')}`,
     `    ${color(RGB.PURPLE, '🧠')}  ${color(RGB.WHITE, 'Skills'.padEnd(12))} ${bold(color(RGB.CYAN, `[${String(skillsCount).padStart(3)}]`))} ${dim('injected (2-tier lazy routing)')}`,
     `    ${color(RGB.EMERALD, '🔧')}  ${color(RGB.WHITE, 'Scripts'.padEnd(12))} ${bold(color(RGB.CYAN, `[${String(scriptsCount).padStart(3)}]`))} ${dim('enforcers (OWASP & AST active)')}`,
@@ -133,7 +143,7 @@ function cmdStatus(flags = {}, quiet = false) {
 
   if (!quiet) {
     const hint = `  ${color(RGB.ZINC_600, '[?] tk help  │  [s] tk rsi status  │  [v] tk validate  │  [l] tk learn')}`;
-    console.log(hint);
+    console.log(fitLine(hint));
     console.log();
   }
 }

@@ -141,6 +141,18 @@ class OperationRecord {
       );
     }
 
+    // The work is counted, but nobody knows how much there is: no total, so no percentage.
+    if (total === undefined || total === null) {
+      return {
+        current,
+        total: null,
+        percentage: null,
+        unit: typeof unit === 'string' ? unit : null,
+        isAuthoritative: false,
+        stages: Array.isArray(stages) ? stages.map(s => ({ ...s })) : [],
+      };
+    }
+
     if (typeof total !== 'number' || Number.isNaN(total) || total <= 0) {
       throw new ActivityProgressError(
         `Invalid total progress: '${total}'. Must be a positive number.`,

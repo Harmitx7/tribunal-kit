@@ -2,7 +2,7 @@
 description: Hybrid 3-Pass Code Generation pipeline. Pass 1 (Planner) → Pass 2 (Builder) → Pass 3 (Zero-LLM Deterministic Validator). Maximizes code generation quality while keeping prompt context hyper-efficient.
 tools: Read, Grep, Glob, Bash, Edit, Write
 version: 3.0.0
-last-updated: 2026-07-30
+last-updated: 2026-12-31
 required-skills:
   - clean-code
   - codebase-design
@@ -24,10 +24,11 @@ $ARGUMENTS
 Before running 3-pass pipeline generation, you MUST inspect:
 
 1. Pipeline Engine Script (`.agent/scripts/pipeline_engine.js`) → Verify availability and options (`--task`, `--file`, `--phase`)
-2. Context Token Allocation -> Keep Pass 2 builder prompt under 2,500 tokens (loading max 3 essential skill key-rules)
-3. Zero-LLM Pass 3 Validator → Run deterministic security, lint, and type checks on generated code prior to Human Gate submission
+2. Plan Contract (`.agent/rules/GEMINI_PLANNER.md`) → The builder sees only the plan and the target file. A constraint that is not in the plan is lost
+3. Context Token Allocation → Keep the Pass 2 builder prompt small: max 3 essential skill key-rules
+4. Zero-LLM Pass 3 Validator → Run deterministic security, lint, and type checks on generated code prior to Human Gate submission
 
-4. Required Skills → Before executing, load and follow procedural rules from:
+5. Required Skills → Before executing, load and follow procedural rules from:
    - `clean-code` (.agent/skills/clean-code/SKILL.md): Self-documenting naming, no over-engineering, error handling patterns
    - `codebase-design` (.agent/skills/codebase-design/SKILL.md): Deep module design with small interfaces and clean seams
    - `lint-and-validate` (.agent/skills/lint-and-validate/SKILL.md): ESLint, Prettier, and code quality enforcement rules
@@ -62,9 +63,14 @@ The pipeline engine classifies the task, detects the stack, and selects 2-3 esse
 node .agent/scripts/pipeline_engine.js --task "$TASK" --file "$FILE" --phase plan --output json
 ```
 
-Output: Structured spec JSON with task_type, stack, essential_skills, and constraints.
+Output: Structured spec JSON with task_type, stack, essential_skills, and constraints. The engine only matches keywords. It does not know the project.
 
-**Human Gate**: Review the spec before proceeding to generation.
+Complete the plan:
+
+1. Read `.agent/rules/GEMINI_PLANNER.md` and add its fields to the JSON, each as a list of sentences.
+2. Save it as `.agent/plans/{slug}.json`.
+
+**Human Gate**: Show the completed plan. Wait for the approval before proceeding to generation.
 
 ---
 
@@ -72,13 +78,15 @@ Output: Structured spec JSON with task_type, stack, essential_skills, and constr
 
 Assembles a minimal prompt containing ONLY:
 
-- The spec from Phase 1
+- The approved plan from Phase 1, with all its fields
 - 2-3 essential skill key-rules (condensed)
-- Target file content (if modifying existing code)
+- The current content of the target file, if it exists (the first 200 lines)
 
 ```bash
-node .agent/scripts/pipeline_engine.js --task "$TASK" --file "$FILE" --phase build --output prompt
+node .agent/scripts/pipeline_engine.js --phase build --spec .agent/plans/{slug}.json --output prompt
 ```
+
+Do not pass `--task` here. It would create a new spec without the approved fields.
 
 **What is NOT in the prompt (saving ~10,000 tokens):**
 
@@ -108,6 +116,8 @@ Checks:
 - ✅ Empty catch blocks
 - ✅ Console.log pollution
 - ✅ Error handling gaps
+
+Only a line with `Verdict:` shows that the checks ran. Exit code 0 with that line means that nothing blocks. Warnings are still listed.
 
 If validation fails → structured feedback is generated for automated retry (max 3 attempts).
 

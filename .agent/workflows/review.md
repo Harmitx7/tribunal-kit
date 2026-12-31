@@ -2,7 +2,7 @@
 description: Audit existing code for hallucinations. Runs Logic + Security reviewers on any code without generating anything new. The pure review mode — read, analyze, and report only.
 tools: Read, Grep, Glob, Bash, Edit, Write
 version: 3.0.0
-last-updated: 2026-07-30
+last-updated: 2026-12-31
 required-skills:
   - code-review-checklist
   - vulnerability-scanner
@@ -126,7 +126,7 @@ The review specifically catches:
 □ Next.js 15 dynamic APIs used without await (cookies, headers, params)
 □ React 19 deprecated API usage (useFormState instead of useActionState)
 □ Parameters passed to LLM APIs that don't exist (max_length, format, memory)
-□ Model names that don't exist (gpt-5, claude-4, gemini-ultra)
+□ Model names that are not in the provider's current list (look them up, never judge from memory)
 ```
 
 ---

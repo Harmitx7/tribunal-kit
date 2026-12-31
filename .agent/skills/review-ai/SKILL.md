@@ -3,7 +3,7 @@ name: review-ai
 description: Audit AI/LLM integration code for hallucinated model names, invented API parameters, prompt injection vulnerabilities, missing rate-limit handling, streaming error gaps, and cost explosion patterns. Uses ai-code-reviewer + logic + security.
 tools: Read, Grep, Glob, Bash, Edit, Write
 version: 3.0.0
-last-updated: 2026-07-30
+last-updated: 2026-12-31
 required-skills:
   - llm-engineering
   - ai-prompt-injection-defense
@@ -64,7 +64,7 @@ Before auditing LLM integrations, prompt templates, or AI API calls, you MUST in
 
 ### ai-code-reviewer
 
-- Hallucinated model names (gpt-5, claude-4, gemini-ultra)
+- Model names that are not in the provider's current list
 - Invented API parameters (max_length, format, memory, plugins)
 - Missing max_tokens cap (cost explosion risk)
 - Missing error handling for 429 rate limit responses
@@ -83,15 +83,9 @@ If all reviewers → ✅ APPROVED: Human Gate
 
 ---
 
-## 2026 Model Reference (Verify at Runtime)
+## Model Names (Look Them Up)
 
-```
-⚠️ MODEL NAMES CHANGE FREQUENTLY — always verify at call time
-
-OpenAI:    gpt-4o, gpt-4o-mini, gpt-4-turbo
-Anthropic: claude-3-5-sonnet-20241022, claude-3-5-haiku-20241022
-Google:    gemini-2.0-flash, gemini-1.5-pro
-```
+Providers add and retire models every few months. Check each name against the provider's current list. The links are in `.agent/agents/ai-code-reviewer.md`, section 1. If you cannot open the list, report a `⚠️ WARNING`.
 
 All model names should be in environment variables, not hardcoded.
 

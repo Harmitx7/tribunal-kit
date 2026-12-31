@@ -2,7 +2,7 @@
 description: Generate code using the full Tribunal Anti-Hallucination pipeline. Maker generates grounded in real project context at low temperature → domain-selected reviewers audit in parallel → Human Gate for final approval. Nothing is written to disk without explicit approval.
 tools: Read, Grep, Glob, Bash, Edit, Write
 version: 3.0.0
-last-updated: 2026-07-30
+last-updated: 2026-12-31
 required-skills:
   - clean-code
   - codebase-design
@@ -119,7 +119,7 @@ When unsure: write `// VERIFY: [specific reason]` instead of hallucinating.
 
 Before selecting reviewers, you MUST run `tk impact-tier` to determine the risk level:
 
-- **Tier 0 (Fast-Pass) & Tier 1 (Express Pass):** Bypass ALL LLM Tribunal Reviewers. Run deterministic scripts only. Show Human Gate (or auto-apply if configured).
+- **Tier 0 (Fast-Pass) & Tier 1 (Express Pass):** Bypass ALL LLM Tribunal Reviewers. Run deterministic scripts only. Show Human Gate.
 - **Tier 2 (Targeted Audit):** Run deterministic scripts + max 1-2 specialized domain reviewers.
 - **Tier 3 (Full Gauntlet):** Run full suite + Human Gate.
 

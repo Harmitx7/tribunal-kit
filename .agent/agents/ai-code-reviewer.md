@@ -2,7 +2,7 @@
 name: ai-code-reviewer
 description: Audits code that integrates LLM APIs for hallucinated model names, invented parameters, prompt injection vulnerabilities, missing streaming error handling, cost explosion patterns, missing rate limit handling, and context window overflow risks. Activates on /review-ai and /tribunal-full.
 version: 3.0.0
-last-updated: 2026-07-29
+last-updated: 2026-12-31
 skills:
   - llm-engineering
   - ai-prompt-injection-defense
@@ -28,19 +28,19 @@ Before auditing LLM integration code, you MUST inspect:
 
 ---
 
-## Section 1: Model Name Hallucinations (2026 State)
+## Section 1: Model Names
 
-Flag any model name that cannot be verified in the provider's current model documentation.
+Providers add and retire models every few months. Your own knowledge and any list in a file are out of date, so a name that you do not know may be new, and a name that you know may be retired.
 
-| Provider      | Hallucinated Names                                       | Real Names (Verify Current)                               |
-| :------------ | :------------------------------------------------------- | :-------------------------------------------------------- |
-| **OpenAI**    | `gpt-5`, `gpt-4-vision`, `gpt-4-32k`                     | `gpt-4o`, `gpt-4o-mini`, `gpt-4-turbo`                    |
-| **Anthropic** | `claude-4-opus`, `claude-instant-2`, `claude-3-haiku-v2` | `claude-3-5-sonnet-20241022`, `claude-3-5-haiku-20241022` |
-| **Google**    | `gemini-ultra`, `gemini-2-pro`, `gemini-vision`          | `gemini-2.0-flash`, `gemini-1.5-pro`                      |
-| **Meta**      | `llama-4`, `llama-3-turbo`                               | `llama-3.3-70b-versatile` (via Groq/Together)             |
-| **Mistral**   | `mistral-large-v2`, `mixtral-mega`                       | `mistral-large-2411`, `mistral-small-2409`                |
+1. Look the name up on the provider's model page and deprecation page:
+   - Anthropic: https://platform.claude.com/docs/en/about-claude/model-deprecations
+   - OpenAI: https://developers.openai.com/api/docs/deprecations
+   - Google: https://ai.google.dev/gemini-api/docs/deprecations
+   - Others: the provider's own model page
+2. The page says that it is retired → `❌ REJECTED`, with the link and the replacement that the page names.
+3. The pages do not mention it, or you cannot open them → `⚠️ WARNING`: `// VERIFY: check current model availability`. Never reject a name from memory.
 
-**Rule:** Every model name must be wrapped in `// VERIFY: check current model availability` because model names change frequently. Don't hardcode — use environment variables.
+**A hardcoded model name** is a `⚠️ WARNING`, not a rejection: the code works. Recommend an environment variable, so that a retired model needs no code change.
 
 ---
 
@@ -49,9 +49,9 @@ Flag any model name that cannot be verified in the provider's current model docu
 ```typescript
 // ❌ HALLUCINATED: Parameters that don't exist in OpenAI SDK
 const response = await openai.chat.completions.create({
-  model: 'gpt-4o',
+  model: process.env.MODEL_NAME,
   messages,
-  max_length: 1000, // Hallucinated — use max_tokens
+  max_length: 1000, // Hallucinated — use max_completion_tokens
   format: 'json', // Hallucinated — use response_format: { type: 'json_object' }
   memory: true, // Doesn't exist
   plugins: ['web-search'], // Doesn't exist in API
@@ -60,9 +60,9 @@ const response = await openai.chat.completions.create({
 
 // ✅ REAL OpenAI API parameters
 const response = await openai.chat.completions.create({
-  model: 'gpt-4o',
+  model: process.env.MODEL_NAME,
   messages,
-  max_tokens: 1000,
+  max_completion_tokens: 1000, // max_tokens is deprecated, and reasoning models reject it
   response_format: { type: 'json_object' },
   temperature: 0.7,
   stream: false,
@@ -72,7 +72,7 @@ const response = await openai.chat.completions.create({
 ```typescript
 // ❌ HALLUCINATED: Anthropic SDK parameters
 const message = await anthropic.messages.create({
-  model: 'claude-3-5-sonnet-20241022',
+  model: process.env.MODEL_NAME,
   messages,
   max_response: 1024, // Hallucinated — use max_tokens
   system_prompt: '...', // Hallucinated — 'system' is a top-level param
@@ -80,7 +80,7 @@ const message = await anthropic.messages.create({
 
 // ✅ REAL Anthropic API
 const message = await anthropic.messages.create({
-  model: 'claude-3-5-sonnet-20241022',
+  model: process.env.MODEL_NAME,
   max_tokens: 1024,
   system: 'You are a helpful assistant.',
   messages,
@@ -166,7 +166,7 @@ const response = await openai.chat.completions.create({
 
 // ❌ COST EXPLOSION: No max_tokens limit on user-facing endpoint
 const response = await anthropic.messages.create({
-  model: 'claude-3-5-sonnet-20241022',
+  model: process.env.MODEL_NAME,
   // Missing max_tokens — model can run indefinitely
   messages,
 });

@@ -628,7 +628,7 @@ const DOMAIN_AFFINITIES = [
     skills: ['ui-typography-specialist', 'better-typography', 'ui-layout-and-composition-engineer'],
     weight: 4,
   },
-  // UI Component States, Forms, Modals, Dashboard, Tables & Cards
+  // UI Component States, Forms & Micro-components (bug-fix/maintenance safe — no creative director leak)
   {
     keywords: [
       'tooltip',
@@ -636,14 +636,26 @@ const DOMAIN_AFFINITIES = [
       'button',
       'modal',
       'dialog',
-      'command palette',
       'alertdialog',
-      'settings form',
       'form validation',
       'inline error',
       'focus-visible',
-      'financial table',
       'currency formatting',
+    ],
+    skills: [
+      'ui-component-state-engineer',
+      'better-colors',
+      'ui-accessibility-engineer',
+      'better-ui',
+    ],
+    weight: 4,
+  },
+  // UI Dashboards, Command Palettes & High-Structure Surfaces
+  {
+    keywords: [
+      'command palette',
+      'settings form',
+      'financial table',
       'dashboard',
     ],
     skills: [
@@ -1380,6 +1392,24 @@ function scoreSkill(skill, task, fileExts, taskTokens, precomputedIntent = null)
     }
   }
 
+  // Deterministic creative-divergence gate: prevent creative-specialist activation on maintenance/reference/backend tasks
+  const isExplicitlyInvoked =
+    matchesTokenBoundary(taskLower, `/use ${skill.name}`) ||
+    matchesTokenBoundary(taskLower, `/invoke ${skill.name}`) ||
+    matchesTokenBoundary(taskLower, `@${skill.name}`) ||
+    (skill.name.includes('-') && matchesTokenBoundary(evalText, skill.name));
+
+  if (
+    taskCtx.creativeDepth === 'none' &&
+    !isExplicitlyInvoked &&
+    !taskCtx.isDataVizTask &&
+    /^(?:ui-reasoning-engine|ui-design-director|ui-creative-direction-engineer|design-lab)$/i.test(
+      skill.name,
+    )
+  ) {
+    return { score: 0, signals };
+  }
+
   // Motion, SVG & Negation Restraint
   const isMotionSkill = /^(?:animation-|gsap-|framer-|motion-|svg-animation|lottie-animation|transitions-dev|accessible-animation|review-animations|12-principles-of-animation|60fps-animation|fixing-motion-performance)/i.test(
     skill.name,
@@ -1695,6 +1725,35 @@ function scoreSkill(skill, task, fileExts, taskTokens, precomputedIntent = null)
     signals.domain.push('ui-deliverable-anchor');
   }
 
+  // Antialgorithm creative-depth routing (reuses existing specialists without displacing core implementation skills)
+  if (taskCtx.creativeDepth === 'deep') {
+    if (skill.name === 'ui-reasoning-engine') {
+      score += 9;
+      signals.domain.push('creative-depth-deep');
+    } else if (skill.name === 'ui-design-director') {
+      score += 4;
+      signals.domain.push('creative-depth-deep');
+    } else if (skill.name === 'ui-creative-direction-engineer' && taskCtx.creativeFreedom === 'open') {
+      score += 3;
+      signals.domain.push('creative-depth-deep');
+    } else if (skill.name === 'design-lab' && taskCtx.creativeFreedom === 'open') {
+      score += 3;
+      signals.domain.push('creative-depth-deep');
+    }
+  } else if (taskCtx.creativeDepth === 'compact') {
+    if (skill.name === 'ui-reasoning-engine') {
+      score += taskCtx.creativeFreedom === 'constrained' ? 8 : 6;
+      signals.domain.push(
+        taskCtx.creativeFreedom === 'constrained'
+          ? 'creative-constrained-compact'
+          : 'creative-depth-compact',
+      );
+    } else if (skill.name === 'ui-design-director' && taskCtx.creativeFreedom === 'constrained') {
+      score += 2;
+      signals.domain.push('creative-brand-preservation');
+    }
+  }
+
   // 4. Baseline skill safety net
   if (BASELINE_SKILLS.includes(skill.name)) score += 1;
 
@@ -1903,6 +1962,12 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
     typedGraphClosure = null;
   }
 
+  const creativeClassification = {
+    creativeFreedom: taskCtx.creativeFreedom || 'none',
+    creativeDepth: taskCtx.creativeDepth || 'none',
+    creativeReasons: Array.isArray(taskCtx.creativeReasons) ? taskCtx.creativeReasons : [],
+  };
+
   // For small models: collapse supplementary into available
   if (model === 'small') {
     return {
@@ -1917,6 +1982,7 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
       scores: buildScoreMap(scored),
       trace,
       surfaceContext: taskCtx.surface,
+      creativeClassification,
       proposedSpecialistsAdvisory,
       agentHandoffs: [...agentHandoffs],
       typedGraphClosure,
@@ -1935,6 +2001,7 @@ function selectSkills(task, files = [], model = 'large', skills = []) {
     scores: buildScoreMap(scored),
     trace,
     surfaceContext: taskCtx.surface,
+    creativeClassification,
     proposedSpecialistsAdvisory,
     agentHandoffs: [...agentHandoffs],
     typedGraphClosure,
@@ -2002,6 +2069,11 @@ function formatJson(task, model, selection) {
       task,
       model,
       timestamp: new Date().toISOString(),
+      creativeClassification: selection.creativeClassification || {
+        creativeFreedom: 'none',
+        creativeDepth: 'none',
+        creativeReasons: [],
+      },
       essential: selection.essential.map(s => ({
         name: s.name,
         score: selection.scores.get(s.name),
@@ -2102,6 +2174,15 @@ function formatPrompt(task, model, selection) {
     `# Adaptive Profile: ${profileObj.name} (${profileObj.provenance || 'PROVISIONAL_ENGINEERING_HYPOTHESIS'})`,
     `# Budget Mode: ${budgetMode}`,
     `# Effective Limit (heuristic est): ${effectiveLimit}`,
+    ...(selection.creativeClassification && selection.creativeClassification.creativeDepth !== 'none'
+      ? [
+          `# Creative Mode: ${selection.creativeClassification.creativeFreedom} / ${selection.creativeClassification.creativeDepth}${
+            selection.creativeClassification.creativeReasons?.length
+              ? ` (${selection.creativeClassification.creativeReasons.join(', ')})`
+              : ''
+          }`,
+        ]
+      : []),
     `# Generated: ${new Date().toISOString()}`,
     '',
     '## Instructions for the AI',

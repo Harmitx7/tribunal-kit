@@ -9,6 +9,7 @@ const path_1 = __importDefault(require('path'));
 const crypto_1 = __importDefault(require('crypto'));
 const logger_1 = require('../utils/logger');
 const helpers_1 = require('../utils/helpers');
+const { sanitizeTerminal } = require('../tui/theme');
 const {
   acquireOwnershipLock,
   releaseOwnershipLock,
@@ -1117,7 +1118,7 @@ Options:
         if (!quiet) {
           if (results.length === 0) {
             process.stderr.write(
-              `  ${(0, logger_1.c)('yellow', '⚠')} No memories match query: "${query}"\n`,
+              `  ${(0, logger_1.c)('yellow', '⚠')} No memories match query: "${sanitizeTerminal(query)}"\n`,
             );
           } else {
             process.stderr.write(

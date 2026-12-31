@@ -3,7 +3,7 @@ name: orchestrate
 description: Coordinate multiple agents for complex tasks. Use for multi-perspective analysis, comprehensive reviews requiring different domain expertise, or tasks where a single agent would miss domain-specific failures. Fan-Out dispatch → parallel execution → Fan-In synthesis → Human Gate.
 tools: Read, Grep, Glob, Bash, Edit, Write
 version: 3.0.0
-last-updated: 2026-07-30
+last-updated: 2026-12-31
 required-skills:
   - agent-organizer
   - parallel-agents
@@ -23,7 +23,7 @@ $ARGUMENTS
 
 Before dispatching multi-agent orchestrations or parallel sub-task workers, you MUST inspect:
 
-1. Orchestrator Payload Validator (`swarm_dispatcher.js`) → Validate subagent payload contracts and JSON schema before fan-out
+1. Orchestrator Payload Validator (`swarm_dispatcher.js --file payload.json`) → Validate the payload before fan-out. Its form is in `.agent/agents/orchestrator.md`, section 6
 2. Context Window Budget Allocation → Provide scoped `context_summary` per worker; ban dumping full conversation history to workers
 3. Fan-In Synthesis & Human Gate → Collect all worker outputs via `Promise.allSettled()` pattern and present unified synthesis before writing disk changes
 
@@ -148,7 +148,7 @@ After all workers complete:
 ```
 1. Merge findings by severity
 2. Identify conflicts (Worker A says X, Worker B says Y)
-3. Resolve conflicts with evidence (which worker has specific file evidence?)
+3. Resolve conflicts with evidence: open the file. Agreement between workers is not evidence
 4. Produce unified output sorted by priority
 ```
 

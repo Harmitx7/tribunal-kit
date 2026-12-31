@@ -10,6 +10,7 @@ const logger_1 = require('../utils/logger');
 const fs_2 = require('../utils/fs');
 const init_1 = require('./init');
 const { readManifest } = require('../utils/hasher');
+const { hasViewer } = require('../utils/operation');
 const { readProfile } = require('../../.agent/scripts/integrity_manifest');
 
 /** An update must not turn a minimal installation into a complete one. */
@@ -61,7 +62,8 @@ async function cmdUpdate(flags) {
   if (!flags.minimal) {
     flags.minimal = isMinimalInstallation(path_1.default.join(targetDir, '.agent'));
   }
-  if (!isQuiet) {
+  // At a terminal the screen of the installation says so.
+  if (!isQuiet && !hasViewer()) {
     (0, logger_1.log)(
       `  ${(0, logger_1.c)('cyan', '↻')} ${(0, logger_1.bold)('Updating')} ${(0, logger_1.c)('white', '.agent/')} to latest version...`,
     );

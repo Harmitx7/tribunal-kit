@@ -11,6 +11,7 @@ const {
 const { validateDag } = require('../execution/dag_validation');
 const { HIGH_RISK_PATTERNS, HIGH_RISK_EXTENSIONS } = require('../system1/constants');
 const { resolveMonotonicImpactTier } = require('../system1/decision_engine');
+const { c } = require('../utils/logger');
 
 function resolveSafeReadFile(rawFile, explicitRoot = null) {
   if (!rawFile || typeof rawFile !== 'string') {
@@ -485,7 +486,10 @@ async function cmdImpactTier(processArgs, quiet = false) {
     if (provider.isAvailable()) {
       if (process.env.TK_VERBOSE || process.env.VERBOSE) {
         console.error(
-          `\x1b[90m⚡ System-1 Laya active. Routing impact classification to local ONNX model...\x1b[0m`,
+          c(
+            'gray',
+            '⚡ System-1 Laya active. Routing impact classification to local ONNX model...',
+          ),
         );
       }
       layaTier = await provider.classifyImpact(fileList, task);
@@ -494,7 +498,10 @@ async function cmdImpactTier(processArgs, quiet = false) {
   } catch (err) {
     if (process.env.TK_VERBOSE || process.env.VERBOSE) {
       console.error(
-        `\x1b[93m⚠ Laya System-1 failure: ${err.message}. Falling back to deterministic heuristic.\x1b[0m`,
+        c(
+          'yellow',
+          `⚠ Laya System-1 failure: ${err.message}. Falling back to deterministic heuristic.`,
+        ),
       );
     }
   }

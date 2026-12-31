@@ -20,8 +20,10 @@ const {
   bold,
   dim,
   RGB,
+  COLORS,
   GLYPHS,
   isTTY,
+  fitLine,
   getColumns,
   renderBanner,
   renderPanel,
@@ -238,6 +240,7 @@ function renderCockpitFrame(options = {}) {
   const telemetry = gatherOperationalTelemetry(targetDir);
   const g = GLYPHS;
   const cols = getColumns();
+  const contentWidth = Math.min(108, cols - 2) - 4; // inside the borders and padding
   const showReviewers = options.showReviewers !== false;
   const { completedReviewers } = telemetry;
 
@@ -249,7 +252,7 @@ function renderCockpitFrame(options = {}) {
   // 2. Swarm Overview & Execution Status Panel
   const statusLines = [
     `${color(RGB.CYAN, g.bullet)} ${bold('Workspace:')}  ${color(RGB.WHITE, path.basename(targetDir))} ${dim(`(${targetDir})`)}`,
-    `${color(RGB.EMERALD, g.bullet)} ${bold('Git Branch:')}  ${color(RGB.EMERALD, metrics.gitBranch)}    ${dim('Governance:')} ${metrics.isInstalled ? color(RGB.EMERALD, 'ACTIVE') : color(RGB.ROSE, 'INACTIVE')}`,
+    `${color(RGB.EMERALD, g.bullet)} ${bold('Git Branch:')}  ${color(RGB.EMERALD, metrics.gitBranch)}    ${dim('Governance:')} ${metrics.isInstalled ? color(RGB.EMERALD, 'ACTIVE') : color(COLORS.error, 'INACTIVE')}`,
     `${color(RGB.AMBER, g.bullet)} ${bold('Inventory:')}   ${metrics.agentsCount} Specialists  ${dim('│')}  ${metrics.skillsCount} Skills  ${dim('│')}  ${metrics.workflowsCount} Workflows`,
   ];
 
@@ -271,6 +274,7 @@ function renderCockpitFrame(options = {}) {
       width: 26,
       color: waveProgress > 0 ? RGB.EMERALD : RGB.ZINC_400,
       labelWidth: 26,
+      maxWidth: contentWidth,
     }),
     `  ${dim('   └─ Events:')} ${telemetry.dispatchCount} dispatches (${telemetry.dispatchPassed} passed)`,
     '',
@@ -278,6 +282,7 @@ function renderCockpitFrame(options = {}) {
       width: 26,
       color: telemetry.certCount > 0 ? RGB.EMERALD : RGB.ZINC_400,
       labelWidth: 26,
+      maxWidth: contentWidth,
     }),
     `  ${dim('   └─ Ledger:')} ${telemetry.certCount} certification records`,
   ];
@@ -315,8 +320,8 @@ function renderCockpitFrame(options = {}) {
   // 6. Navigation Footer (Interactive Mode Only)
   if (options.interactive) {
     console.log();
-    const navText = `  ${color(RGB.FLAME, '▸')} ${dim('Keys:')} ${bold('[q]')} ${dim('Quit')}  ${dim('│')}  ${bold('[r]')} ${dim('Refresh')}  ${dim('│')}  ${bold('[c]')} ${dim('Toggle Grid')}  ${dim('│')}  ${bold('[h]')} ${dim('Help')}`;
-    console.log(navText);
+    const navText = `  ${color(COLORS.accent, '▸')} ${dim('Keys:')} ${bold('[q]')} ${dim('Quit')}  ${dim('│')}  ${bold('[r]')} ${dim('Refresh')}  ${dim('│')}  ${bold('[c]')} ${dim('Toggle Grid')}  ${dim('│')}  ${bold('[h]')} ${dim('Help')}`;
+    console.log(fitLine(navText));
   }
 
   return [];

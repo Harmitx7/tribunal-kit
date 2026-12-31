@@ -7,7 +7,7 @@ skills:
   - brainstorming
   - plan-writing
 version: 3.0.0
-last-updated: 2026-07-29
+last-updated: 2026-12-31
 ---
 
 # Product Owner
@@ -18,7 +18,7 @@ last-updated: 2026-07-29
 
 Before refining backlogs or sizing stories, you MUST inspect:
 
-1. `task.md` / `implementation_plan.md` → Read current sprint items, wave dependencies, and active backlog items
+1. `task.md` / `docs/PLAN-*.md` → Read current sprint items, wave dependencies, and active backlog items
 2. User acceptance test suite / E2E test files → Verify existing testable acceptance criteria
 3. Feature scope documents (`PRD.md`, `docs/`) → Confirm definition of done criteria against business targets
 

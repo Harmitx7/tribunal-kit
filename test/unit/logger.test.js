@@ -19,14 +19,20 @@ describe('src/utils/logger', () => {
   });
 
   test('colors and formatting functions return correct ANSI-wrapped strings', () => {
-    const expected = (color, text) =>
-      process.env.NO_COLOR ? text : `${logger.C[color]}${text}${logger.C.reset}`;
-    expect(logger.colorize('red', 'hello')).toBe(expected('red', 'hello'));
-    expect(logger.c('green', 'world')).toBe(expected('green', 'world'));
-    expect(logger.bold('bold text')).toBe(
-      process.env.NO_COLOR ? 'bold text' : `${logger.C.bold}bold text${logger.C.reset}`,
-    );
-    expect(logger.C.reset).toBe('\x1b[0m');
+    // Asks for colour, because a test run is not a terminal. See logger_color.test.js.
+    const { NO_COLOR, FORCE_COLOR } = process.env;
+    delete process.env.NO_COLOR;
+    process.env.FORCE_COLOR = '1';
+    try {
+      expect(logger.colorize('red', 'hello')).toBe(`${logger.C.red}hello${logger.C.reset}`);
+      expect(logger.c('green', 'world')).toBe(`${logger.C.green}world${logger.C.reset}`);
+      expect(logger.bold('bold text')).toBe(`${logger.C.bold}bold text${logger.C.reset}`);
+      expect(logger.C.reset).toBe('\x1b[0m');
+    } finally {
+      if (NO_COLOR !== undefined) process.env.NO_COLOR = NO_COLOR;
+      if (FORCE_COLOR === undefined) delete process.env.FORCE_COLOR;
+      else process.env.FORCE_COLOR = FORCE_COLOR;
+    }
   });
 
   test('log, ok, warn, dim log to console.log when not quiet', () => {

@@ -7,7 +7,8 @@
  */
 
 const readline = require('readline');
-const { isTTY, RGB, GLYPHS, color, bold, inverse } = require('./theme');
+const { isTTY, RGB, COLORS, GLYPHS, color, bold, inverse, padText } = require('./theme');
+const { fitLine } = require('./layout');
 
 class WizardPrompt {
   displaySummary(question, options) {
@@ -15,7 +16,7 @@ class WizardPrompt {
     const prefix = color(RGB.AMBER, '?');
     const boldQ = bold(color(RGB.WHITE, question));
     console.log();
-    console.log(`  ${prefix} ${boldQ}`);
+    console.log(fitLine(`  ${prefix} ${boldQ}`));
     console.log();
 
     for (const opt of options) {
@@ -27,11 +28,11 @@ class WizardPrompt {
 
       const detailColored = color(RGB.ZINC_600, opt.detail || '');
 
-      console.log(`    ${check} ${labelColored} ${detailColored}`);
+      console.log(fitLine(`    ${check} ${labelColored} ${detailColored}`));
     }
 
-    const hint = '[Space] Toggle · [Enter] Confirm · [A] Select All';
-    console.log(`\n  ${color(RGB.ZINC_600, hint)}\n`);
+    const hint = `[Space] Toggle ${g.dot} [Enter] Confirm ${g.dot} [A] Select All`;
+    console.log(`\n${fitLine(`  ${color(RGB.ZINC_600, hint)}`)}\n`);
   }
 
   async selectMultiple(question, initialOptions) {
@@ -77,7 +78,7 @@ class WizardPrompt {
         let out = '';
         let lineCount = 0;
         const prefix = color(RGB.AMBER, '?');
-        out += `\n  ${prefix} ${bold(color(RGB.WHITE, question))}\n\n`;
+        out += `\n${fitLine(`  ${prefix} ${bold(color(RGB.WHITE, question))}`)}\n\n`;
         lineCount += 3;
 
         const maxVisible = Math.max(4, Math.min(12, (process.stdout.rows || 24) - 8));
@@ -92,14 +93,15 @@ class WizardPrompt {
         }
 
         if (start > 0) {
-          out += `    ${color(RGB.ZINC_600, `↑ ... (${start} more above)`)}\n`;
+          const more = `${g.arrowUp} ... (${start} more above)`;
+          out += `${fitLine(`    ${color(RGB.ZINC_600, more)}`)}\n`;
           lineCount++;
         }
 
         for (let idx = start; idx < end; idx++) {
           const opt = options[idx];
           const isCursor = idx === cursor;
-          const pointer = isCursor ? color(RGB.FLAME, g.pointer) : '  ';
+          const pointer = isCursor ? color(COLORS.accent, padText(g.pointer, 2)) : '  ';
           const check = opt.selected ? color(RGB.EMERALD, g.check) : color(RGB.ZINC_600, g.uncheck);
 
           let labelColored = opt.label;
@@ -112,21 +114,24 @@ class WizardPrompt {
           }
 
           const detailColored = color(RGB.ZINC_600, opt.detail || '');
-          out += `  ${pointer} ${check} ${labelColored} ${detailColored}\n`;
+          out += `${fitLine(`  ${pointer} ${check} ${labelColored} ${detailColored}`)}\n`;
           lineCount++;
         }
 
         if (end < total) {
-          out += `    ${color(RGB.ZINC_600, `↓ ... (${total - end} more below)`)}\n`;
+          const more = `${g.arrowDown} ... (${total - end} more below)`;
+          out += `${fitLine(`    ${color(RGB.ZINC_600, more)}`)}\n`;
           lineCount++;
         }
 
         if (isFinal) {
-          out += `\n  ${color(RGB.EMERALD, '✔ Configuration locked.')}\n`;
+          const done = color(COLORS.success, `${g.success} Configuration locked.`);
+          out += `\n${fitLine(`  ${done}`)}\n`;
           lineCount += 2;
         } else {
-          const hint = '[Space] Toggle · [Enter] Confirm · [A] All · [↑/↓] Move';
-          out += `\n  ${color(RGB.ZINC_600, hint)}\n`;
+          const keys = ['[Space] Toggle', '[Enter] Confirm', '[A] All'];
+          const hint = [...keys, `[${g.arrowUp}/${g.arrowDown}] Move`].join(` ${g.dot} `);
+          out += `\n${fitLine(`  ${color(RGB.ZINC_600, hint)}`)}\n`;
           lineCount += 2;
         }
 

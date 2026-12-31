@@ -124,6 +124,202 @@ function stripNegatedClauses(rawLower) {
   };
 }
 
+function classifyCreativeTask({
+  rawLower,
+  sanitizedPrimaryText,
+  surface,
+  explicitBackendOnly,
+  isAmbiguousBrief,
+  hasExplicitUiDeliverable,
+}) {
+  const text = String(sanitizedPrimaryText || '');
+  const full = String(rawLower || '');
+
+  if (explicitBackendOnly || surface === 'backend-api') {
+    return {
+      creativeFreedom: 'none',
+      creativeDepth: 'none',
+      creativeReasons: ['skip:backend-only'],
+      hasExplicitBrandDirection: false,
+      isExactReferenceReproduction: false,
+      isDesignSystemMaintenance: false,
+      isRoutineMaintenance: false,
+    };
+  }
+
+  const isExactReferenceReproduction =
+    /\b(?:exact(?:ly)?|pixel[- ]perfect|faithful(?:ly)?|verbatim|1:1)\b[\s\S]{0,60}\b(?:reproduc|match|clone|replica|mirror|copy|figma|screenshot|mockup|reference)\b/i.test(
+      full,
+    ) ||
+    /\b(?:reproduc(?:e|ing)|clone|mirror|replicate)\b[\s\S]{0,60}\b(?:exact|figma|screenshot|mockup|reference|provided\s+layout|supplied\s+design)\b/i.test(
+      full,
+    ) ||
+    /\bmatch(?:ing)?\s+(?:the\s+)?(?:provided|supplied|attached)\s+(?:figma|screenshot|mockup|reference|design)\b/i.test(
+      full,
+    );
+
+  const hasExplicitBrandDirection =
+    /\b(?:brand[- ]mandated|explicit\s+brand|brand\s+(?:palette|color|colors|guidelines?|identity|direction|tokens?)|locked\s+tokens?|design\.md|predetermined\s+(?:design|palette|layout|direction)|existing\s+brand)\b/i.test(
+      full,
+    ) && !/\b(?:no|without)\s+brand\s+(?:guidelines?|direction|palette|tokens?|identity)\b/i.test(full);
+
+  const hasDeepCreationVerb =
+    /\b(?:new|build|create|design|architect|redesign|overhaul|reimagine|launch)\b/i.test(text);
+  const deepSurfaceMatch =
+    /\b(landing\s+page|marketing\s+(?:page|site|website)|storefront|homepage|home\s+page|portfolio|editorial\s+page|dashboard|analytics\s+console|operational\s+console|admin\s+panel|monitoring\s+console|web\s+app|web\s+application|new\s+application|new\s+app|website|saas\s+app|product\s+interface|(?:product|application|onboarding|checkout|multi-step|approval|setup)\s+(?:workflow|flow)|major\s+redesign|complete\s+redesign|full\s+redesign|ground[- ]up\s+redesign|overhaul)\b/i.exec(
+      text,
+    );
+  const isMajorRedesign =
+    /\b(?:major\s+redesign|complete\s+redesign|full\s+redesign|ground[- ]up\s+redesign|overhaul|reimagine)\b/i.test(
+      text,
+    );
+
+  const isRoutineMaintenance =
+    !isMajorRedesign &&
+    /\b(?:fix(?:ing)?|bug|patch|hotfix|regression|broken|misaligned|alignment|padding\s+bug|margin\s+bug|typo|copy\s+typo|css\s+fix|css\s+bug|lint\s+fix|typecheck|unit\s+test|mechanical\s+refactor|routine\s+refactor|refactor\s+(?:the\s+)?(?:existing|helper|hook|util|logic)|logic[- ]only|rename\s+(?:variable|prop|class|file)|bump\s+version|remove\s+unused)\b/i.test(
+      text,
+    );
+
+  const mentionsLayoutLock = /\bwithout\s+changing\s+layouts?\b|\bpredetermined\s+layout\b/i.test(full);
+  const isDesignSystemMaintenance =
+    mentionsLayoutLock ||
+    (/\b(?:design[- ]system|tailwind(?:\s+v4)?\s+config|tokens?\.css|design[- ]tokens?)\b/i.test(full) &&
+      /\b(?:spacing|token|variable|theme|scale|rename|update|maintain|maintenance|bump|sync|migrate|audit|lint|deprecat)\b/i.test(
+        full,
+      ) &&
+      !(deepSurfaceMatch && hasDeepCreationVerb && !mentionsLayoutLock));
+
+  if (isExactReferenceReproduction) {
+    return {
+      creativeFreedom: 'constrained',
+      creativeDepth: 'none',
+      creativeReasons: ['skip:exact-visual-reference'],
+      hasExplicitBrandDirection,
+      isExactReferenceReproduction: true,
+      isDesignSystemMaintenance: false,
+      isRoutineMaintenance: false,
+    };
+  }
+
+  if (isDesignSystemMaintenance) {
+    return {
+      creativeFreedom: 'constrained',
+      creativeDepth: 'none',
+      creativeReasons: ['skip:design-system-maintenance'],
+      hasExplicitBrandDirection,
+      isExactReferenceReproduction: false,
+      isDesignSystemMaintenance: true,
+      isRoutineMaintenance: false,
+    };
+  }
+
+  if (isRoutineMaintenance) {
+    return {
+      creativeFreedom: 'none',
+      creativeDepth: 'none',
+      creativeReasons: ['skip:routine-fix-or-maintenance'],
+      hasExplicitBrandDirection,
+      isExactReferenceReproduction: false,
+      isDesignSystemMaintenance: false,
+      isRoutineMaintenance: true,
+    };
+  }
+
+  const isDeepSurface =
+    (surface === 'frontend' || hasExplicitUiDeliverable || Boolean(deepSurfaceMatch)) &&
+    Boolean(deepSurfaceMatch) &&
+    (hasDeepCreationVerb || isMajorRedesign);
+
+  if (isDeepSurface) {
+    const surfaceTag = deepSurfaceMatch[1].toLowerCase().replace(/\s+/g, '-');
+    if (hasExplicitBrandDirection) {
+      return {
+        creativeFreedom: 'constrained',
+        creativeDepth: 'compact',
+        creativeReasons: [
+          'constrained:explicit-brand-direction',
+          'preserve:brand-tokens',
+          `surface:${surfaceTag}`,
+        ],
+        hasExplicitBrandDirection: true,
+        isExactReferenceReproduction: false,
+        isDesignSystemMaintenance: false,
+        isRoutineMaintenance: false,
+      };
+    }
+    return {
+      creativeFreedom: 'open',
+      creativeDepth: 'deep',
+      creativeReasons: [`deep-surface:${surfaceTag}`],
+      hasExplicitBrandDirection: false,
+      isExactReferenceReproduction: false,
+      isDesignSystemMaintenance: false,
+      isRoutineMaintenance: false,
+    };
+  }
+
+  const openComponentMatch =
+    /\b(?:new|create|build|design|add)\b[\s\S]{0,60}\b(component|panel|modal|dialog|drawer|sidebar|header|navbar|footer|card|widget|form|table|section|popover|dropdown|command\s+palette|preferences\s+panel|picker|stepper|tabs?|view|screen)\b/i.exec(
+      text,
+    );
+  const explicitOpenComposition = /\bopen\s+(?:layout|composition|creative)\b/i.test(text);
+
+  if (
+    (surface === 'frontend' || hasExplicitUiDeliverable) &&
+    (openComponentMatch || explicitOpenComposition)
+  ) {
+    const compTag = openComponentMatch
+      ? openComponentMatch[1].toLowerCase().replace(/\s+/g, '-')
+      : 'open-composition';
+    if (hasExplicitBrandDirection) {
+      return {
+        creativeFreedom: 'constrained',
+        creativeDepth: 'compact',
+        creativeReasons: [
+          'constrained:explicit-brand-direction',
+          'preserve:brand-tokens',
+          `compact-component:${compTag}`,
+        ],
+        hasExplicitBrandDirection: true,
+        isExactReferenceReproduction: false,
+        isDesignSystemMaintenance: false,
+        isRoutineMaintenance: false,
+      };
+    }
+    return {
+      creativeFreedom: 'open',
+      creativeDepth: 'compact',
+      creativeReasons: [`compact-component:${compTag}`],
+      hasExplicitBrandDirection: false,
+      isExactReferenceReproduction: false,
+      isDesignSystemMaintenance: false,
+      isRoutineMaintenance: false,
+    };
+  }
+
+  if (isAmbiguousBrief) {
+    return {
+      creativeFreedom: 'open',
+      creativeDepth: 'compact',
+      creativeReasons: ['compact:ambiguous-ui-brief'],
+      hasExplicitBrandDirection,
+      isExactReferenceReproduction: false,
+      isDesignSystemMaintenance: false,
+      isRoutineMaintenance: false,
+    };
+  }
+
+  return {
+    creativeFreedom: 'none',
+    creativeDepth: 'none',
+    creativeReasons: ['skip:no-open-creative-decision'],
+    hasExplicitBrandDirection,
+    isExactReferenceReproduction: false,
+    isDesignSystemMaintenance: false,
+    isRoutineMaintenance: false,
+  };
+}
+
 function detectTaskContext(task, files = []) {
   const raw = String(task || '');
   const lower = raw.toLowerCase();
@@ -298,6 +494,15 @@ function detectTaskContext(task, files = []) {
     surface = 'frontend';
   }
 
+  const creative = classifyCreativeTask({
+    rawLower: lower,
+    sanitizedPrimaryText,
+    surface,
+    explicitBackendOnly,
+    isAmbiguousBrief,
+    hasExplicitUiDeliverable,
+  });
+
   return {
     surface,
     isBackendOnly: explicitBackendOnly,
@@ -323,6 +528,13 @@ function detectTaskContext(task, files = []) {
     hasExplicitMotionIntent,
     preserveDesignSystem,
     isAmbiguousBrief,
+    creativeFreedom: creative.creativeFreedom,
+    creativeDepth: creative.creativeDepth,
+    creativeReasons: creative.creativeReasons,
+    hasExplicitBrandDirection: creative.hasExplicitBrandDirection,
+    isExactReferenceReproduction: creative.isExactReferenceReproduction,
+    isDesignSystemMaintenance: creative.isDesignSystemMaintenance,
+    isRoutineMaintenance: creative.isRoutineMaintenance,
   };
 }
 

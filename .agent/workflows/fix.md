@@ -1,8 +1,8 @@
 ---
-description: Auto-fix known issues with lint, formatting, imports, and TypeScript errors. Runs lint_runner.js and auto-fixers. Human approval required before applying any changes. Shows a diff of what will change before writing to disk.
+description: Auto-fix known issues with lint, formatting, imports, and TypeScript errors. Runs lint_runner.js and auto-fixers. Human approval required before applying any changes. Shows what will change before writing to disk.
 tools: Read, Grep, Glob, Bash, Edit, Write
 version: 3.0.0
-last-updated: 2026-07-30
+last-updated: 2026-12-31
 required-skills:
   - lint-and-validate
   - clean-code
@@ -24,7 +24,7 @@ Before executing auto-fixers or modifying code files to resolve lint/type issues
 
 1. Workspace Linter & Compiler Settings (`tsconfig.json`, `.eslintrc`, `biome.json`) → Confirm rule strictness and formatting standards
 2. Target File Lint Output → Execute `node .agent/scripts/lint_runner.js` to gather precise error line numbers and rule IDs
-3. Diff Verification Before Disk Write → Show explicit diff of proposed changes and confirm Human Gate approval before saving
+3. Preview Before Disk Write → Show which files the fixers would change and why, and wait for Human Gate approval before starting one
 
 4. Required Skills → Before executing, load and follow procedural rules from:
    - `lint-and-validate` (.agent/skills/lint-and-validate/SKILL.md): ESLint, Prettier, and code quality enforcement rules
@@ -64,41 +64,37 @@ Before executing auto-fixers or modifying code files to resolve lint/type issues
 
 ---
 
-## Execution Sequence
+## Phase 1 — Check (Writes Nothing)
 
 ```bash
-# 1. Run lint with auto-fix
-node .agent/scripts/lint_runner.js . --fix
+# 1. Lint errors
+node .agent/scripts/lint_runner.js .
 
-# 2. Fix remaining TypeScript errors (auto-detectable only)
-npx tsc --noEmit 2>&1 | grep "error TS"
+# 2. TypeScript errors
+npx tsc --noEmit
 
-# 3. Format all files
-npx prettier --write "src/**/*.{ts,tsx,js,json,css}"
+# 3. Files that Prettier would change
+npx prettier --check "src/**/*.{ts,tsx,js,json,css}"
 
-# 4. Check npm audit (report, don't auto-fix without approval)
+# 4. Vulnerable packages (report only)
 npm audit --audit-level=high
 ```
 
+Skip a tool that the project does not use, and say so.
+
 ---
 
-## Human Gate — Review Diff Before Applying
+## Human Gate — Review Before Applying
 
-After running fixers:
+Show what the fixers would change. Then stop and wait for the answer:
 
 ```
 ━━━ Fix Preview ━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Files that will change:
-  src/components/Button.tsx        (lint: 3 unused imports removed)
+  src/components/Button.tsx        (lint: 3 unused imports)
   src/lib/auth.ts                  (lint: missing semicolons, trailing whitespace)
   src/app/api/users/route.ts       (prettier: formatting)
-
-Diff preview:
-  --- src/components/Button.tsx
-  +++ src/components/Button.tsx
-  - import { useState, useEffect, useCallback } from 'react'; // useEffect unused
-  + import { useState, useCallback } from 'react';
 
 ━━━ Remaining Errors (Need Human Review) ━━━
 
@@ -109,7 +105,18 @@ Diff preview:
 Apply auto-fixes?  Y = write to disk | N = discard | S = select specific files
 ```
 
-**No files are written without explicit "Y" approval.**
+**No files are written without explicit "Y" approval.** The request to run `/fix` is not that approval.
+
+---
+
+## Phase 2 — Apply (Only After "Y")
+
+```bash
+node .agent/scripts/lint_runner.js . --fix
+npx prettier --write [approved files]
+```
+
+After "S", run the fixers of the project (for example `npx eslint --fix`) on the selected files only. Then show the diff.
 
 ---
 
@@ -134,7 +141,7 @@ npm test            # Must still all pass
 npm run lint        # Must be zero errors
 ```
 
-If any verification step fails after fixes → report and revert auto-fixes for that file.
+If any verification step fails after fixes → report it and undo the auto-fixes for that file. Undo only what the fixer changed: `git checkout` would also discard the user's uncommitted work.
 
 ---
 

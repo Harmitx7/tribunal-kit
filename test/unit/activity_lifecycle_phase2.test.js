@@ -626,6 +626,35 @@ describe('Phase 2: Activity Intelligence & State Tracking Engine', () => {
       expect(op.verified).toBe(true);
     });
 
+    test.each([
+      ['completed', tracker => tracker.complete('Done')],
+      ['cancelled', tracker => tracker.cancel('Stopped')],
+    ])('a failure after the operation is %s says so, and changes nothing', (status, end) => {
+      const registry = new OperationRegistry();
+      const tracker = new ActivityTracker({ operationId: 'op_late_1', title: 'Late', registry });
+      tracker.start('Late');
+      end(tracker);
+      const before = JSON.stringify([tracker.getOperation(), tracker.events]);
+
+      let thrown;
+      try {
+        tracker.failed('Late', new Error('second'), null, { terminal: true });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(IllegalStateTransitionError);
+      expect(thrown).toMatchObject({
+        code: 'ILLEGAL_STATE_TRANSITION',
+        fromState: status,
+        toState: 'failed',
+        operationId: 'op_late_1',
+        message:
+          `Illegal lifecycle state transition for operation 'op_late_1' from '${status}' ` +
+          "to 'failed': Cannot emit failure on a terminal operation",
+      });
+      expect(JSON.stringify([tracker.getOperation(), tracker.events])).toBe(before);
+    });
+
     test('creates and links child tracker hierarchies', () => {
       const parentTracker = new ActivityTracker({
         operationId: 'op_trk_parent',

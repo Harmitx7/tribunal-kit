@@ -16,7 +16,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { color, bold, dim, RGB, GLYPHS, renderBanner, renderPanel } = require('../tui');
+const { color, bold, dim, RGB, COLORS, GLYPHS, renderBanner, renderPanel } = require('../tui');
 const logger = require('../utils/logger');
 const { MetaAssuranceEngine } = require('../evolution/meta_assurance');
 const { WatcherDaemon } = require('../evolution/watcher_daemon');
@@ -139,7 +139,7 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
       const circuitBadge =
         health.circuitState === 'CLOSED'
           ? `${color(RGB.EMERALD, g.success)} ${bold(color(RGB.EMERALD, '[CLOSED · Healthy]'))}`
-          : `${color(RGB.ROSE, g.failure)} ${bold(color(RGB.ROSE, '[TRIPPED · Quarantine]'))}`;
+          : `${color(COLORS.error, g.failure)} ${bold(color(COLORS.error, '[TRIPPED · Quarantine]'))}`;
 
       const watcherBadge = daemonStatus.running
         ? `${color(RGB.EMERALD, g.success)} ${bold(color(RGB.EMERALD, `[RUNNING · PID ${daemonStatus.pid}]`))}`
@@ -162,7 +162,9 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
         `    Rollback Ratio:         ${color(RGB.CYAN, (health.rollbackRatio * 100).toFixed(1) + '%')} ${dim(`(${health.abortCount} aborts / ${health.windowCount} txs)`)}`,
       );
       if (health.quarantineReason) {
-        rsiLines.push(`    Quarantine Note:        ${color(RGB.ROSE, health.quarantineReason)}`);
+        rsiLines.push(
+          `    Quarantine Note:        ${color(COLORS.error, health.quarantineReason)}`,
+        );
       }
       rsiLines.push('');
       rsiLines.push(`  ${bold(color(RGB.WHITE, 'Watcher Daemon'))}          ${watcherBadge}`);
@@ -175,8 +177,8 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
 
       renderPanel('RSIE Autonomous Assurance Telemetry', rsiLines, {
         accessory: health.circuitState === 'CLOSED' ? '[NOMINAL]' : '[ALERT]',
-        borderColor: health.circuitState === 'CLOSED' ? RGB.SLATE_700 : RGB.ROSE,
-        titleColor: health.circuitState === 'CLOSED' ? RGB.WHITE : RGB.ROSE,
+        borderColor: health.circuitState === 'CLOSED' ? RGB.SLATE_700 : COLORS.error,
+        titleColor: health.circuitState === 'CLOSED' ? RGB.WHITE : COLORS.error,
       });
 
       return statusData;
@@ -195,7 +197,7 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
         metaAssurance.assertMutationPermitted();
       } catch (err) {
         console.error(
-          `  ${color(RGB.ROSE, GLYPHS.failure)} ${bold('Cannot execute mutation:')} ${err.message}`,
+          `  ${color(COLORS.error, GLYPHS.failure)} ${bold('Cannot execute mutation:')} ${err.message}`,
         );
         return { error: err.message, status: 'BLOCKED' };
       }
@@ -227,7 +229,7 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
           console.log(JSON.stringify({ verdict: 'BLOCKED', error: errorMsg }, null, 2));
         } else {
           console.error(
-            `\n    ${color(RGB.ROSE, '✖')} ${bold('Benchmark corpus unavailable:')} ${errorMsg}\n`,
+            `\n    ${color(COLORS.error, '✖')} ${bold('Benchmark corpus unavailable:')} ${errorMsg}\n`,
           );
         }
         return { verdict: 'BLOCKED', error: errorMsg };
@@ -238,7 +240,7 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
         console.log(JSON.stringify(result, null, 2));
       } else {
         console.log(
-          `    Verdict:             ${result.verdict === 'SUCCESS' ? color(RGB.EMERALD, 'SUCCESS') : color(RGB.ROSE, 'FAILED')}`,
+          `    Verdict:             ${result.verdict === 'SUCCESS' ? color(RGB.EMERALD, 'SUCCESS') : color(COLORS.error, 'FAILED')}`,
         );
         console.log(`    Adversarial Probes:  ${result.adversarialFindings}`);
         console.log(
@@ -251,7 +253,7 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
           );
         }
         if (result.error) {
-          console.log(`    Failure Reason:      ${color(RGB.ROSE, result.error)}`);
+          console.log(`    Failure Reason:      ${color(COLORS.error, result.error)}`);
         }
       }
       return result;
@@ -290,7 +292,7 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
     case 'rollback': {
       const txId = rawArgs[1] || flags.tx;
       if (!txId) {
-        console.error(`  ${color(RGB.ROSE, GLYPHS.failure)} Usage: tk rsi rollback <txId>`);
+        console.error(`  ${color(COLORS.error, GLYPHS.failure)} Usage: tk rsi rollback <txId>`);
         return { error: 'Missing txId' };
       }
 
@@ -316,7 +318,7 @@ async function cmdRsi(flags, processArgs = [], quiet = false) {
         flags.reason || rawArgs.slice(1).join(' ') || 'Manual operator emergency freeze';
       const state = metaAssurance.tripCircuitBreaker(reason);
       console.log(
-        `  ${color(RGB.ROSE, GLYPHS.failure)} ${bold('Circuit Breaker TRIPPED')}: state=${state.circuitState} (Quarantine active)`,
+        `  ${color(COLORS.error, GLYPHS.failure)} ${bold('Circuit Breaker TRIPPED')}: state=${state.circuitState} (Quarantine active)`,
       );
       return state;
     }

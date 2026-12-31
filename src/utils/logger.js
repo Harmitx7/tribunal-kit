@@ -14,6 +14,7 @@ exports.dbg = dbg;
 exports.hasColor = hasColor;
 
 const theme = require('../tui/theme');
+const { colorOverride } = require('../tui/capabilities');
 
 // src/utils/logger.ts
 exports.C = {
@@ -31,17 +32,18 @@ exports.C = {
   bgCyan: '\x1b[46m',
 };
 
+/** Read on every call, because callers may set NO_COLOR or FORCE_COLOR while running. */
 function hasColor() {
-  if (process.env.NO_COLOR) return false;
-  if (process.env.FORCE_COLOR !== undefined) {
-    return process.env.FORCE_COLOR !== '0' && process.env.FORCE_COLOR !== 'false';
-  }
-  return theme.hasColor;
+  return colorOverride() ?? theme.hasColor;
+}
+
+/** Makes a message safe to print. Colours stay when the terminal shows them. */
+function clean(msg) {
+  return theme.sanitizeTerminal(msg, { keepStyle: hasColor() });
 }
 
 function colorize(color, text) {
-  if (process.env.NO_COLOR) return String(text);
-  if (!exports.C[color]) return String(text);
+  if (!hasColor() || !exports.C[color]) return String(text);
   return `${exports.C[color]}${text}${exports.C.reset}`;
 }
 
@@ -50,7 +52,7 @@ function c(color, text) {
 }
 
 function bold(text) {
-  if (process.env.NO_COLOR) return String(text);
+  if (!hasColor()) return String(text);
   return `${exports.C.bold}${text}${exports.C.reset}`;
 }
 
@@ -63,22 +65,20 @@ function setLogLevels(q, v) {
 }
 
 function log(msg) {
-  if (!quiet) console.log(theme.sanitizeTerminal(msg));
+  if (!quiet) console.log(clean(msg));
 }
 
 function ok(msg) {
   if (!quiet) {
     const glyph = (theme.GLYPHS && theme.GLYPHS.success) || '✔';
-    const tag = hasColor() ? c('green', glyph) : glyph;
-    console.log(`  ${tag} ${theme.sanitizeTerminal(msg)}`);
+    console.log(`  ${c('green', glyph)} ${clean(msg)}`);
   }
 }
 
 function warn(msg, { stderr = false } = {}) {
   if (!quiet) {
     const glyph = (theme.GLYPHS && theme.GLYPHS.warning) || '⚠';
-    const tag = hasColor() ? c('yellow', glyph) : glyph;
-    const message = `  ${tag}  ${theme.sanitizeTerminal(msg)}`;
+    const message = `  ${c('yellow', glyph)}  ${clean(msg)}`;
     if (stderr) console.error(message);
     else console.log(message);
   }
@@ -86,23 +86,18 @@ function warn(msg, { stderr = false } = {}) {
 
 function err(msg) {
   const glyph = (theme.GLYPHS && theme.GLYPHS.failure) || '✖';
-  const tag = hasColor() ? c('red', glyph) : glyph;
-  console.error(`  ${tag} ${theme.sanitizeTerminal(msg)}`);
+  console.error(`  ${c('red', glyph)} ${clean(msg)}`);
 }
 
 function dim(msg) {
   if (!quiet) {
-    const sanitized = theme.sanitizeTerminal(msg);
-    console.log(`  ${hasColor() ? c('gray', sanitized) : sanitized}`);
+    console.log(`  ${c('gray', clean(msg))}`);
   }
 }
 
 function dbg(msg) {
   if (verbose) {
     const glyph = (theme.GLYPHS && theme.GLYPHS.bullet) || '⊡';
-    const sanitized = theme.sanitizeTerminal(msg);
-    const tag = hasColor() ? c('gray', glyph) : glyph;
-    const body = hasColor() ? c('gray', sanitized) : sanitized;
-    console.log(`  ${tag} ${body}`);
+    console.log(`  ${c('gray', glyph)} ${c('gray', clean(msg))}`);
   }
 }

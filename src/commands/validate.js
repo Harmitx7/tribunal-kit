@@ -18,7 +18,7 @@ const {
   validateLexicalPath,
 } = require('../utils/path_containment');
 const { crawlAgents } = require('../../.agent/scripts/integrity_manifest');
-const { color, bold, RGB, GLYPHS, ActionTree } = require('../tui');
+const { color, bold, RGB, COLORS, GLYPHS, ActionTree } = require('../tui');
 
 function validateProjectRootOption(rawPath) {
   if (!rawPath) return process.cwd();
@@ -106,7 +106,7 @@ async function cmdValidate(flags, quiet = false) {
       );
     } else {
       console.error(
-        `  ${color(RGB.ROSE, g.failure)} ${bold('Validation blocked:')} ${pathErr.message}`,
+        `  ${color(COLORS.error, g.failure)} ${bold('Validation blocked:')} ${pathErr.message}`,
       );
     }
     process.exit(1);
@@ -135,7 +135,7 @@ async function cmdValidate(flags, quiet = false) {
         );
       } else {
         console.error(
-          `  ${color(RGB.ROSE, g.failure)} ${bold('Validation blocked:')} ${secErr.message}`,
+          `  ${color(COLORS.error, g.failure)} ${bold('Validation blocked:')} ${secErr.message}`,
         );
       }
       process.exit(1);
@@ -152,7 +152,7 @@ async function cmdValidate(flags, quiet = false) {
         );
       } else {
         console.error(
-          `  ${color(RGB.ROSE, g.failure)} ${bold('File not found for validation:')} ${fileToValidate}`,
+          `  ${color(COLORS.error, g.failure)} ${bold('File not found for validation:')} ${fileToValidate}`,
         );
       }
       process.exit(1);
@@ -273,7 +273,7 @@ async function cmdValidate(flags, quiet = false) {
         );
       } else {
         console.error(
-          `  ${color(RGB.ROSE, g.failure)} ${bold('Validation failed:')} ${err.message}`,
+          `  ${color(COLORS.error, g.failure)} ${bold('Validation failed:')} ${err.message}`,
         );
       }
       process.exit(1);
@@ -292,7 +292,7 @@ async function cmdValidate(flags, quiet = false) {
       );
     } else {
       console.error(
-        `  ${color(RGB.ROSE, g.failure)} ${bold('No .agent/ directory found.')} Run ${color(RGB.CYAN, 'tk init')} first.`,
+        `  ${color(COLORS.error, g.failure)} ${bold('No .agent/ directory found.')} Run ${color(RGB.CYAN, 'tk init')} first.`,
       );
     }
     process.exit(1);
@@ -317,7 +317,7 @@ async function cmdValidate(flags, quiet = false) {
       );
     } else {
       console.error(
-        `  ${color(RGB.ROSE, g.failure)} ${bold('Validation blocked:')} ${secErr.message}`,
+        `  ${color(COLORS.error, g.failure)} ${bold('Validation blocked:')} ${secErr.message}`,
       );
     }
     process.exit(1);
@@ -353,7 +353,7 @@ async function cmdValidate(flags, quiet = false) {
       );
     } else {
       console.error(
-        `  ${color(RGB.ROSE, g.failure)} ${bold('Validation failed:')} Missing required .agent/ subdirectories: ${missing.join(', ')}`,
+        `  ${color(COLORS.error, g.failure)} ${bold('Validation failed:')} Missing required .agent/ subdirectories: ${missing.join(', ')}`,
       );
     }
     process.exit(1);
@@ -387,7 +387,7 @@ async function cmdValidate(flags, quiet = false) {
       );
     } else {
       console.error(
-        `  ${color(RGB.ROSE, g.failure)} ${bold('Validation failed:')} No master rules found in .agent/rules/ (GEMINI.md or kernel.md).`,
+        `  ${color(COLORS.error, g.failure)} ${bold('Validation failed:')} No master rules found in .agent/rules/ (GEMINI.md or kernel.md).`,
       );
     }
     process.exit(1);

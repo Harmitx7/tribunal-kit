@@ -17,8 +17,10 @@ const {
 } = require('../progressive_disclosure');
 
 let tuiTheme = null;
+let COLORS = {};
 try {
   tuiTheme = require('../../tui/theme');
+  ({ COLORS } = require('../../tui/tokens'));
 } catch {
   // Graceful fallback if theme not present
 }
@@ -32,10 +34,10 @@ const STATE_COLORS = {
   [EVENT_TYPES.PROGRESS_UPDATED]: [56, 189, 248],
   [EVENT_TYPES.EVIDENCE_COLLECTED]: [56, 189, 248],
   [EVENT_TYPES.VALIDATION_PASSED]: [35, 195, 105], // EMERALD
-  [EVENT_TYPES.VALIDATION_FAILED]: [244, 63, 94], // ROSE
+  [EVENT_TYPES.VALIDATION_FAILED]: COLORS.error,
   [EVENT_TYPES.WARNING_DETECTED]: [245, 158, 11], // AMBER
-  [EVENT_TYPES.APPROVAL_REQUIRED]: [225, 75, 45], // FLAME
-  [EVENT_TYPES.OPERATION_BLOCKED]: [244, 63, 94],
+  [EVENT_TYPES.APPROVAL_REQUIRED]: COLORS.accent,
+  [EVENT_TYPES.OPERATION_BLOCKED]: COLORS.error,
   [EVENT_TYPES.RETRY_STARTED]: [245, 158, 11],
   [EVENT_TYPES.OPERATION_COMPLETED]: [35, 195, 105],
   [EVENT_TYPES.OPERATION_CANCELLED]: [113, 113, 122], // ZINC

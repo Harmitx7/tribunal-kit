@@ -9,7 +9,8 @@ const path_1 = __importDefault(require('path'));
 const logger_1 = require('../utils/logger');
 const { overwriteBridges } = require('../utils/bridge_files');
 const { buildBridges, readRules, updateBridges } = require('../utils/bridge_content');
-const { extractPositionalArgs } = require('../utils/helpers');
+const { extractPositionalArgs, printIdentity } = require('../utils/helpers');
+const { startOperation } = require('../utils/operation');
 
 function parseSyncArgs(flags = {}, quiet = false, processArgs = process.argv) {
   const rawArgs = Array.isArray(processArgs) ? processArgs.slice(2) : [];
@@ -43,6 +44,44 @@ function parseSyncArgs(flags = {}, quiet = false, processArgs = process.argv) {
   };
 }
 
+const KEPT_REASONS = {
+  user: 'not changed, it has no Tribunal part and counts as your own file',
+  damaged: 'not changed, the start or end of its Tribunal part is missing',
+};
+const OLDER_VERSION_ADVICE = [
+  'If you added your own text to them: text between the old rules is only in the saved versions.',
+  'Text above and below the old rules was kept if their end was clear. Check that it is yours.',
+];
+
+/**
+ * For a terminal: the files as a list, and the rest in the panel.
+ * @returns {boolean} Whether it was shown. If not, the plain text is still missing
+ */
+function showResult(operation, { targetDir, written, forceCommand }) {
+  if (!operation.isShown) {
+    operation.complete('The files are up to date.');
+    return false;
+  }
+  const changed = written.filter(({ kept }) => !kept);
+  const kept = written.filter(bridge => bridge.kept);
+  const older = written.filter(({ isOlder }) => isOlder).map(({ relPath }) => relPath);
+  for (const { relPath, backup } of changed) {
+    (0, logger_1.ok)(relPath);
+    if (backup) (0, logger_1.dim)(`  previous version saved to ${backup}`);
+  }
+  console.log();
+  for (const bridge of kept) operation.warn(`${bridge.relPath} ${KEPT_REASONS[bridge.kept]}`);
+  if (older.length > 0) {
+    const names = `Updated from an older version: ${older.join(', ')}.`;
+    operation.warn([names, ...OLDER_VERSION_ADVICE].join(' '));
+  }
+  return operation.complete(
+    'The files have the rules of this project.',
+    { Project: targetDir, Updated: changed.length, 'Not changed': kept.length },
+    kept.length > 0 ? `To replace these files too, after a backup: ${forceCommand}` : null,
+  );
+}
+
 async function cmdSync(flags = {}, quiet = false, processArgs = process.argv) {
   const { targetDir, isQuiet, isHelp, isForce } = parseSyncArgs(flags, quiet, processArgs);
   if (isHelp) {
@@ -60,9 +99,15 @@ async function cmdSync(flags = {}, quiet = false, processArgs = process.argv) {
     return;
   }
   const agentDest = path_1.default.join(targetDir, '.agent');
+  const operation = startOperation('Sync IDE bridge files', { isQuiet, printsSteps: false });
+  if (operation.isShown) printIdentity('IDE Sync');
+  operation.check('Checking the project', targetDir);
 
   if (!fs_1.default.existsSync(agentDest)) {
-    if (!isQuiet) {
+    const isShown = operation.fail('.agent/ directory not found.', {
+      next: 'Run `tk init` first.',
+    });
+    if (!isQuiet && !isShown) {
       console.error(`│  ${(0, logger_1.c)('red', '✖ Error: .agent/ directory not found.')}`);
       console.error(`│  ${(0, logger_1.c)('gray', 'Run `tk init` first.')}`);
     }
@@ -71,7 +116,8 @@ async function cmdSync(flags = {}, quiet = false, processArgs = process.argv) {
 
   const rules = readRules(agentDest);
   if (!rules) {
-    if (!isQuiet) {
+    const isShown = operation.fail('.agent/rules/kernel.md (or GEMINI.md) not found, or empty.');
+    if (!isQuiet && !isShown) {
       console.error(
         `│  ${(0, logger_1.c)('red', '✖ Error: .agent/rules/kernel.md (or GEMINI.md) not found, or empty.')}`,
       );
@@ -79,25 +125,32 @@ async function cmdSync(flags = {}, quiet = false, processArgs = process.argv) {
     process.exit(1);
   }
 
-  if (!isQuiet) {
+  if (!isQuiet && !operation.isShown) {
     console.log(`\n╭─ ${(0, logger_1.c)('bold', 'Tribunal IDE Sync')} ──────────────────`);
     console.log('│');
     console.log(`│  ${(0, logger_1.c)('gray', '✦ Regenerating IDE bridge files...')}`);
   }
 
-  const bridges = buildBridges(rules);
+  operation.step('Updating the files');
   /** @type {import('../utils/bridge_content').BridgeResult[]} */
-  const written = isForce
-    ? overwriteBridges(targetDir, bridges)
-    : updateBridges(targetDir, bridges, rules);
-  const reasons = {
-    user: 'not changed, it has no Tribunal part and counts as your own file',
-    damaged: 'not changed, the start or end of its Tribunal part is missing',
-  };
+  let written;
+  try {
+    const bridges = buildBridges(rules);
+    written = isForce
+      ? overwriteBridges(targetDir, bridges)
+      : updateBridges(targetDir, bridges, rules);
+  } catch (error) {
+    operation.fail(error);
+    throw error;
+  }
+  const isHere = path_1.default.relative(process.cwd(), targetDir) === '';
+  const forceCommand = `tk sync --force${isHere ? '' : ` --path "${targetDir}"`}`;
+  if (showResult(operation, { targetDir, written, forceCommand })) return;
+
   for (const { relPath, backup, kept } of written) {
     if (!isQuiet) {
       if (kept) {
-        console.log(`│  ${(0, logger_1.c)('yellow', '•')} ${relPath} ${reasons[kept]}`);
+        console.log(`│  ${(0, logger_1.c)('yellow', '•')} ${relPath} ${KEPT_REASONS[kept]}`);
         continue;
       }
       console.log(`│  ${(0, logger_1.c)('green', '✔')} ${relPath}`);
@@ -110,19 +163,12 @@ async function cmdSync(flags = {}, quiet = false, processArgs = process.argv) {
   if (!isQuiet) {
     const gray = text => console.log(`│    ${(0, logger_1.c)('gray', text)}`);
     if (written.some(bridge => bridge.kept)) {
-      const isHere = path_1.default.relative(process.cwd(), targetDir) === '';
-      const project = isHere ? '' : ` --path "${targetDir}"`;
-      gray(`To replace these files too, after a backup: tk sync --force${project}`);
+      gray(`To replace these files too, after a backup: ${forceCommand}`);
     }
     const older = written.filter(bridge => bridge.isOlder).map(bridge => bridge.relPath);
     if (older.length > 0) {
       gray(`Updated from an older version: ${older.join(', ')}`);
-      gray(
-        'If you added your own text to them: text between the old rules is only in the saved versions.',
-      );
-      gray(
-        'Text above and below the old rules was kept if their end was clear. Check that it is yours.',
-      );
+      OLDER_VERSION_ADVICE.forEach(gray);
     }
     console.log(`│  ${(0, logger_1.c)('green', '✔ Sync complete.')}`);
     console.log('╰────────────────────────────────────────\n');

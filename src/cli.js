@@ -8,8 +8,9 @@
  */
 Object.defineProperty(exports, '__esModule', { value: true });
 exports.main = main;
-// For tests only, so it stays out of the public export list.
+// For tests only, so they stay out of the public export list.
 Object.defineProperty(exports, 'parseArgs', { value: parseArgs, enumerable: false });
+Object.defineProperty(exports, 'cmdHelp', { value: cmdHelp, enumerable: false });
 
 // ── Lazy Command Exports (Programmatic API parity with ESM & index.d.ts) ──
 exports.cmdInit = (flags, quiet) => loadCmd('./commands/init', 'cmdInit')(flags, quiet);
@@ -294,15 +295,22 @@ function parseArgs(argv) {
 }
 function cmdHelp(quiet = false) {
   (0, helpers_1.banner)(quiet);
-  const { color, bold, dim, RGB } = require('./tui');
+  const tui = require('./tui');
+  const { color, dim, emphasize, renderEntry, wrapLines, RGB, COLORS, GLYPHS } = tui;
+  const isAscii = tui.isTTY && !tui.isUtf8;
 
-  const cmd = (name, desc) => `    ${color(RGB.CYAN, name.padEnd(16))} ${dim(desc)}`;
-  const opt = (flag, desc) => `    ${color(RGB.AMBER, flag.padEnd(24))} ${dim(desc)}`;
-  const ex = s => `    ${color(RGB.FLAME, '▸')} ${color(RGB.WHITE, s)}`;
+  const cmd = (name, desc) => renderEntry(`    ${color(RGB.CYAN, name.padEnd(16))}`, desc, dim);
+  const opt = (flag, desc) => renderEntry(`    ${color(RGB.AMBER, flag.padEnd(24))}`, desc, dim);
+  const ex = s =>
+    renderEntry(`    ${color(COLORS.accent, isAscii ? GLYPHS.marker : '▸')}`, s, line =>
+      color(COLORS.text, line),
+    );
   const section = (title, icon = '✦') => {
     console.log();
-    console.log(`  ${color(RGB.FLAME, icon)} ${bold(color(RGB.WHITE, title))}`);
-    console.log(`  ${dim('─'.repeat(48))}`);
+    const mark = color(COLORS.accent, isAscii ? GLYPHS.star : icon);
+    console.log(tui.fitLine(`  ${mark} ${emphasize('title', title)}`));
+    const rule = (isAscii ? GLYPHS.boxH : '─').repeat(48);
+    console.log(`  ${dim(tui.isTTY ? rule.slice(0, Math.max(1, tui.getColumns() - 2)) : rule)}`);
   };
 
   section('Core Lifecycle & Platform', '⚡');
@@ -365,14 +373,13 @@ function cmdHelp(quiet = false) {
     opt('--minimal', `Install core agents & skills only (~${coreAgentCount} specialists)`),
   );
   console.log(opt('--version, -v', 'Print installed package version'));
-  console.log(
-    `    ${dim('Native-only acceleration tools require a verified core binary; uncertified legacy commands are disabled.')}`,
-  );
+  const nativeNote =
+    'Native-only acceleration tools require a verified core binary; uncertified legacy commands are disabled.';
+  for (const line of wrapLines(nativeNote, 4)) console.log(`    ${dim(line)}`);
 
   section('Aliases & Shortcuts', '❯');
-  console.log(
-    `    ${color(RGB.CYAN, 'tk')}            ${dim('Shorthand for tribunal-kit (e.g., tk status, tk rsi)')}`,
-  );
+  const shorthand = 'Shorthand for tribunal-kit (e.g., tk status, tk rsi)';
+  console.log(renderEntry(`    ${color(RGB.CYAN, 'tk')}           `, shorthand, dim));
 
   section('Key Examples', '💡');
   console.log(ex('tk status'));

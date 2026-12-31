@@ -46,7 +46,7 @@ function auditFile(filePath) {
   return issues;
 }
 
-function runVisualAudit(filePath) {
+function runVisualAudit(filePath, options = {}) {
   if (!fs.existsSync(filePath)) {
     return {
       status: 'ERROR',
@@ -60,14 +60,21 @@ function runVisualAudit(filePath) {
   const violations = [];
   let score = 100;
 
-  // 1. Purple/Violet AI cliché color check
+  // 1. Purple/Violet AI cliché color check (honor explicit T3 brand waivers)
   const purpleRegex = /#(?:7[cC]3[aA][eE][dD]|8[bB]5[cC][fF]6|9333ea|a855f7|c084fc)/i;
-  if (purpleRegex.test(content) || /color:\s*(?:purple|violet)/i.test(content)) {
+  const hasBrandPurpleWaiver =
+    Boolean(options.allowBrandPurple) ||
+    Boolean(options.allowPurpleGradient) ||
+    /brand[- ]waiver\s*:\s*(?:t3|explicit\s+brand)|allow-brand-purple/i.test(content);
+  if (
+    !hasBrandPurpleWaiver &&
+    (purpleRegex.test(content) || /color:\s*(?:purple|violet)/i.test(content))
+  ) {
     violations.push({
       rule: 'NO_PURPLE_CLICHE',
       severity: 'REJECTED',
       description:
-        'Primary color uses AI cliché purple/violet (#7C3AED, #8B5CF6). Use signal orange, acid green, slate, or OKLCH blue instead.',
+        'Primary color uses AI cliché purple/violet (#7C3AED, #8B5CF6) without explicit T3 brand waiver. Use signal orange, acid green, slate, or OKLCH blue — or pass allowBrandPurple / add a `brand-waiver: T3 explicit brand` comment.',
       impact: -25,
     });
     score -= 25;
@@ -190,7 +197,9 @@ function main() {
         : null;
 
   if (targetPath) {
-    const result = runVisualAudit(path.resolve(targetPath));
+    const result = runVisualAudit(path.resolve(targetPath), {
+      allowBrandPurple: args.includes('--allow-brand-purple'),
+    });
     console.log(JSON.stringify(result, null, 2));
     if (result.status === 'REJECTED') {
       process.exit(1);

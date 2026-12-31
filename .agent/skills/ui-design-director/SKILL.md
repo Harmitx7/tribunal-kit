@@ -76,6 +76,8 @@ See `references/domains/frontend/creative-direction-systems.md` for full preset 
 # Design Decision Record (DDR): [Feature / Product Name]
 
 - **Visual Direction:** TECHNICAL_UTILITARIAN | MODERN_PRODUCT_CRAFT | DENSE_ANALYTICAL | MINIMAL_EDITORIAL | SOFT_APPROACHABLE
+- **Creative Mode & Divergence:** `open|constrained / deep|compact` | **Conventional First Choice:** [default named] | **Challenge / Retention Rationale:** [why diverged or retained]
+- **6-Axis Fingerprint:** `Heading | Body | Dividers | Focal Medium | Nav Posture | Elevation`
 - **Core Intent:** [e.g., High scannability, keyboard speed, zero cognitive fatigue]
 - **Color Architecture (OKLCH):**
   - `--surface-0`: `oklch(...)` (base canvas)

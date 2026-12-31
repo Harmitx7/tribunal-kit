@@ -2,7 +2,7 @@
 description: Multi-Agent Swarm Orchestration. Supervisor decomposes a complex goal into sub-tasks, dispatches to specialist Workers via structured JSON contracts, collects results via allSettled fan-in, and synthesizes a unified deliverable. Validates payloads via swarm_dispatcher.js before dispatch.
 tools: Read, Grep, Glob, Bash, Edit, Write
 version: 3.0.0
-last-updated: 2026-07-30
+last-updated: 2026-12-31
 required-skills:
   - parallel-agents
   - agent-organizer
@@ -57,35 +57,35 @@ The Supervisor agent activates and:
 
 ## Phase 2 — Worker Dispatch Contracts
 
-Every worker receives a structured JSON contract (not natural language):
+Every worker receives a structured JSON contract (not natural language). The dispatcher accepts exactly this form:
 
 ```json
 {
-  "task_id": "audit-auth-routes",
-  "worker_type": "backend-specialist",
-  "scope": "Audit all files in src/app/api/auth/ for security and type safety",
-  "files_to_read": [
-    "src/app/api/auth/login/route.ts",
-    "src/app/api/auth/register/route.ts",
-    "src/middleware.ts"
-  ],
-  "files_to_write": [],
-  "context_summary": [
-    "Next.js 15 App Router project",
-    "Auth uses next-auth v5 (auth.ts pattern)",
-    "Database: Prisma 6 on PostgreSQL"
-  ],
-  "constraints": [
-    "Report findings only — do not modify files",
-    "Report BLOCKED if you cannot determine auth pattern from provided files"
-  ],
-  "output_format": {
-    "status": "COMPLETE | BLOCKED | ERROR",
-    "findings": ["list of specific issues found with file+line references"],
-    "summary": "2-3 sentence summary"
-  }
+  "dispatch_micro_workers": [
+    {
+      "target_agent": "database-architect",
+      "task_description": "Add a nullable phone column to the users table, with a migration.",
+      "context_summary": "PostgreSQL 16, Prisma 6. Constraints: existing rows stay valid; phone numbers never appear in logs; change only prisma/.",
+      "files_attached": ["prisma/schema.prisma"],
+      "skills_required": [],
+      "confidence_score": 90
+    },
+    {
+      "target_agent": "security-auditor",
+      "task_description": "Check who can read the new phone field through the users API.",
+      "context_summary": "Express 5, session cookies. Constraints: report findings only; change no file.",
+      "files_attached": ["src/api/users.js", "src/middleware/auth.js"],
+      "skills_required": [],
+      "confidence_score": 85
+    }
+  ]
 }
 ```
+
+- `target_agent` is the name of a file in `.agent/agents/`, without `.md`. Look it up, do not guess it. A skill is not an agent.
+- `context_summary` is the only place where the worker sees constraints. Copy each one that touches its part, and name the files that it may change.
+- `skills_required` lists folders of `.agent/skills/`. Leave it empty if none is needed.
+- `confidence_score` below 70 means: settle the open question first, then dispatch.
 
 ---
 
@@ -96,6 +96,8 @@ Before dispatching, validate all worker contracts:
 ```bash
 node .agent/scripts/swarm_dispatcher.js --file payload.json
 ```
+
+The command also prints the prompt for each worker. Do not use `--mode swarm` here: it runs the registered reviewers and ignores all other agents.
 
 If validation passes → dispatch workers in parallel.
 If validation fails → fix payload before dispatch.
@@ -125,7 +127,7 @@ Fan-In:        Supervisor aggregates, resolves conflicts
 Workers report exactly one of three terminal statuses:
 
 ```
-COMPLETE: Work done. Include output_format fields.
+COMPLETE: Work done. Include a summary, the files changed, and the checks that ran with their results.
 
 BLOCKED: Cannot proceed without missing prerequisite.
   blocked_by: [specific missing information]
@@ -192,7 +194,7 @@ Task:        audit-auth-routes
 Attempts:    3 of 3
 Last Error:  Could not resolve auth.ts import path — tsconfig paths not in scope
 Context:     Files provided: src/app/api/auth/*.ts — missing: tsconfig.json
-Suggestion:  Include tsconfig.json in files_to_read for next dispatch
+Suggestion:  Include tsconfig.json in files_attached for next dispatch
 ```
 
 ---

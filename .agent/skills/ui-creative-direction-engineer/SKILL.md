@@ -92,7 +92,7 @@ See `references/domains/frontend/creative-direction-systems.md` for expanded pre
 
 ### 3. Structural-Axis Exploration (`EXT-MAGI-0051`)
 
-When a brief calls for exploring distinct directions (`st-ui-explore` or multi-variant critique), vary **structural axes** — information hierarchy, navigation posture, grid rhythm, media-to-copy balance, and interaction flow — rather than cloning one layout and swapping accent colors or font weights. Present 2–3 genuinely differentiated architectural directions before converging on tokens.
+When `creativeDepth` is `deep` or a brief requests variant critique, first name the **conventional first** layout and flag generic/unsupported elements. Then explore 2–3 directions varying **structural axes** — information hierarchy, navigation posture, grid rhythm, media-to-copy balance, content presentation, and interaction flow. Changing only colors, fonts, shadows, or border radii does not qualify. Retain a conventional layout when product context or T1–T5 constraints justify it, and hand off chosen structural specs to `ui-design-director` (DDR) and `design-lab` (if prototyping).
 
 ## Failure Handling & Capability Fallbacks
 

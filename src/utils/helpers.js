@@ -6,6 +6,7 @@ Object.defineProperty(exports, '__esModule', { value: true });
 exports.runShellAsync = runShellAsync;
 exports.getKitAgent = getKitAgent;
 exports.banner = banner;
+exports.printIdentity = printIdentity;
 exports.extractPositionalArgs = extractPositionalArgs;
 const child_process_1 = require('child_process');
 const fs_1 = __importDefault(require('fs'));
@@ -179,6 +180,13 @@ function banner(quiet) {
   if (quiet) return;
   const PKG = require('../../package.json');
   renderBanner(PKG.version, quiet);
+}
+
+/** The name of the kit on one line, with what the command is about. For terminals only. */
+function printIdentity(context) {
+  const { identityHeader } = require('../tui/components');
+  const { version } = require('../../package.json');
+  console.log(`\n${identityHeader({ version, context }).join('\n')}\n`);
 }
 
 function extractPositionalArgs(argv = process.argv, commandName, optionsWithValues = []) {

@@ -345,10 +345,14 @@ class ActivityTracker {
     if (progress && this.operation) {
       this.operation.setProgress(progress);
     }
+    // Without a total the checked progress is used, because it does not claim to be measured.
+    const isCounted = progress && typeof progress.current === 'number';
+    const isUnknownTotal = isCounted && (progress.total ?? null) === null;
+    const given = isUnknownTotal && this.operation ? this.operation.progress : progress;
     return this._dispatch({
       eventType: ACTIVITY_STATES.TESTS_RUNNING,
       title: `Running Tests: ${target}`,
-      progress: progress || (this.operation ? this.operation.progress : null),
+      progress: given || (this.operation ? this.operation.progress : null),
       nextAction,
       ...options,
     });
@@ -461,9 +465,9 @@ class ActivityTracker {
     if (this.operation) {
       if (isTerminalState(this.operation.status)) {
         throw new IllegalStateTransitionError(
-          this.operationId,
           this.operation.status,
           LIFECYCLE_STATES.FAILED,
+          this.operationId,
           'Cannot emit failure on a terminal operation',
         );
       }

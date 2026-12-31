@@ -6,6 +6,8 @@ const crypto = require('crypto');
 const child_process = require('child_process');
 const readline = require('readline');
 const { log, err, dim, c } = require('../utils/logger');
+const { startOperation, hasViewer } = require('../utils/operation');
+const { printIdentity } = require('../utils/helpers');
 const { getLayaDir, getConfigPath, EXPECTED_MODEL_HASHES } = require('../system1/provider');
 const {
   buildDecisionPlanAsync,
@@ -57,54 +59,33 @@ const RECEPTRON_LAYA_VERSION = '0.1.2';
 const ONNXRUNTIME_NODE_VERSION = '1.22.0';
 const TARGET_MODEL_VERSION = 'v1.0.0';
 
-class Spinner {
-  constructor(text, totalSteps, currentStep, quiet) {
-    this.text = text;
+const SETUP_STEPS = 5;
+
+/** The numbered steps of the setup. Their messages stay on the screen, below them KERN moves. */
+class SetupSteps {
+  constructor(operation, quiet) {
+    this.operation = operation;
     this.quiet = quiet;
-    this.frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-    this.idx = 0;
-    this.timer = null;
-    this.stepStr = totalSteps ? `[${currentStep}/${totalSteps}] ` : '';
-    if (!quiet) log(`\n${this.stepStr}${this.text}`);
+    this.number = 0;
   }
-  start(subtext = 'Processing...') {
-    if (this.quiet) return;
-    this.subtext = subtext;
-    if (process.stdout.isTTY && process.env.NODE_ENV !== 'test') {
-      process.stdout.write(`\x1B[?25l`);
-      this.timer = setInterval(() => {
-        process.stdout.write(`\r      ${this.frames[this.idx]} ${this.subtext}`);
-        this.idx = (this.idx + 1) % this.frames.length;
-      }, 80);
-    } else {
-      log(`      ... ${this.subtext}`);
-    }
-  }
-  update(subtext) {
-    if (this.quiet) return;
-    this.subtext = subtext;
+  /** With `isBlocking` nothing can move until the step is over, so its text has to say it. */
+  start(title, subtext, { isBlocking = false } = {}) {
+    const { operation, quiet } = this;
+    this.number++;
+    if (!quiet) log(`\n[${this.number}/${SETUP_STEPS}] ${title}`);
+    if (isBlocking) operation.pause();
+    operation.step(title, subtext);
+    if (!quiet && (isBlocking || !operation.isAnimated)) log(`      ... ${subtext}`);
   }
   succeed(text) {
-    if (this.quiet) return;
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-      process.stdout.write(`\r      ✓ ${text}\x1B[K\n`);
-      process.stdout.write(`\x1B[?25h`);
-    } else {
-      log(`      ✓ ${text}`);
-    }
+    if (!this.quiet) log(`      ✓ ${text}`);
+    this.operation.completeStep();
+    this.operation.resume();
   }
   fail(text) {
     if (this.quiet) return;
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-      process.stdout.write(`\r      ✖ ${text}\x1B[K\n`);
-      process.stdout.write(`\x1B[?25h`);
-    } else {
-      err(`      ✖ ${text}`);
-    }
+    if (this.operation.isShown) log(`      ✖ ${text}`);
+    else err(`      ✖ ${text}`);
   }
 }
 
@@ -319,7 +300,9 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
   const targetModel = TARGET_MODEL_VERSION;
 
   if (!quiet) {
-    if (mode === 'setup' || mode === 'update' || mode === 'repair' || mode === 'enable') {
+    if (hasViewer()) {
+      printIdentity('System-1 Setup');
+    } else if (mode === 'setup' || mode === 'update' || mode === 'repair' || mode === 'enable') {
       log(`┌──────────────────────────────────────────────┐`);
       log(`│              TRIBUNAL KIT                    │`);
       log(`│             SYSTEM-1 SETUP                   │`);
@@ -335,6 +318,8 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
     return;
   }
 
+  const operation = startOperation('Set up System-1', { isQuiet: quiet, printsSteps: false });
+  const steps = new SetupSteps(operation, quiet);
   let installLock = null;
   try {
     installLock = await acquireInstallLock(layaDir);
@@ -343,8 +328,9 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
       if (!fs.existsSync(modelsDir)) fs.mkdirSync(modelsDir, { recursive: true });
 
       // Step 1: Installing isolated runtime
-      const s1 = new Spinner('Installing isolated runtime', 5, 1, quiet);
-      s1.start('Installing dependencies...');
+      steps.start('Installing isolated runtime', 'Installing dependencies...', {
+        isBlocking: true,
+      });
 
       fs.copyFileSync(
         path.join(__dirname, '../system1/laya-package.json'),
@@ -379,11 +365,10 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
         stdio: 'ignore',
         shell: false,
       });
-      s1.succeed('Dependencies verified');
+      steps.succeed('Dependencies verified');
 
       // Step 2: Acquiring model
-      const s2 = new Spinner('Acquiring model', 5, 2, quiet);
-      s2.start('Downloading...');
+      steps.start('Acquiring model', 'Downloading...');
 
       const layaPkgPath = path.join(layaDir, 'node_modules', '@receptron', 'laya');
       let Laya, ensureBundle;
@@ -398,7 +383,7 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
             Laya = layaMod.Laya;
             ensureBundle = layaMod.ensureBundle;
           } catch (_err2) {
-            s2.fail('Missing optional package @receptron/laya');
+            steps.fail('Missing optional package @receptron/laya');
             throw new Error(
               `Optional dependency '@receptron/laya' is not installed: ${err.message}. Please install with 'npm install --save-optional @receptron/laya onnxruntime-node'.`,
             );
@@ -414,11 +399,10 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
         revision: revision,
         cacheDir: modelsDir,
       });
-      s2.succeed('Model acquired');
+      steps.succeed('Model acquired');
 
       // Step 3: Verifying model
-      const s3 = new Spinner('Verifying model', 5, 3, quiet);
-      s3.start('Verifying SHA-256...');
+      steps.start('Verifying model', 'Verifying SHA-256...');
 
       const expectedHashes = {
         'laya.onnx': 'a874eb254b58b0fcb1e7ad56fbb188c29d64e08c9a46b689433e1f52c66dba1e',
@@ -431,7 +415,7 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
           await verifyChecksum(artifactPath, expectedHash);
         } catch (err) {
           fs.rmSync(layaDir, { recursive: true, force: true });
-          s3.fail('SHA-256 mismatch');
+          steps.fail('SHA-256 mismatch');
           throw new Error(
             `Integrity check failed: ${err.message}\nInstallation aborted and quarantined.`,
           );
@@ -441,25 +425,23 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
       for (const filename of ['tokenizer/tokenizer.json', 'tokenizer/tokenizer_config.json']) {
         if (!fs.existsSync(path.join(downloadedModelDir, filename))) {
           fs.rmSync(layaDir, { recursive: true, force: true });
-          s3.fail('Missing tokenizer');
+          steps.fail('Missing tokenizer');
           throw new Error(`Integrity check failed: Missing ${filename}`);
         }
       }
-      s3.succeed('SHA-256 verified');
+      steps.succeed('SHA-256 verified');
 
       // Step 4: Initializing model
-      const s4 = new Spinner('Initializing ONNX Runtime', 5, 4, quiet);
-      s4.start('Initializing...');
+      steps.start('Initializing ONNX Runtime', 'Initializing...');
       const laya = await Laya.load({
         modelDir: downloadedModelDir,
         executionProviders: ['cpu'],
       });
       await laya.close();
-      s4.succeed('Runtime initialized');
+      steps.succeed('Runtime initialized');
 
       // Step 5: Health Check
-      const s5 = new Spinner('Running health check', 5, 5, quiet);
-      s5.start('Verifying...');
+      steps.start('Running health check', 'Verifying...');
 
       const pkgLockPath = path.join(layaDir, 'package-lock.json');
       let installedLayaVer = 'Unknown';
@@ -480,12 +462,12 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
         process.env.NODE_ENV !== 'test' &&
         (installedLayaVer !== targetLaya || installedOnnxVer !== targetOnnx)
       ) {
-        s5.fail('Version mismatch');
+        steps.fail('Version mismatch');
         throw new Error(
           `Version verification failed. Expected Laya: ${targetLaya}, ONNX: ${targetOnnx}. Got Laya: ${installedLayaVer}, ONNX: ${installedOnnxVer}.`,
         );
       }
-      s5.succeed('Health check passed');
+      steps.succeed('Health check passed');
 
       fs.writeFileSync(
         configPath,
@@ -503,8 +485,15 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
         ),
       );
 
-      if (!quiet) {
-        log('');
+      if (!quiet) log('');
+      const isShown = operation.complete('System-1 is ready.', {
+        Provider: 'Laya',
+        Runtime: 'ONNX Runtime',
+        Integrity: 'VERIFIED',
+        Cache: layaDir,
+        Status: 'READY',
+      });
+      if (!quiet && !isShown) {
         log('──────────────────────────────────────────────');
         log('');
         log('SYSTEM-1 READY');
@@ -519,12 +508,15 @@ async function cmdSystem1Setup(quiet, mode = 'setup') {
       releaseInstallLock(installLock);
     }
   } catch (error) {
+    if (!quiet) log('');
+    const isShown = operation.fail(error);
     if (!quiet) {
-      log('');
-      log('System-1 installation failed.');
-      log('');
-      log('Reason:');
-      log(error.message);
+      if (!isShown) {
+        log('System-1 installation failed.');
+        log('');
+        log('Reason:');
+        log(error.message);
+      }
       log('');
       log('Tribunal Kit remains fully usable using deterministic fallback.');
       log('No incomplete System-1 installation was activated.');
@@ -593,14 +585,35 @@ async function cmdSystem1Status(quiet) {
     }
   }
 
-  if (!quiet) {
+  const integrity = config?.mocked ? 'MOCKED (UNVERIFIED)' : healthy ? 'VERIFIED' : 'UNVERIFIED';
+  if (quiet) return;
+  if (hasViewer()) {
+    const { panel, keyValue } = require('../tui/components');
+    /** @type {import('../tui/components/text-block').Entry[]} */
+    const entries = [
+      { label: 'Installation', value: state, tone: state === 'READY' ? 'success' : 'warning' },
+      ['Provider', 'Laya'],
+      ['Runtime', 'ONNX Runtime'],
+      {
+        label: 'Enabled',
+        value: config?.enabled ? 'Yes' : 'No',
+        tone: config?.enabled ? 'success' : 'warning',
+      },
+      ['Model', installed.model],
+      ['Integrity', integrity],
+      ['Cache', layaDir],
+      ['Fallback', 'AVAILABLE'],
+    ];
+    const content = room => keyValue({ entries, isLossless: true }, room);
+    log(panel({ title: 'System-1 Status', content }).join('\n'));
+  } else {
     log(`\n  System-1 Status\n`);
     log(`  Installation:  ${state === 'READY' ? c('green', 'READY') : c('yellow', state)}`);
     log(`  Provider:      Laya`);
     log(`  Runtime:       ONNX Runtime`);
     log(`  Enabled:       ${config?.enabled ? c('green', 'Yes') : c('yellow', 'No')}`);
     log(`  Model:         ${installed.model || 'Unknown'}`);
-    log(`  Integrity:     ${config?.mocked ? 'MOCKED (UNVERIFIED)' : healthy ? 'VERIFIED' : 'UNVERIFIED'}`);
+    log(`  Integrity:     ${integrity}`);
     log(`  Cache:         ${layaDir}`);
     log(`  Fallback:      AVAILABLE`);
     log('');

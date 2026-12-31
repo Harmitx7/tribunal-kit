@@ -18,6 +18,17 @@ const { assertContainedPath } = require('../utils/path_containment');
 const { resolveBridgePath } = require('../utils/bridge_files');
 const { buildBridges, readRules, updateBridges } = require('../utils/bridge_content');
 const { RUNTIME_RELATIVE_PATH, buildRuntimePayload } = require('../utils/runtime_payload');
+const { startOperation } = require('../utils/operation');
+const {
+  PLANS,
+  STEPS,
+  count,
+  describeChanges,
+  describeFiles,
+  describeScreen,
+  existingCommands,
+  nextCommands,
+} = require('../utils/install_screen');
 const {
   PROFILE_FILE,
   INCOMPLETE_MARKER,
@@ -177,13 +188,41 @@ function createPayloadFilter(agentSrc, isMinimal = false) {
   };
 }
 
+/** How many bytes copyAndHashPayload is going to write, so that its progress has a total. */
+async function measurePayload(agentSrc, filter, generatedFiles) {
+  const measure = async (dir, depth) => {
+    // The copy itself reports a folder that is too deep.
+    if (depth > MAX_PAYLOAD_DEPTH) return 0;
+    const entries = await fs_1.default.promises.readdir(dir, { withFileTypes: true });
+    const sizes = await Promise.all(
+      entries.map(async entry => {
+        const isDir = entry.isDirectory();
+        if (filter && !filter(entry.name, dir, isDir)) return 0;
+        const file = path_1.default.join(dir, entry.name);
+        return isDir ? measure(file, depth + 1) : (await fs_1.default.promises.stat(file)).size;
+      }),
+    );
+    return sizes.reduce((sum, size) => sum + size, 0);
+  };
+  const generated = Object.values(generatedFiles).reduce((sum, file) => sum + file.length, 0);
+  return generated + (await measure(agentSrc, 0));
+}
+
 /**
  * Single-walk filtered copy + SHA-256 manifest hashing with bounded concurrency.
  * Reads each payload file once into memory, computes SHA-256, and writes destination.
+ * `onCount` gets the number of files and bytes so far. measurePayload tells the total.
  */
-async function copyAndHashPayload(agentSrc, agentDest, filter, generatedFiles = {}) {
+async function copyAndHashPayload(
+  agentSrc,
+  agentDest,
+  filter,
+  generatedFiles = {},
+  onCount = (_count, _bytes) => {},
+) {
   /** @type {Record<string, string>} */
   const manifest = {};
+  let bytes = 0;
   const counts = {
     copied: 0,
     agentsCount: 0,
@@ -238,13 +277,15 @@ async function copyAndHashPayload(agentSrc, agentDest, filter, generatedFiles = 
           const hash = crypto_1.default.createHash('sha256').update(buf).digest('hex');
           await fs_1.default.promises.writeFile(destPath, buf);
           (0, logger_1.dbg)(`  copy: ${name}`);
-          return { rel, hash };
+          return { rel, hash, size: buf.length };
         }),
       );
-      for (const { rel, hash } of results) {
+      for (const { rel, hash, size } of results) {
         manifest[rel] = hash;
+        bytes += size;
       }
       counts.copied += results.length;
+      onCount(counts.copied, bytes);
     }
 
     for (let i = 0; i < dirs.length; i += COPY_HASH_CONCURRENCY) {
@@ -260,14 +301,16 @@ async function copyAndHashPayload(agentSrc, agentDest, filter, generatedFiles = 
     await fs_1.default.promises.writeFile(destPath, content);
     manifest[rel] = crypto_1.default.createHash('sha256').update(content).digest('hex');
     counts.copied++;
+    bytes += content.length;
   }
+  onCount(counts.copied, bytes);
   return { manifest, counts };
 }
 
 /**
  * Single-walk source manifest & file path collector for incremental `--force` updates.
  */
-async function collectAndHashSource(agentSrc, filter, generatedFiles = {}) {
+async function collectAndHashSource(agentSrc, filter, generatedFiles = {}, onCount = _count => {}) {
   /** @type {Record<string, string>} */
   const manifest = {};
   const filesByRel = new Map();
@@ -304,6 +347,7 @@ async function collectAndHashSource(agentSrc, filter, generatedFiles = {}) {
         manifest[rel] = hash;
         filesByRel.set(rel, fullPath);
       }
+      onCount(filesByRel.size);
     }
 
     for (let i = 0; i < dirs.length; i += COPY_HASH_CONCURRENCY) {
@@ -317,10 +361,11 @@ async function collectAndHashSource(agentSrc, filter, generatedFiles = {}) {
     manifest[rel] = crypto_1.default.createHash('sha256').update(content).digest('hex');
     filesByRel.set(rel, content);
   }
+  onCount(filesByRel.size);
   return { manifest, filesByRel };
 }
 
-async function copyChangedFiles(filesToCopy, filesByRel, agentDest) {
+async function copyChangedFiles(filesToCopy, filesByRel, agentDest, onCount = _count => {}) {
   const createdDirs = new Set();
   let copied = 0;
 
@@ -341,6 +386,7 @@ async function copyChangedFiles(filesToCopy, filesByRel, agentDest) {
         copied++;
       }),
     );
+    onCount(copied);
   }
   return copied;
 }
@@ -417,6 +463,31 @@ async function cmdInit(flags, quiet = false) {
   }
 
   // ────────────────────────────────────────────────────────
+  const verb = flags.force && fs_1.default.existsSync(agentDest) ? 'Update' : 'Install';
+  const title = `${verb} Tribunal Kit${dryRun ? ' (dry run)' : ''}`;
+  const kind = dryRun ? 'dryRun' : verb === 'Update' ? 'update' : 'install';
+  const operation = startOperation(title, {
+    isQuiet: quiet,
+    screen: describeScreen(kind, pkg.version),
+  });
+  /** At a terminal a screen shows what happens. Everywhere else it is told in lines. */
+  const hasScreen = operation.isShown;
+  const say = line => {
+    if (!hasScreen) (0, logger_1.log)(line);
+  };
+  const leaveLine = () => {
+    if (!quiet && !hasScreen) console.log();
+  };
+  /** Ends the command. At a terminal the panel takes the place of the lines. */
+  const stop = async (lines, next) => {
+    if (!operation.fail(lines.join('\n'), { next })) {
+      for (const line of next ? [...lines, next] : lines) (0, logger_1.err)(line);
+    }
+    await operation.settled();
+    process.exit(1);
+  };
+  operation.check(STEPS.check, targetDir);
+
   const isMinimal = flags.minimal || false;
   const payloadFilter = createPayloadFilter(agentSrc, isMinimal);
   // Built before anything is written, so a broken package cannot leave a partial install.
@@ -444,22 +515,26 @@ async function cmdInit(flags, quiet = false) {
   let incremental = false;
   let precomputedManifest = null;
   let sourceFilesByRel = null;
+  let savedFiles = 0;
 
   if (!isAgentDirContained(targetDir)) {
-    (0, logger_1.err)('Refused: .agent/ is a link that leaves this project. Nothing was changed.');
-    process.exit(1);
+    await stop(['Refused: .agent/ is a link that leaves this project. Nothing was changed.']);
   }
 
   if (!dryRun && fs_1.default.existsSync(agentDest) && flags.force) {
     const oldManifest = (0, hasher_1.readManifest)(agentDest);
-    const collected = await collectAndHashSource(agentSrc, payloadFilter, generatedFiles);
+    operation.analyze(STEPS.read);
+    const collected = await collectAndHashSource(agentSrc, payloadFilter, generatedFiles, count =>
+      operation.progress(count, null, 'files'),
+    );
     precomputedManifest = collected.manifest;
     sourceFilesByRel = collected.filesByRel;
 
     if (!oldManifest && fs_1.default.existsSync(path_1.default.join(agentDest, '.manifest.json'))) {
-      (0, logger_1.warn)(
-        '.agent/.manifest.json is not a valid manifest. Files from older versions will be left in place.',
-      );
+      const message =
+        '.agent/.manifest.json is not a valid manifest. Files from older versions will be left in place.';
+      if (!hasScreen) (0, logger_1.warn)(message);
+      operation.warn(message);
     }
 
     if (oldManifest) {
@@ -475,6 +550,7 @@ async function cmdInit(flags, quiet = false) {
     const toVerify = Object.keys(precomputedManifest).filter(
       rel => !alreadyAdded.has(rel) && !alreadyChanged.has(rel),
     );
+    operation.analyze(STEPS.compare);
     for (let i = 0; i < toVerify.length; i += COPY_HASH_CONCURRENCY) {
       const batch = toVerify.slice(i, i + COPY_HASH_CONCURRENCY);
       const checks = await Promise.all(
@@ -502,6 +578,7 @@ async function cmdInit(flags, quiet = false) {
           diff.unchanged++;
         }
       }
+      operation.progress(i + batch.length, toVerify.length, 'files');
     }
 
     // Check every path before the first write so a refused update changes nothing.
@@ -511,28 +588,30 @@ async function cmdInit(flags, quiet = false) {
       ...diff.added,
     ]);
     if (unsafeTargets.length > 0) {
-      (0, logger_1.err)('Update refused: these paths are not regular files inside .agent/:');
-      for (const rel of unsafeTargets.slice(0, 10)) (0, logger_1.err)(`  ${JSON.stringify(rel)}`);
-      (0, logger_1.err)(
+      await stop(
+        [
+          'Update refused: these paths are not regular files inside .agent/:',
+          ...unsafeTargets.slice(0, 10).map(rel => `  ${JSON.stringify(rel)}`),
+        ],
         'Nothing was changed. Check .agent/.manifest.json and any links inside .agent/, then try again.',
       );
-      process.exit(1);
     }
 
+    operation.completeStep(count(toVerify.length, 'file'));
     incremental = true;
 
     const addCount = diff.added.length;
     const changeCount = diff.changed.length;
     const removeCount = diff.removed.length;
 
-    (0, logger_1.log)(
+    say(
       `  ${(0, logger_1.c)('cyan', '↻')} ${(0, logger_1.bold)('Performing incremental update...')}`,
     );
 
     const addedPart = `${(0, logger_1.c)('green', `[+ ${addCount}]`)} added`;
     const changedPart = `${(0, logger_1.c)('yellow', `[~ ${changeCount}]`)} changed`;
     const removedPart = `${(0, logger_1.c)('red', `[- ${removeCount}]`)} removed`;
-    (0, logger_1.log)(`    ${addedPart}   ${changedPart}   ${removedPart}`);
+    say(`    ${addedPart}   ${changedPart}   ${removedPart}`);
 
     const totalChanges = addCount + changeCount + removeCount;
     if (totalChanges > 0) {
@@ -546,7 +625,7 @@ async function cmdInit(flags, quiet = false) {
         (0, logger_1.c)('yellow', '█'.repeat(changePct)) +
         (0, logger_1.c)('red', '█'.repeat(removePct));
 
-      (0, logger_1.log)(`    Syncing: [${bar}] ${totalChanges} files`);
+      say(`    Syncing: [${bar}] ${totalChanges} files`);
     }
 
     fs_1.default.writeFileSync(incompleteMarker, '');
@@ -556,7 +635,10 @@ async function cmdInit(flags, quiet = false) {
       ...diff.changed,
       ...diff.removed,
     ];
-    if (toBackup.length > 0) {
+    if (toBackup.length === 0) {
+      operation.plan(PLANS.update.filter(step => step !== STEPS.backUp));
+    } else {
+      operation.step(STEPS.backUp);
       const backupDir = path_1.default.join(agentDest, '.backups', `backup-${Date.now()}`);
       fs_1.default.mkdirSync(backupDir, { recursive: true });
       let backedUpCount = 0;
@@ -569,7 +651,9 @@ async function cmdInit(flags, quiet = false) {
           backedUpCount++;
         }
       }
-      (0, logger_1.log)(
+      savedFiles = backedUpCount;
+      operation.completeStep(count(savedFiles, 'file'));
+      say(
         `  ${(0, logger_1.c)('gray', '✦')} Backed up ${backedUpCount} modified/removed files ${(0, logger_1.c)('gray', '→')} ${(0, logger_1.c)('gray', '.agent/.backups/')}`,
       );
     }
@@ -582,26 +666,28 @@ async function cmdInit(flags, quiet = false) {
     }
   }
 
-  (0, helpers_1.banner)(quiet);
+  (0, helpers_1.banner)(quiet || hasScreen);
   if (dryRun) {
-    (0, logger_1.log)((0, logger_1.colorize)('yellow', '  DRY RUN — no files will be written'));
-    if (!quiet) console.log();
+    say((0, logger_1.colorize)('yellow', '  DRY RUN — no files will be written'));
+    leaveLine();
   }
 
   if (!fs_1.default.existsSync(targetDir)) {
-    (0, logger_1.err)(`Target directory not found: ${targetDir}`);
-    process.exit(1);
+    await stop([`Target directory not found: ${targetDir}`]);
   }
 
   if (fs_1.default.existsSync(agentDest) && !flags.force) {
-    (0, logger_1.warn)('.agent/ already exists in this project.');
-    (0, logger_1.log)(
+    const reason = '.agent/ already exists in this project.';
+    operation.present({ commands: existingCommands() });
+    if (!operation.cancel(reason)) (0, logger_1.warn)(reason);
+    say(
       `  ${(0, logger_1.c)('gray', '▸')} To refresh or update it, run: ${(0, logger_1.colorize)('white', 'tribunal-kit init --force')}`,
     );
-    (0, logger_1.log)(
+    say(
       `  ${(0, logger_1.c)('gray', '▸')} Or check status with:    ${(0, logger_1.colorize)('cyan', 'tribunal-kit status')}`,
     );
-    if (!quiet) console.log();
+    leaveLine();
+    await operation.settled();
     process.exit(0);
   }
 
@@ -621,10 +707,10 @@ async function cmdInit(flags, quiet = false) {
   }
 
   if (isMinimal) {
-    (0, logger_1.log)(
+    say(
       `  ${(0, logger_1.c)('yellow', '⚡')} ${(0, logger_1.bold)('Minimal mode')} — installing ${CORE_AGENTS.size} core agents and ${CORE_SKILLS.size} core skills only`,
     );
-    if (!quiet) console.log();
+    leaveLine();
   }
 
   (0, logger_1.dbg)(`Source: ${agentSrc}`);
@@ -636,47 +722,74 @@ async function cmdInit(flags, quiet = false) {
     let summaryCounts = null;
 
     if (dryRun) {
+      operation.check(STEPS.count);
       copied =
         (await (0, fs_2.countDir)(agentSrc, payloadFilter)) + Object.keys(generatedFiles).length;
+      operation.completeStep(count(copied, 'file'));
       (0, logger_1.dbg)(`Total source files: ${copied}`);
-      (0, logger_1.log)(
+      say(
         `  ${(0, logger_1.c)('gray', '▸')} Scanning ${(0, logger_1.c)('white', String(copied))} files  ${(0, logger_1.c)('gray', '→')}  ${(0, logger_1.c)('gray', agentDest)}`,
       );
     } else if (incremental && diff && sourceFilesByRel) {
       const filesToCopy = [...diff.added, ...diff.changed];
-      copied = await copyChangedFiles(filesToCopy, sourceFilesByRel, agentDest);
-      (0, logger_1.log)(
+      operation.step(STEPS.copyChanged);
+      copied = await copyChangedFiles(filesToCopy, sourceFilesByRel, agentDest, count =>
+        operation.progress(count, filesToCopy.length, 'files'),
+      );
+      operation.completeStep(count(copied, 'file'));
+      say(
         `  ${(0, logger_1.c)('gray', '▸')} Synced ${(0, logger_1.c)('white', String(copied))} changed files  ${(0, logger_1.c)('gray', '→')}  ${(0, logger_1.c)('gray', agentDest)}`,
       );
     } else {
-      const result = await copyAndHashPayload(agentSrc, agentDest, payloadFilter, generatedFiles);
+      operation.step(STEPS.copy);
+      // Only a bar needs the total, so nobody waits for it without one.
+      const total = hasScreen
+        ? await measurePayload(agentSrc, payloadFilter, generatedFiles)
+        : null;
+      const result = await copyAndHashPayload(
+        agentSrc,
+        agentDest,
+        payloadFilter,
+        generatedFiles,
+        (_count, bytes) => operation.progress(bytes, total, 'bytes'),
+      );
       manifest = result.manifest;
       copied = result.counts.copied;
       summaryCounts = result.counts;
+      operation.completeStep(count(copied, 'file'));
       (0, logger_1.dbg)(`Total source files: ${copied}`);
-      (0, logger_1.log)(
+      say(
         `  ${(0, logger_1.c)('gray', '▸')} Installed ${(0, logger_1.c)('white', String(copied))} files  ${(0, logger_1.c)('gray', '→')}  ${(0, logger_1.c)('gray', agentDest)}`,
       );
     }
 
     if (!dryRun && manifest) {
+      operation.step(STEPS.manifest);
       try {
         (0, hasher_1.writeManifest)(agentDest, manifest);
         fs_1.default.rmSync(incompleteMarker, { force: true });
-        (0, logger_1.dbg)(`  Manifest saved: ${Object.keys(manifest).length} files hashed`);
+        const hashes = Object.keys(manifest).length;
+        operation.completeStep(count(hashes, 'hash', 'hashes'));
+        (0, logger_1.dbg)(`  Manifest saved: ${hashes} files hashed`);
       } catch (e) {
         // The marker file stays, so the guardrail fails until this is repeated.
-        (0, logger_1.err)(`The installation is incomplete, no manifest was written: ${e.message}`);
-        (0, logger_1.err)('Solve that problem, then run: npx tribunal-kit update');
-        process.exit(1);
+        await stop(
+          [`The installation is incomplete, no manifest was written: ${e.message}`],
+          'Solve that problem, then run: npx tribunal-kit update',
+        );
       }
     }
-    if (!quiet) console.log();
+    leaveLine();
     if (dryRun) {
-      (0, logger_1.ok)(
-        `${(0, logger_1.bold)('DRY RUN')} complete — would install ${(0, logger_1.c)('cyan', String(copied))} files`,
-      );
-      (0, logger_1.dim)(`Target: ${agentDest}`);
+      const summary = `${count(copied, 'file')} would be installed.`;
+      operation.present({ facts: [['Target', agentDest]] });
+      if (!operation.complete(summary, { Target: agentDest })) {
+        (0, logger_1.ok)(
+          `${(0, logger_1.bold)('DRY RUN')} complete — would install ${(0, logger_1.c)('cyan', String(copied))} files`,
+        );
+        (0, logger_1.dim)(`Target: ${agentDest}`);
+      }
+      await operation.settled();
     } else {
       if (!quiet) {
         const agentsCount = summaryCounts
@@ -694,16 +807,69 @@ async function cmdInit(flags, quiet = false) {
 
         const { ActionTree } = require('../tui/tree');
         const tree = new ActionTree();
-        await tree.action('Establishing Anti-Hallucination Barrier', agentDest);
-        await tree.branch(`${agentsCount} Core Specialists active in registry`);
-        await tree.branch(`${skillsCount} Agentic Skills mapped via lazy routing`);
-        await tree.branch(
-          `${workflowsCount} Workflows & ${scriptsCount} Enforcement scripts installed`,
-        );
-        await tree.action('Synthesizing IDE Bridges');
-        await generateIDEBridges(targetDir, agentDest, dryRun, isMinimal, { quiet });
-        await scaffoldDesignSystem(targetDir, agentSrc, dryRun);
-        tree.complete(`Tribunal-Kit v${pkg.version} initialized successfully at ${targetDir}`);
+        if (!hasScreen) {
+          await tree.action('Establishing Anti-Hallucination Barrier', agentDest);
+          await tree.branch(`${agentsCount} Core Specialists active in registry`);
+          await tree.branch(`${skillsCount} Agentic Skills mapped via lazy routing`);
+          await tree.branch(
+            `${workflowsCount} Workflows & ${scriptsCount} Enforcement scripts installed`,
+          );
+          await tree.action('Synthesizing IDE Bridges');
+        }
+        /** @type {string[]} */
+        const created = [];
+        const onCreated = hasScreen ? file => created.push(file) : undefined;
+        operation.step(STEPS.bridges);
+        await generateIDEBridges(targetDir, agentDest, dryRun, isMinimal, {
+          quiet: quiet || hasScreen,
+          onWarning: message => operation.warn(message),
+          onCreated,
+        });
+        const bridgesCount = countBridges(targetDir);
+        const newBridges = created.length;
+        operation.completeStep(describeFiles(newBridges, bridgesCount - newBridges));
+        operation.step(STEPS.design);
+        await scaffoldDesignSystem(targetDir, agentSrc, dryRun, onCreated);
+        const newTemplates = created.length - newBridges;
+        operation.completeStep(describeFiles(newTemplates, DESIGN_FILES - newTemplates));
+
+        const facts = {
+          Project: targetDir,
+          Agents: agentsCount,
+          Skills: skillsCount,
+          Workflows: workflowsCount,
+          Scripts: scriptsCount,
+          ...(diff
+            ? {
+                Added: diff.added.length,
+                Changed: diff.changed.length,
+                Removed: diff.removed.length,
+              }
+            : { Files: copied }),
+          ...(savedFiles > 0 && { Backup: `.agent/.backups/ (${savedFiles} files)` }),
+        };
+        operation.present({
+          metrics: [
+            { label: 'Specialists', value: agentsCount },
+            { label: 'Skills', value: skillsCount },
+            { label: 'IDE bridges', value: bridgesCount },
+          ],
+          commands: nextCommands(),
+          facts: [
+            ['Project', targetDir],
+            ...(isMinimal ? [['Mode', 'Minimal mode, with the core specialists and skills']] : []),
+            ...(diff ? [['Changes', describeChanges(diff)]] : []),
+            ...(savedFiles > 0
+              ? [['Backup', `.agent/.backups/ (${count(savedFiles, 'file')})`]]
+              : []),
+            ...(created.length > 0 ? [['Created', created.join(', ')]] : []),
+            ['Includes', `${count(workflowsCount, 'workflow')}, ${count(scriptsCount, 'script')}`],
+          ],
+        });
+        if (!operation.complete(`Version ${pkg.version} is installed.`, facts)) {
+          tree.complete(`Tribunal-Kit v${pkg.version} initialized successfully at ${targetDir}`);
+        }
+        await operation.settled();
       } else {
         await generateIDEBridges(targetDir, agentDest, dryRun, isMinimal, { quiet });
         await scaffoldDesignSystem(targetDir, agentSrc, dryRun);
@@ -828,11 +994,14 @@ async function cmdInit(flags, quiet = false) {
     }
     if (!quiet) console.log();
   } catch (e) {
-    if (e instanceof Error) {
-      (0, logger_1.err)(`Failed to install: ${e.message}`);
-    } else {
-      (0, logger_1.err)(`Failed to install: ${String(e)}`);
+    if (!operation.fail(e)) {
+      if (e instanceof Error) {
+        (0, logger_1.err)(`Failed to install: ${e.message}`);
+      } else {
+        (0, logger_1.err)(`Failed to install: ${String(e)}`);
+      }
     }
+    await operation.settled();
     process.exit(1);
   }
 }
@@ -848,9 +1017,22 @@ const BRIDGE_LABELS = {
   'AGENTS.md': 'Codex / Multi-Agent',
 };
 
+/** The bridge files that this project has now, also those that were there before. */
+const countBridges = targetDir =>
+  Object.keys(BRIDGE_LABELS).filter(file =>
+    fs_1.default.existsSync(path_1.default.join(targetDir, file)),
+  ).length;
+
 /**
  * Creates the instruction files that are missing. With options.force it also updates the part
  * that Tribunal owns in existing ones.
+ *
+ * @param {string} targetDir
+ * @param {string} agentDest
+ * @param {boolean} [dryRun]
+ * @param {boolean} [isMinimal]
+ * @param {{ force?: boolean, quiet?: boolean, onWarning?: (message: string) => void,
+ *   onCreated?: (file: string) => void }} [options] With onCreated the files are not printed
  */
 async function generateIDEBridges(
   targetDir,
@@ -873,6 +1055,7 @@ async function generateIDEBridges(
     hasFullRules ? fullRules : undefined,
   );
 
+  /** Returns what to print about the file, if anything. */
   const writeBridge = async (filePath, content, label) => {
     if (dryRun) {
       (0, logger_1.dbg)(`  would create: ${filePath}`);
@@ -883,20 +1066,22 @@ async function generateIDEBridges(
       try {
         resolveBridgePath(targetDir, path_1.default.relative(targetDir, filePath));
       } catch (pathErr) {
-        (0, logger_1.warn)(`Skipped ${label} bridge: ${pathErr.message}`);
+        const message = `Skipped ${label} bridge: ${pathErr.message}`;
+        if (!options.onCreated) (0, logger_1.warn)(message);
+        if (options.onWarning) options.onWarning(message);
         return;
       }
     }
     try {
       await fs_1.default.promises.mkdir(dir, { recursive: true });
       await fs_1.default.promises.stat(filePath);
-      (0, logger_1.dbg)(`  skip (exists): ${path_1.default.basename(filePath)}`);
+      return () => (0, logger_1.dbg)(`  skip (exists): ${path_1.default.basename(filePath)}`);
     } catch (statErr) {
       if (statErr && statErr.code === 'ENOENT') {
         await fs_1.default.promises.writeFile(filePath, content, 'utf8');
-        (0, logger_1.ok)(
-          `${label} → ${(0, logger_1.c)('gray', path_1.default.relative(targetDir, filePath))}`,
-        );
+        const file = path_1.default.relative(targetDir, filePath);
+        if (options.onCreated) return () => options.onCreated(file);
+        return () => (0, logger_1.ok)(`${label} → ${(0, logger_1.c)('gray', file)}`);
       }
     }
   };
@@ -906,16 +1091,26 @@ async function generateIDEBridges(
     if (!quiet) console.log();
     return written;
   }
-  await Promise.all(
+  // The files are written at the same time. The lines about them keep the order of the list.
+  const results = await Promise.allSettled(
     bridges.map(([relPath, content]) =>
       writeBridge(path_1.default.join(targetDir, relPath), content, BRIDGE_LABELS[relPath]),
     ),
   );
+  for (const result of results) {
+    if (result.status === 'fulfilled' && result.value) result.value();
+  }
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
   if (!quiet) console.log();
   return [];
 }
 
-async function scaffoldDesignSystem(targetDir, agentSrc, dryRun = false) {
+/** How many files scaffoldDesignSystem looks after. */
+const DESIGN_FILES = 2;
+
+/** With onCreated the files are not printed, see generateIDEBridges. */
+async function scaffoldDesignSystem(targetDir, agentSrc, dryRun = false, onCreated = undefined) {
   const designMdSrc = path_1.default.join(agentSrc, 'templates', 'DESIGN.md');
   const designTokensSrc = path_1.default.join(agentSrc, 'templates', 'design-tokens.json');
   const designMdDest = path_1.default.join(targetDir, 'DESIGN.md');
@@ -933,9 +1128,9 @@ async function scaffoldDesignSystem(targetDir, agentSrc, dryRun = false) {
       return;
     }
     await fs_1.default.promises.copyFile(src, dest);
-    (0, logger_1.ok)(
-      `${label} → ${(0, logger_1.c)('gray', path_1.default.relative(targetDir, dest))}`,
-    );
+    const file = path_1.default.relative(targetDir, dest);
+    if (onCreated) onCreated(file);
+    else (0, logger_1.ok)(`${label} → ${(0, logger_1.c)('gray', file)}`);
   };
 
   await copyIfMissing(designMdSrc, designMdDest, 'DESIGN.md System');
