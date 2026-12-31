@@ -100,7 +100,7 @@ function validateSkillTarget(skillPath, cwd = process.cwd()) {
   if (path.isAbsolute(skillPath)) {
     candidateTarget = path.resolve(skillPath);
   } else if (/^(?:\.[\\/])?\.agent(?:[\\/]|$)/i.test(skillPath)) {
-    candidateTarget = path.resolve(cwd, skillPath);
+    candidateTarget = path.resolve(cwd, skillPath.replace(/\\/g, '/'));
   } else {
     candidateTarget = path.resolve(skillsRoot, skillPath);
   }

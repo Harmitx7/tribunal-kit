@@ -1946,6 +1946,9 @@ class TribunalLedger {
           forceStrictManifestLock = true;
           continue;
         }
+        if (attemptRes.needsRetryEnsure) {
+          continue;
+        }
         if (attemptRes.done) {
           return attemptRes.done;
         }
@@ -3707,7 +3710,6 @@ class TribunalLedger {
 
     return this._withManifestLock('compaction', mLock => {
       const manifest = this._loadManifestUnlocked(true, mLock);
-      let activeManifestDirty = false;
 
       // Phase 1: Seal current active segments before compaction snapshot
       for (const [wId, activeMeta] of Object.entries({ ...manifest.activeSegments })) {
@@ -3720,18 +3722,22 @@ class TribunalLedger {
           ) {
             this._rotateActiveSegmentLocked(wId, activeMeta, manifest, mLock, wLock);
           } else {
-            delete manifest.activeSegments[wId];
-            activeManifestDirty = true;
+            // Persist active-segment removal before unlinking or releasing writer lock
+            // so concurrent fast-path appends cannot write into a segment being retired.
+            const nextActive = { ...manifest.activeSegments };
+            delete nextActive[wId];
+            const cleaned = this._saveManifestLocked(
+              { ...manifest, activeSegments: nextActive },
+              mLock,
+            );
+            Object.assign(manifest, cleaned);
+            this._tailCache.delete(curPath);
+            this._segmentReadCache.delete(curPath);
             assertOwnershipLockHeld(wLock);
             assertNoSymlinkPath(curPath, this.ledgerDir);
             try { if (fs.existsSync(curPath)) unlinkWithWinRetry(curPath); } catch (_) {}
           }
         });
-      }
-
-      if (activeManifestDirty) {
-        const cleaned = this._saveManifestLocked(manifest, mLock);
-        Object.assign(manifest, cleaned);
       }
 
       this._sweepUnreferencedOrphansLocked(manifest, mLock, {

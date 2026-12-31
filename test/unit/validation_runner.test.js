@@ -1,6 +1,11 @@
 'use strict';
 
-const { ValidationRunner, VALIDATION_REGISTRY } = require('../../src/execution/validation_runner');
+const {
+  TestResultParser,
+  ValidationRunner,
+  VALIDATION_REGISTRY,
+} = require('../../src/execution/validation_runner');
+const fs = require('fs');
 const path = require('path');
 
 describe('ValidationRunner', () => {
@@ -39,6 +44,17 @@ describe('ValidationRunner', () => {
     expect(result.stderr).toContain('Path traversal detected');
   });
 
+  // npm 12 finds the shell without ComSpec, so real npm runs only expose this with npm 10.
+  it('passes npm the Windows shell location and nothing beyond the allowlist', () => {
+    const windowsOnly = process.platform === 'win32' ? ['ComSpec', 'PATHEXT', 'SystemRoot'] : [];
+    expect(Object.keys(runner.allowedEnv).sort()).toEqual(
+      ['CI', 'NODE_ENV', 'PATH', ...windowsOnly].sort(),
+    );
+    if (process.platform === 'win32') {
+      expect(runner.allowedEnv.ComSpec).toBe(process.env.ComSpec);
+    }
+  });
+
   it('rejects sibling directories sharing the workspace prefix', async () => {
     const sibling = new ValidationRunner({ workspaceRoot: `${process.cwd()}-other` });
     const result = await sibling.run('test_echo');
@@ -62,6 +78,51 @@ describe('ValidationRunner', () => {
     } finally {
       delete VALIDATION_REGISTRY.npm_version;
     }
+  });
+
+  it('fails closed when the command cannot be started', async () => {
+    VALIDATION_REGISTRY.missing_command = {
+      command: 'tribunal-kit-no-such-command',
+      args: [],
+      timeout: 5000,
+    };
+    try {
+      const result = await runner.run('missing_command');
+      expect(result.status).toBe('ERROR');
+      expect(result.stderr).toContain('Process crash');
+    } finally {
+      delete VALIDATION_REGISTRY.missing_command;
+    }
+  });
+
+  it('fails closed when it cannot prepare a place for structured results', async () => {
+    VALIDATION_REGISTRY.no_result_dir = {
+      command: 'node',
+      args: ['-e', ''],
+      timeout: 5000,
+      parser: 'jest',
+    };
+    const mkdtemp = jest.spyOn(fs, 'mkdtempSync').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    try {
+      const result = await runner.run('no_result_dir');
+      expect(result.status).toBe('ERROR');
+      expect(result.stderr).toContain('Cannot prepare jest structured output: disk full');
+    } finally {
+      mkdtemp.mockRestore();
+      delete VALIDATION_REGISTRY.no_result_dir;
+    }
+  });
+
+  it.each([
+    '{broken',
+    '{}',
+    '[null]',
+    '[{"filePath":"a.js"}]',
+    '[{"filePath":"a.js","errorCount":-1}]',
+  ])('does not accept malformed ESLint results: %s', output => {
+    expect(TestResultParser.parse(output, 'eslint').valid).toBe(false);
   });
 
   it('handles timeouts correctly (resource constraint)', async () => {

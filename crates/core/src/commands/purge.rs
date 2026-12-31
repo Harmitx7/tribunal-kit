@@ -133,6 +133,7 @@ pub fn cmd_purge_in_root(skills_root: &Path, skills_dir: &str, dry_run: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::security::test_support::{link_dir, TestDir};
 
     fn create_low_fitness_skill(dir: &Path, name: &str) {
         let skill_dir = dir.join(name);
@@ -174,5 +175,46 @@ mod tests {
         assert!(outside_err.to_string().contains("Path security violation"));
 
         let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    /// Regression for aliased temp roots, plus: linked skills are never moved.
+    #[test]
+    fn purges_through_an_aliased_root_and_ignores_links() {
+        let repo = TestDir::new("purge_alias");
+        let outside = TestDir::new("purge_outside");
+        let skills = repo.path().join("skills");
+        create_low_fitness_skill(&skills, "useless-skill");
+        create_low_fitness_skill(outside.path(), "foreign-skill");
+        link_dir(outside.path(), &skills.join("linked"));
+        let holder = TestDir::new("purge_alias_link");
+        let alias = holder.path().join("repo");
+        link_dir(repo.path(), &alias);
+        let alias_skills = alias.join("skills");
+        let target = alias_skills.to_str().unwrap();
+
+        cmd_purge_in_root(&alias_skills, target, true).unwrap();
+        assert!(skills.join("useless-skill").exists());
+        assert!(!skills.join("_deprecated").exists());
+        assert!(!skills.join(".purge.lock").exists());
+
+        cmd_purge_in_root(&alias_skills, target, false).unwrap();
+        assert!(!skills.join("useless-skill").exists());
+        assert!(skills.join("_deprecated").join("useless-skill").exists());
+        assert!(outside.path().join("foreign-skill").exists());
+        assert!(!skills.join(".purge.lock").exists());
+    }
+
+    #[test]
+    fn releases_the_lock_when_a_purge_fails() {
+        let repo = TestDir::new("purge_fail");
+        let skills = repo.path().join("skills");
+        create_low_fitness_skill(&skills, "useless-skill");
+        // A file where the destination directory should go makes the move fail.
+        fs::create_dir_all(skills.join("_deprecated")).unwrap();
+        fs::write(skills.join("_deprecated").join("useless-skill"), "x").unwrap();
+
+        assert!(cmd_purge_in_root(&skills, skills.to_str().unwrap(), false).is_err());
+        assert!(skills.join("useless-skill").join("SKILL.md").exists());
+        assert!(!skills.join(".purge.lock").exists());
     }
 }

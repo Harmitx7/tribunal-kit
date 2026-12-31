@@ -624,6 +624,117 @@ describe('Stage 4.1 — Persistence Authority Closure & Durability Proof', () =>
       expect(govEvents.length).toBe(15);
     });
 
+    test('compactLedger Phase 1 persists empty active-segment removal while holding writer lock', () => {
+      const ws = makeTempDir('tk-s41-phase1-save-');
+      cleanupDirs.push(ws);
+      const ledgerA = new TribunalLedger({ workspaceRoot: ws, writerId: 'conc-w' });
+      const ledgerC = new TribunalLedger({ workspaceRoot: ws, writerId: 'compactor' });
+
+      ledgerA.appendEvent(makeExecInput(ws, 'det-0', { n: 0 }));
+      ledgerC.compactLedger();
+
+      // Seed an empty active segment entry whose file does not exist on disk yet.
+      ledgerA._withManifestLock('seed-empty-active', mLock => {
+        const m = ledgerA._loadManifestUnlocked(true, mLock);
+        const startSeq = Number.isInteger(m.writerWatermarks['conc-w'])
+          ? m.writerWatermarks['conc-w'] + 1
+          : 0;
+        const segmentId = `seg-e${m.epoch}-conc-w-${String(startSeq).padStart(6, '0')}`;
+        m.activeSegments['conc-w'] = {
+          segmentId,
+          filename: `${segmentId}.jsonl`,
+          writerId: 'conc-w',
+          epoch: m.epoch,
+          startSeq,
+          lastSeq: startSeq - 1,
+          lastHash: '0'.repeat(64),
+        };
+        ledgerA._saveManifestLocked(m, mLock);
+      });
+
+      const origSaveManifest = ledgerC._saveManifestLocked.bind(ledgerC);
+      let probed = false;
+      let wLockHeldDuringSave = null;
+      ledgerC._saveManifestLocked = (manifestArg, lockHandle) => {
+        if (!probed && (!manifestArg.activeSegments || !manifestArg.activeSegments['conc-w'])) {
+          probed = true;
+          const writerLockPath = path.join(ledgerC.activeDir, 'conc-w.writer.lock');
+          try {
+            const probeLock = acquireOwnershipLock(writerLockPath, {
+              waitTimeoutMs: 0,
+              runtime: 'node',
+              operation: 'probe-writer-lock',
+              containmentRoot: ledgerC.activeDir,
+            });
+            wLockHeldDuringSave = false;
+            releaseOwnershipLock(probeLock);
+            // Reproduces the exact lost-event window when wLock was released early.
+            ledgerA.appendEvent(makeExecInput(ws, 'det-1', { n: 1 }));
+          } catch (err) {
+            if (!err || !/LOCK|BUSY|TIMEOUT/i.test(String(err.code || err.message))) {
+              throw err;
+            }
+            wLockHeldDuringSave = true;
+          }
+        }
+        return origSaveManifest(manifestArg, lockHandle);
+      };
+
+      ledgerC.compactLedger();
+      if (wLockHeldDuringSave === true) {
+        ledgerA.appendEvent(makeExecInput(ws, 'det-1', { n: 1 }));
+      }
+
+      expect(probed).toBe(true);
+      expect(wLockHeldDuringSave).toBe(true);
+      const govEvents = ledgerA.replayLedger().events.filter(e => e.evidenceType === 'CHECK_RUN');
+      expect(govEvents.map(e => e.idempotencyKey).sort()).toEqual(['det-0', 'det-1']);
+    });
+
+    test('appendEvent retries cleanly via needsRetryEnsure when active segment disappears before writer lock', () => {
+      const ws = makeTempDir('tk-s41-retry-ensure-');
+      cleanupDirs.push(ws);
+      const ledgerA = new TribunalLedger({ workspaceRoot: ws, writerId: 'conc-w' });
+      const ledgerC = new TribunalLedger({ workspaceRoot: ws, writerId: 'compactor' });
+
+      ledgerA.appendEvent(makeExecInput(ws, 're-0', { n: 0 }));
+      ledgerC.compactLedger();
+
+      ledgerA._withManifestLock('seed-empty-active-retry', mLock => {
+        const m = ledgerA._loadManifestUnlocked(true, mLock);
+        const startSeq = Number.isInteger(m.writerWatermarks['conc-w'])
+          ? m.writerWatermarks['conc-w'] + 1
+          : 0;
+        const segmentId = `seg-e${m.epoch}-conc-w-${String(startSeq).padStart(6, '0')}`;
+        m.activeSegments['conc-w'] = {
+          segmentId,
+          filename: `${segmentId}.jsonl`,
+          writerId: 'conc-w',
+          epoch: m.epoch,
+          startSeq,
+          lastSeq: startSeq - 1,
+          lastHash: '0'.repeat(64),
+        };
+        ledgerA._saveManifestLocked(m, mLock);
+      });
+
+      const origWithWriterLock = ledgerA._withWriterLock.bind(ledgerA);
+      let compactTriggered = false;
+      ledgerA._withWriterLock = (writerId, operation, fn, opts) => {
+        if (!compactTriggered && writerId === 'conc-w' && operation === 'append') {
+          compactTriggered = true;
+          ledgerC.compactLedger();
+        }
+        return origWithWriterLock(writerId, operation, fn, opts);
+      };
+
+      const res = ledgerA.appendEvent(makeExecInput(ws, 're-1', { n: 1 }));
+      expect(compactTriggered).toBe(true);
+      expect(res.accepted).toBe(true);
+      const govEvents = ledgerA.replayLedger().events.filter(e => e.evidenceType === 'CHECK_RUN');
+      expect(govEvents.map(e => e.idempotencyKey).sort()).toEqual(['re-0', 're-1']);
+    });
+
     test('ControlledWriteService refuses corrupt consumed_tokens without wipe, recovers reserved cw:commit crash, and propagates ERR_UNKNOWN_FS_STATE', async () => {
       const ws = makeTempDir('tk-s41-cws-');
       cleanupDirs.push(ws);

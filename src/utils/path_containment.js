@@ -329,6 +329,15 @@ function assertContainedPath(candidatePath, rootPath, options = {}) {
     }
 
     resolvedCandidate = path.resolve(trimmed);
+    // The root may have a second spelling (/var on macOS, RUNNER~1 on Windows). A target below
+    // the root as the caller wrote it is moved below the canonical root and verified there.
+    const suppliedRoot = path.resolve(rootPath);
+    if (isPathContained(suppliedRoot, resolvedCandidate, { allowRoot: true })) {
+      resolvedCandidate = path.resolve(
+        canonicalRoot,
+        path.relative(suppliedRoot, resolvedCandidate),
+      );
+    }
   } else {
     // 1. Lexical Validation for relative paths
     const relClean = validateLexicalPath(trimmed, { strictChars });

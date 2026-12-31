@@ -31,6 +31,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Generate skill and reference mirrors
+        run: npm run skills:sync
+
       - name: Check skills and references
         run: node scripts/sync-skills.js --check
 
@@ -81,7 +84,7 @@ jobs:
     name: Test (Node ${{ matrix.node-version }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     needs: [lint]
-    timeout-minutes: 20
+    timeout-minutes: 40
 
     strategy:
       fail-fast: false
@@ -103,6 +106,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Generate skill and reference mirrors
+        run: npm run skills:sync
 
       - name: Check skills and references
         run: node scripts/sync-skills.js --check
@@ -196,6 +202,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Generate skill and reference mirrors
+        run: npm run skills:sync
 
       - name: Check skills and references
         run: node scripts/sync-skills.js --check

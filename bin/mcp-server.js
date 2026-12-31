@@ -1575,8 +1575,14 @@ async function handleRequest(req) {
           let workspaceRoot;
           try {
             workspaceRoot = resolveMcpWorkspaceRoot({ target, compareWith });
+            if (target.replace(/\\/g, '/').split('/').includes('..')) {
+              throw new Error(`Parent directory traversal rejected: "${target}"`);
+            }
             assertWithinRoot(workspaceRoot, target);
             if (compareWith) {
+              if (compareWith.replace(/\\/g, '/').split('/').includes('..')) {
+                throw new Error(`Parent directory traversal rejected: "${compareWith}"`);
+              }
               assertWithinRoot(workspaceRoot, compareWith);
             }
           } catch (err) {

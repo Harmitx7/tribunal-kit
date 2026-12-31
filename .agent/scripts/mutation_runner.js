@@ -220,7 +220,13 @@ function createIsolatedMutationSandbox(hostCwd, hostTargetFile) {
 
   const sandboxId = `mut-${crypto.randomBytes(6).toString('hex')}`;
   if (repoRoot) {
-    const relTarget = path.relative(repoRoot, hostTargetFile);
+    // Git reports the real path, which differs if the folder was reached through another one.
+    repoRoot = fs.realpathSync.native(repoRoot);
+    const realCwd = fs.realpathSync.native(hostCwd);
+    const realTargetFile = fs.realpathSync.native(hostTargetFile);
+    assertWithinRoot(repoRoot, realTargetFile);
+    assertWithinRoot(realCwd, realTargetFile);
+    const relTarget = path.relative(repoRoot, realTargetFile);
     if (!relTarget.startsWith('..') && !path.isAbsolute(relTarget)) {
       const worktreeBase = path.join(repoRoot, '.tribunal', 'worktrees');
       fs.mkdirSync(worktreeBase, { recursive: true });
@@ -260,11 +266,13 @@ function createIsolatedMutationSandbox(hostCwd, hostTargetFile) {
         }
       } catch {}
 
-      const relCwd = path.relative(repoRoot, hostCwd);
-      const sandboxCwd = relCwd ? path.join(worktreePath, relCwd) : worktreePath;
+      const relCwd = path.relative(repoRoot, realCwd);
+      const sandboxCwd = relCwd
+        ? assertWithinRoot(worktreePath, path.join(worktreePath, relCwd))
+        : worktreePath;
       const sandboxTargetFile = assertWithinRoot(worktreePath, path.join(worktreePath, relTarget));
       fs.mkdirSync(path.dirname(sandboxTargetFile), { recursive: true });
-      fs.copyFileSync(hostTargetFile, sandboxTargetFile);
+      fs.copyFileSync(realTargetFile, sandboxTargetFile);
 
       return {
         type: 'worktree',
@@ -513,6 +521,7 @@ function runMutationTesting(fileToMutate, testCommand, maxMutantsPerType, option
 // ── Exports & Entry Point ─────────────────────────────────────────────────────
 module.exports = {
   runMutationTesting,
+  createIsolatedMutationSandbox,
   parseCliArgs,
   safeRestore,
 };

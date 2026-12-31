@@ -98,6 +98,33 @@ describe('Wave 0 WS-F: Package-Root vs Workspace-CWD Resolution (DEF-NEW-007.1)'
       });
       expect(badRes.isError).toBe(true);
     }
+
+    // Simulate GitHub Actions layout where PARENT_ROOT itself is named "tribunal-kit"
+    // (/home/runner/work/tribunal-kit/tribunal-kit): ../tribunal-kit/package.json
+    // still contains a parent-traversal segment and MUST be rejected.
+    const sameNameParent = path.join(tmpEmptyDir, 'tribunal-kit');
+    fs.mkdirSync(sameNameParent, { recursive: true });
+    process.chdir(sameNameParent);
+    const bounceRes = await handleRequest({
+      jsonrpc: '2.0',
+      id: 70041,
+      method: 'tools/call',
+      params: {
+        name: 'tribunal_get_context',
+        arguments: { target: '../tribunal-kit/package.json' },
+      },
+    });
+    expect(bounceRes.isError).toBe(true);
+    const bounceCompareRes = await handleRequest({
+      jsonrpc: '2.0',
+      id: 70042,
+      method: 'tools/call',
+      params: {
+        name: 'tribunal_get_context',
+        arguments: { target: 'package.json', compareWith: '../tribunal-kit/package.json' },
+      },
+    });
+    expect(bounceCompareRes.isError).toBe(true);
   });
 
   test('DEF-NEW-007.1: tribunal_understand matches CLI endpoint count from PARENT_ROOT', async () => {

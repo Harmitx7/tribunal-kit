@@ -1151,8 +1151,10 @@ describe('Stage 6C / 6E / 6F — Platform Hardening & Persistence Closures', () 
         Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
       }
       try {
-        const idxPath = path.resolve(path.join(agentDir, 'history/memory/.memory.idx'));
-        const tombPath = path.resolve(path.join(agentDir, 'history/memory/.memory.tombstones.json'));
+        // The code reads the real paths, which differ if the temp folder has a second spelling.
+        const memoryDir = fs.realpathSync.native(path.join(agentDir, 'history/memory'));
+        const idxPath = path.join(memoryDir, '.memory.idx');
+        const tombPath = path.join(memoryDir, '.memory.tombstones.json');
         const origRead = fs.readFileSync;
         let idxFails = 2;
         let tombFails = 2;
