@@ -197,7 +197,7 @@
   "optionalDependencies": {
     "acorn": "^8.17.0",
     "acorn-jsx": "^5.3.2",
-    "@receptron/laya": "^0.1.2",
+    "@receptron/laya": "^0.2.0",
     "onnxruntime-node": "^1.22.0",
     "@tribunal-kit/core-darwin-arm64": "^9.5.1",
     "@tribunal-kit/core-darwin-x64": "^9.5.1",
