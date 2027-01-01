@@ -34,7 +34,7 @@ Modern LLM-powered software engineering agents exhibit common failure modes:
 - **Local Neurosymbolic Interception:** Rather than relying exclusively on LLM self-evaluation, Tribunal Kit executes deterministic static analysis, oxc AST parsing, path containment checks, and Serde/Zod schema validation.
 - **Dual-Engine Pipeline:** Combines an ultra-fast compiled Rust core (`tribunal-core`, <10ms execution) with a flexible Node.js CLI runtime and lazy-loaded command architecture.
 - **28 Partitioned Reviewers (3 Waves):** Dispatches specialized reviewer agents across three execution waves to prevent context saturation and cognitive dilution.
-- **398 Modular Skills & 64 Canonical Specialists:** Provides fine-grained domain instructions and strict Verification Before Completion (VBC) protocols.
+- **403 Modular Skills & 64 Canonical Specialists:** Provides fine-grained domain instructions and strict Verification Before Completion (VBC) protocols.
 - **4-Type Taxonomy Memory Engine:** Persists architectural precedents across Semantic, Procedural, Episodic, and Working memory tiers.
 - **Universal IDE & Agent Adapters:** Auto-generates and synchronizes instruction bridges for `.cursorrules`, `.windsurfrules`, `.claude/CLAUDE.md`, and `AGENTS.md`.
 
@@ -76,7 +76,7 @@ Modern LLM-powered software engineering agents exhibit common failure modes:
 
 - **Ultra-Fast Startup:** Native commands execute in `<10ms` via the Rust binary; JavaScript CLI commands use dynamic lazy-loading (`require()` only invoked commands), reducing startup I/O by ~70%.
 - **Authoritative Test Suites:** Comprehensive verification infrastructure featuring 94 passing Rust tests (`0.26s`), 100% passing TypeScript types (`tsc --noEmit`), payload verification across 670 files, and 129 audited skill reference links.
-- **Dual Interface Surface:** Full feature parity across CLI (`tribunal-kit`, `tk`), MCP server (`bin/mcp-server.js` with 34 tools), local HTTP/WS proxy (`tk-proxy`), and programmatic Node.js API (`src/cli.js`, `src/esm/index.mjs`).
+- **Dual Interface Surface:** Full feature parity across CLI (`tribunal-kit`, `tk`), MCP server (`bin/mcp-server.js` with 45 tools), local HTTP/WS proxy (`tk-proxy`), and programmatic Node.js API (`src/cli.js`, `src/esm/index.mjs`).
 
 ---
 

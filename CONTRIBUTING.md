@@ -47,7 +47,7 @@ tribunal-kit/
 ├── crates/core/            # Rust core engine (Tokio, Clap, Serde, OXC)
 ├── .agent/                 # The intelligence payload (agents, skills, workflows)
 │   ├── agents/             # 64 specialist and reviewer agent definitions
-│   ├── skills/             # 398 schema-validated engineering skills
+│   ├── skills/             # 403 schema-validated engineering skills
 │   ├── workflows/          # 52 workflow definitions
 │   └── scripts/            # 107 automation scripts
 ├── test/
@@ -89,7 +89,7 @@ npm run benchmark:rust
 
 ### Suggesting Features
 
-1. Open a [GitHub Discussion](https://github.com/Harmitx7/tribunal-kit/discussions) first
+1. Open a [GitHub issue](https://github.com/Harmitx7/tribunal-kit/issues) first
 2. Describe the use case, not just the solution
 3. Be specific about which command or workflow this affects
 

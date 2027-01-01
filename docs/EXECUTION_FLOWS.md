@@ -33,9 +33,9 @@ sequenceDiagram
 ### Trace Details:
 
 1. **Entry Point:** `bin/wrapper.js` [VERIFIED: `bin/wrapper.js#L1-L45`].
-2. **Path Resolution:** Checks `process.env.TRIBUNAL_CORE_PATH`, then local `target/release/tribunal-core`, then optional platform packages `@tribunal-kit/core-<os>-<arch>`.
-3. **Execution Decision:** If command is in `RUST_COMMANDS` (`init`, `status`, `memory`, `dag-schedule`, `context-compress`, `impact-tier`, etc.), executes the native Rust binary via `child_process.spawnSync`.
-4. **Fallback:** If binary is absent or command is JavaScript-only (`understand`, `activity`, `align`, `audit-web`, `review`), loads `src/cli.js`.
+2. **Path Resolution:** In the development repository, checks local `target/release/tribunal-core`. Elsewhere, checks the optional platform package `@tribunal-kit/core-<os>-<arch>`. A binary runs only if its checksum matches.
+3. **Execution Decision:** If the native binary is certified for the command (`validate`, `status`, `min-context`, `context-compress`, `context-broker`, `telemetry-record`, `resolve-skills`, `ast-extract`), executes the native Rust binary via `child_process.spawnSync`.
+4. **Fallback:** If the binary is absent, or for every other command, loads `src/cli.js`.
 
 ---
 

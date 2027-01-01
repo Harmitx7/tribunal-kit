@@ -28,7 +28,7 @@ According to static analysis executed by `tk understand overview`:
 | File / Component         | Type                    | Responsibility                                          | Key Classes / Functions                                  |
 | :----------------------- | :---------------------- | :------------------------------------------------------ | :------------------------------------------------------- |
 | `bin/wrapper.js`         | Executable              | Platform binary resolver and fallback runner            | `getBinaryPath()`, `RUST_COMMANDS`                       |
-| `bin/mcp-server.js`      | Executable Service      | Standalone Model Context Protocol server (34 tools)     | `McpServer`, `run_tribunal_audit`, `tribunal_understand` |
+| `bin/mcp-server.js`      | Executable Service      | Standalone Model Context Protocol server (45 tools)     | `McpServer`, `run_tribunal_audit`, `tribunal_understand` |
 | `bin/proxy-server.js`    | Service                 | Local HTTP/WebSocket proxy for LLM request interception | `startProxyServer()`, `injectRulesPayload()`             |
 | `bin/tk-proxy.js`        | Executable              | CLI wrapper for the proxy server                        | `parseProxyArgs()`, `main()`                             |
 | `bin/adapter-install.js` | Executable (`tk-adapt`) | Auto-detects and installs host IDE/CLI rules bridges    | `ADAPTERS`, `installMcpConfig()`                         |

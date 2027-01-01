@@ -23,7 +23,7 @@ This installs the `.agent/` intelligence payload into your project:
 - **52 slash workflows** — one-command operations
 - **Automation scripts** — guardrails, checklist, and verification
 
-> **Minimal dependencies.** Tribunal Kit maintains a minimal supply-chain footprint with exactly 2 production dependencies (`zod` and `ws`) for deterministic schema validation and the local WebSocket proxy, making no network requests at runtime.
+> **Minimal dependencies.** Tribunal Kit maintains a minimal supply-chain footprint with exactly 2 production dependencies (`zod` and `ws`) for deterministic schema validation and the local WebSocket proxy. The [network use](CONFIGURATION.md#network-use) table lists every request that it can make.
 
 ## Step 2: Bridge with Your IDE
 
@@ -51,18 +51,20 @@ You should see a green status report showing all agents, skills, and workflows a
 
 ## Step 4: Catch Your First Hallucination
 
-Now use your AI coding agent normally. When it generates code, run:
+Now use your AI coding agent normally. When it has written a file, check that file:
 
 ```bash
-npx tribunal-kit guardrail
+npx tribunal-kit guardrail --file src/your-file.js
 ```
 
-The guardrail engine scans for:
+The guardrail engine looks for:
 
 - **Phantom packages** — imports that don't exist in your `package.json`
 - **Unresolved `// VERIFY` tags** — uncertain API calls the AI flagged itself
 - **Numeric inconsistencies** — hallucinated count claims in documentation
 - **Missing files** — references to agents, skills, or scripts that don't exist
+
+Only critical findings, such as an open `// VERIFY` tag, end with exit code 1. An undeclared package is a notice. [Local checks](REVIEW_SYSTEM.md#local-checks) shows a check that fails for it. Without `--file`, the command checks the `.agent/` folder instead of your code.
 
 ## Step 5: Install the Git Hook (Optional)
 
@@ -70,7 +72,7 @@ The guardrail engine scans for:
 npx tribunal-kit hook
 ```
 
-This installs a `pre-push` Git hook that automatically runs `tk guardrail` before every push — catching hallucinated code before it reaches your remote repository. The hook does not change `CLAUDE.md`, `AGENTS.md` or your other project files.
+This installs a `pre-push` Git hook that checks the `.agent/` folder before every push. It does not check your source code. The hook does not change `CLAUDE.md`, `AGENTS.md` or your other project files.
 
 If you installed the hook with version 9.5.1 or older, update the package and run `tk update` and then `tk hook`. The older hook runs `tk sync` on every push. If you added your own lines to it, `tk hook` keeps the whole hook. Then remove the lines that start `tribunal-kit` yourself.
 
@@ -88,9 +90,9 @@ Once the governance layer is installed, your AI coding agent automatically benef
 
 3. **Persistent memory** — Use `tk memory store` to save project context that survives across sessions
 
-4. **Case law** — Use `tk case add` to record AI mistakes as permanent precedents, preventing the same hallucination from recurring
+4. **Case law** — Use `tk case add` to record AI mistakes as precedents, so that later reviews can find them
 
-5. **Self-evolution** — Use `tk optimize-skill` to automatically improve your instruction files using a genetic optimization loop
+5. **Self-evolution** — Use `tk optimize-skill` to rewrite an instruction file against a test command. It needs an AI provider key
 
 ---
 
@@ -101,7 +103,7 @@ Once the governance layer is installed, your AI coding agent automatically benef
 | `tk init`                | Install the `.agent/` governance payload |
 | `tk sync`                | Bridge with Cursor / Windsurf / VSCode   |
 | `tk status`              | Check workspace integrity                |
-| `tk guardrail`           | Scan for AI hallucinations               |
+| `tk guardrail --file`    | Check a file that an AI wrote            |
 | `tk hook`                | Install Git pre-push guardrail           |
 | `tk case add`            | Record an AI mistake as precedent        |
 | `tk case search "query"` | Search case law database                 |
@@ -113,6 +115,8 @@ Once the governance layer is installed, your AI coding agent automatically benef
 | `tk evolve`              | Continuous Dual-Loop Auto-Tuning loop    |
 | `tk graph`               | Map codebase dependencies                |
 | `tk marathon init`       | Start a long-running autonomous task     |
+
+The [CLI reference](CLI_REFERENCE.md) has every command.
 
 ---
 
@@ -143,7 +147,7 @@ This exposes tools like `run_tribunal_audit`, `search_case_law`, `get_tribunal_s
 
 ## Need Help?
 
-- **Issues**: [GitHub Issues](https://github.com/Harmitx7/tribunal-kit/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/Harmitx7/tribunal-kit/discussions)
+- **Troubleshooting**: See [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
+- **Questions and bugs**: [GitHub Issues](https://github.com/Harmitx7/tribunal-kit/issues)
 - **Contributing**: See [CONTRIBUTING.md](../CONTRIBUTING.md)
 - **Security**: See [SECURITY.md](../SECURITY.md)

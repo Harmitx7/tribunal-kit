@@ -9,14 +9,31 @@ Welcome to the **Tribunal Kit** technical documentation. This directory contains
 | Guide                                                              | Description                                                                                                           | Target Audience             |
 | :----------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- | :-------------------------- |
 | [**`GETTING_STARTED.md`**](GETTING_STARTED.md)                     | Initial setup, CLI installation, IDE bridge generation (`.cursorrules`, `.windsurfrules`, etc.), and first audit run. | All Users & Developers      |
-| [**`MCP_GUIDE.md`**](MCP_GUIDE.md)                                 | Model Context Protocol (MCP) server setup (Protocol 2024-11-05), tools, resources, and IDE client integration.        | AI Agents, Tool Integrators |
+| [**`CLI_REFERENCE.md`**](CLI_REFERENCE.md)                         | Every command, with its arguments, options and exit codes.                                                            | All Users & Developers      |
+| [**`REVIEW_SYSTEM.md`**](REVIEW_SYSTEM.md)                         | Local checks, reviewers, verdicts, impact tiers, and the setup of the write gate.                                     | All Users & Developers      |
+| [**`CONFIGURATION.md`**](CONFIGURATION.md)                         | Editor files, terminal agents, Git hooks, environment variables and network use.                                      | All Users & Developers      |
+| [**`TROUBLESHOOTING.md`**](TROUBLESHOOTING.md)                     | Messages, their causes, and what to do.                                                                               | All Users & Developers      |
+| [**`SKILLS.md`**](SKILLS.md)                                       | What is in `.agent/`, how a skill is built, and the technical references.                                             | Skill Authors & Maintainers |
+| [**`MCP_GUIDE.md`**](MCP_GUIDE.md)                                 | Model Context Protocol (MCP) server setup, tools, resources, and IDE client integration.                              | AI Agents, Tool Integrators |
 | [**`AUTHORING_GUIDE.md`**](AUTHORING_GUIDE.md)                     | Best practices and schema validation rules for authoring new Tribunal Skills and specialist personas.                 | Skill Authors & Maintainers |
 | [**`SKILL_INTELLIGENCE_ENGINE.md`**](SKILL_INTELLIGENCE_ENGINE.md) | Autonomous 4-tier skill intelligence engine: discovery, composition, 7-check gating, and empirical verification.      | Core Engineers & Architects |
 | [**`API_REFERENCE.md`**](API_REFERENCE.md)                         | Typed programmatic Node.js API (CommonJS & ESM) documentation for CLI commands and engine integration.                | Library & SDK Consumers     |
 
 ---
 
+## 🔐 Security & Limits
+
+- [**Security Model**](SECURITY_MODEL.md): Threats, defenses and their limits.
+- [**Capability Inventory**](security/CAPABILITY_INVENTORY.md): Files, processes, network requests and environment variables, with their place in the code.
+- [**Known Limitations**](KNOWN_LIMITATIONS.md): What does not work yet.
+- [**Security Policy**](../SECURITY.md): How to report a vulnerability.
+
+---
+
 ## 🏛️ System Architecture
+
+- [**Architecture Specification**](../ARCHITECTURE.md): The command line, the MCP server and the optional Rust core.
+- [**Development Guide**](../DEVELOPMENT_GUIDE.md): Repository layout, build and test commands.
 
 - [**System Design Specification (`../DESIGN.md`)**](../DESIGN.md): Architectural design document detailing the 3-layer architecture (CLI & MCP Orchestration, Governance & Rules Layer, High-Performance Rust Core).
 - [**Agent Architecture (`../.agent/ARCHITECTURE.md`)**](../.agent/ARCHITECTURE.md): Runtime specification for the agent ecosystem, including 28 specialized parallel reviewers, workflows, and rule hierarchy.

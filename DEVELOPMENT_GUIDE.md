@@ -1,7 +1,7 @@
 # Tribunal Kit: Practical Development Guide
 
 **Target Audience:** Software Engineers, Contributors, and Maintenance Agents  
-**Package Version:** `9.5.0` [VERIFIED: `package.json`]  
+**Package Version:** `9.5.1` [VERIFIED: `package.json`]  
 **Repository Branch:** `main` [VERIFIED: `git branch`]
 
 ---
@@ -39,7 +39,7 @@ cargo build --release --manifest-path crates/core/Cargo.toml
 tribunal-kit/
 ├── bin/                          # CLI executable entry points
 │   ├── wrapper.js                # Core wrapper (Rust binary / JS fallback dispatcher)
-│   ├── mcp-server.js             # Model Context Protocol (MCP) server (34 tools)
+│   ├── mcp-server.js             # Model Context Protocol (MCP) server (45 tools)
 │   ├── proxy-server.js           # Local HTTP & WebSocket rules interceptor
 │   ├── tk-proxy.js               # CLI interface for proxy interception
 │   └── adapter-install.js        # Universal agent adapter installer (tk-adapt)
@@ -64,11 +64,11 @@ tribunal-kit/
 │   └── utils/                    # Shared filesystem, logger, hashing, and containment
 ├── .agent/                       # Distributed governance payload
 │   ├── agents/                   # 64 canonical specialist agent specifications
-│   ├── skills/                   # 398 modular skills (.agent/skills/<skill>/SKILL.md)
+│   ├── skills/                   # 403 modular skills (.agent/skills/<skill>/SKILL.md)
 │   ├── workflows/                # 52 workflow execution procedures (/tribunal-*, etc.)
 │   ├── config/                   # specialist-registry.json, slash-commands.json
 │   ├── data/                     # Case law, memory, and precedent indexes
-│   └── scripts/                  # 108 executable audit and verification scripts
+│   └── scripts/                  # 107 executable audit and verification scripts
 ├── docs/                         # Authoritative documentation and architecture specs
 ├── plugins/                      # IDE & Host plugin configurations (Cursor, Claude, Devin)
 └── test/                         # Jest test suites (unit, integration, fixtures)
@@ -156,7 +156,7 @@ node src/cli.js arch impact src/security/boundary.js
 ### Environment Overrides for Debugging
 
 - `TRIBUNAL_FORCE_JS=1`: Forces `bin/wrapper.js` to bypass the compiled Rust binary and use pure JavaScript handlers. Essential when debugging JS command logic.
-- `TRIBUNAL_CORE_PATH=/custom/path/tribunal-core`: Overrides the auto-detected path to the compiled Rust binary.
+- `TK_AUTO_BUILD=1` with `TK_DEV_MODE=1`: Builds the Rust core with Cargo if no verified binary is found. `TRIBUNAL_CORE_PATH` is ignored.
 - `TK_PROXY_UPSTREAM=https://api.anthropic.com`: Configures the upstream target URL for `tk-proxy`.
 - `TK_PROXY_INTERCEPT_PATH=/v1/messages`: Configures the HTTP route intercepted for governance prompt injection.
 

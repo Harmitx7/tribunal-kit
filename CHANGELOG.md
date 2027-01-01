@@ -12,21 +12,22 @@
 All notable changes to **Tribunal Kit** are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/) and adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [9.5.1] — 2027-01-01 — 🎆 Happy New Year 2027, TUI Redesign, Autopilot/Cockpit & Governance Hardening
 
-### Changed
+### 💛 Happy New Year 2027 — A Note to Every Developer Using Tribunal Kit
 
-- **New Screen for `tk init` and `tk update`:** At a terminal both show a pixel-art robot with the name of the kit, a progress bar that counts the bytes really copied, every step, and at the end what was installed and what to run next. The finished screen takes 0.9 s to appear. `REDUCED_MOTION=1` turns the movement off. Pipes, CI, `TERM=dumb` and `--quiet` get the same plain text as before.
-- **KERN and Result Panels Look Different:** KERN is a robot now, and panels have their title inside a thin frame. This applies to every command that shows them.
+Happy New Year, devs. As 2027 kicks off, we wanted to pause between commits, diffs, and CI runs to say thank you — genuinely.
 
----
+Software is still built by people who care: the engineers staying up late to untangle a subtle race condition, the solo builders turning an idea into something real, the maintainers reviewing one more pull request, and every developer who invited **Tribunal Kit** into their terminal, repo, and daily workflow. When AI moves faster than ever, choosing to slow down for truth, verification, and clean craft is a bond worth sharing.
 
-## [9.5.1] — 2026-12-30 — 🛡️ Autopilot/Cockpit Release Sync, Governance Hardening & Cross-Platform CI Remediation
+Thank you for running Tribunal Kit in your projects, for questioning what it outputs, for filing issues when something fell short, for pushing us to be more honest and fail-closed, and for building alongside us. We don't build this for badges or hype — we build it because you deserve tools that protect your code, respect your files, and stay grounded in evidence.
+
+Here's to 2027: fewer silent failures, cleaner diffs, greener builds, kinder code reviews, and software you're proud to sign your name to. Let's keep building together. — *The Tribunal Kit team & fellow devs*
 
 > [!IMPORTANT]
 > **Update the installed hook.** A pre-push hook from version 9.5.0 or earlier 9.5.1 builds stays in `.git/hooks/` until you replace it. Update the package, then run `tk update` and `tk hook` in each project. Until then, a push can still send code to an AI provider when an API key is set, and can still rewrite your instruction files. If you added your own lines to the old hook, also remove its `tribunal-kit` lines yourself.
 >
-> **Patch Release 9.5.1** packages Tribunal Autopilot and Swarm Cockpit (merged on `main` after the `v9.5.0` tag), hardens authorization/governance/containment/durability boundaries, protects user-authored instruction files on sync and push, and resolves cross-platform CI failures.
+> **Patch Release 9.5.1** packages the redesigned TUI/install experience (`0e64431`), Tribunal Autopilot and Swarm Cockpit (merged on `main` after the `v9.5.0` tag), hardens authorization/governance/containment/durability boundaries, protects user-authored instruction files on sync and push, and resolves cross-platform CI failures.
 
 ### Security & Hardening
 
@@ -46,6 +47,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and adheres to [S
 
 ### Changed & Fixed
 
+- **Rewritten README & Expanded Documentation Suite:** Refreshed `README.md` (with light/dark hero SVGs and real v9.5.1 terminal captures), updated `ARCHITECTURE.md`, `CONTRIBUTING.md`, `DEVELOPMENT_GUIDE.md`, `PROJECT_OVERVIEW.md`, `SECURITY.md`, and core guides (`API_REFERENCE.md`, `GETTING_STARTED.md`, `MCP_GUIDE.md`, `SECURITY_MODEL.md`, `CAPABILITY_INVENTORY.md`), and added `docs/CLI_REFERENCE.md`, `docs/CONFIGURATION.md`, `docs/REVIEW_SYSTEM.md`, `docs/SKILLS.md`, and `docs/TROUBLESHOOTING.md`.
+- **New Install Screen for `tk init` and `tk update` (`0e64431`):** At a terminal, both show a pixel-art robot with the name of the kit, a progress bar that counts the bytes really copied, every step, and at the end what was installed and what to run next. The finished screen takes 0.9 s to appear. `REDUCED_MOTION=1` turns the movement off. Pipes, CI, `TERM=dumb`, and `--quiet` get the same plain text as before.
+- **Redesigned KERN Robot & Framed Result Panels (`0e64431`):** KERN is a robot now, and result panels place their title inside a thin frame. This applies to every command that shows them.
+- **Streamlined Instructions & Context/UI Dependency Graphs (`0e64431`):** Streamlined rules, agents, workflows, skills, and instruction mirrors (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`), updated context and UI dependency graphs, and added `benchmarks/instruction-eval/`.
+- **Autopilot, Browser Proxy & Activity Progress Hardening (`0e64431`):** Hardened autopilot step failure/cancellation reporting, browser proxy client disconnect cleanup, and unknown-total activity progress.
 - **Safe Sync & Non-Destructive Pre-Push Hook (`d2bbef7`):**
   - The pre-push hook no longer runs `tk sync` or overwrites `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, and sibling instruction files; it only lists generated files that may be out of date.
   - `tk sync` and MCP `sync_ide_bridges` end generated blocks with `<!-- tribunal-kit:end -->` so text above or below it and user-authored files are preserved (`tk sync --force` saves a backup before replacing).

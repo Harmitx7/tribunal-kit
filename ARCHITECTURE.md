@@ -47,7 +47,7 @@ flowchart TD
 
     subgraph GovernancePayload["Governance Layer (.agent/)"]
         Commands --> Specialists["64 Specialist Agents (.agent/agents/)"]
-        Commands --> Skills["398 Modular Skills (.agent/skills/)"]
+        Commands --> Skills["403 Modular Skills (.agent/skills/)"]
         Commands --> Workflows["52 Workflow Procedures (.agent/workflows/)"]
         Commands --> CaseLaw["Case Law Precedent DB (.agent/data/caselaw.json)"]
     end

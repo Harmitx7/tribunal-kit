@@ -33,12 +33,13 @@ Subprocess creation is strictly minimized. In both native Rust and Node.js engin
 
 ## 3. Network Interaction Inventory
 
-Tribunal Kit operates primarily offline. Network calls are isolated to package update notifications and explicit user-requested browser auditing.
+Most commands work offline. Network calls are package update checks, requests to an AI provider that you configured, the optional System-1 download, and web pages that you name. There is no telemetry.
 
-| Destination Host       | Trigger                                                | Purpose                                                        | Data Sent                              | Data Received                      | Authentication     | Opt-Out Mechanism                                               | Failure Handling                                                                                                                              |
-| :--------------------- | :----------------------------------------------------- | :------------------------------------------------------------- | :------------------------------------- | :--------------------------------- | :----------------- | :-------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| `registry.npmjs.org`   | CLI startup (`src/utils/version.js:83-123`)            | Check if a newer version of `tribunal-kit` is available on npm | User-Agent header with current version | JSON document with package version | None (Public read) | Pass `--skip-update-check` flag or set `TK_SKIP_UPDATE_CHECK=1` | Silent non-blocking timeout (3s max); failures ignored                                                                                        |
-| User-Supplied Web URLs | User command (`tk audit-web <url>`, `tk browse <url>`) | Browser auditing & visual regression testing                   | HTTP GET request to specified target   | Page HTML, CSS, screenshot         | None               | Operation is completely on-demand (never runs automatically)    | `validateBrowserUrl` enforces SSRF defense: blocks loopback, cloud metadata (`169.254.169.254`), private RFC 1918 subnets, and debugger ports |
+| Destination Host       | Trigger                                                                                                                                              | Purpose                                                        | Data Sent                                                        | Data Received                      | Authentication               | Opt-Out Mechanism                                               | Failure Handling                                                                                                                              |
+| :--------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------- | :--------------------------------------------------------------- | :--------------------------------- | :--------------------------- | :-------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| `registry.npmjs.org`   | CLI startup (`src/utils/version.js:83-123`)                                                                                                          | Check if a newer version of `tribunal-kit` is available on npm | User-Agent header with current version                           | JSON document with package version | None (Public read)           | Pass `--skip-update-check` flag or set `TK_SKIP_UPDATE_CHECK=1` | Silent non-blocking timeout (3s max); failures ignored                                                                                        |
+| Configured AI provider | MCP write request above Tier 0 (`src/execution/provider_adapter.js`), `tk optimize-skill`, and `tk learn` or the pre-push hook with a signed consent | Review of a proposed change, or work on a skill                | The proposed change, the skill, or the data named in the consent | The answer of the model            | API key from the environment | Set no provider key, or use a local model                       | A write request without a usable answer is rejected                                                                                           |
+| User-Supplied Web URLs | User command (`tk audit-web <url>`, `tk browse <url>`)                                                                                               | Browser auditing & visual regression testing                   | HTTP GET request to specified target                             | Page HTML, CSS, screenshot         | None                         | Operation is completely on-demand (never runs automatically)    | `validateBrowserUrl` enforces SSRF defense: blocks loopback, cloud metadata (`169.254.169.254`), private RFC 1918 subnets, and debugger ports |
 
 ---
 
@@ -46,14 +47,16 @@ Tribunal Kit operates primarily offline. Network calls are isolated to package u
 
 ### Credential Handling
 
-- **Zero Credential Persistence**: Tribunal Kit does not request, store, parse, or transmit API tokens, passwords, private keys, or SSH credentials.
+- **Zero Credential Persistence**: Tribunal Kit does not store API tokens, passwords, private keys, or SSH credentials. It reads the key of an AI provider from the environment, and sends it only to that provider.
 - **Zero Telemetry Transmit**: Execution telemetry (`crates/core/src/commands/telemetry.rs`) records local duration and success metrics written strictly to local files (`.agent/telemetry.jsonl`). No remote analytics endpoint exists.
 
 ### Environment Variable Consumption
 
 - `TRIBUNAL_FORCE_JS`: Forces JavaScript engine fallback when set to `1` or `true`.
-- `TRIBUNAL_CORE_PATH`: Allows overriding the path to the native Rust binary.
-- `TK_AUTO_BUILD`: Allows on-demand local compilation of `Cargo.toml` if prebuilt binary is absent.
+- `TRIBUNAL_CORE_PATH`: Ignored. The wrapper uses only known locations, and only a binary whose checksum matches.
+- `TK_AUTO_BUILD`: Builds the Rust core on demand. Works only in the Tribunal Kit repository, together with `TK_DEV_MODE=1`.
+- `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `LOCAL_LLM_URL`, `OLLAMA_BASE_URL`: Select the AI provider.
+- `TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY`, `TRIBUNAL_WRITE_APPROVERS`: Decide who may approve a controlled write.
 - `TK_SKIP_UPDATE_CHECK`: Completely suppresses outbound npm registry version checks.
 - `NO_COLOR` / `CI` / `FORCE_COLOR`: Terminal ANSI color configuration.
 

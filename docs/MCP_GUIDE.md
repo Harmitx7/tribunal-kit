@@ -1,12 +1,28 @@
-# Tribunal-Kit MCP Server Guide (Protocol 2024-11-05)
+# Tribunal-Kit MCP Server Guide
 
-`tribunal-kit` exposes a high-performance Model Context Protocol (MCP) server (`bin/mcp-server.js`, 45 tools) that enables AI clients (Cursor, Windsurf, Claude Code, Antigravity) to natively query case law, audit code, recall persistent memories, inspect agents/skills, and execute workflows.
+`tribunal-kit` exposes a high-performance Model Context Protocol (MCP) server (`bin/mcp-server.js`, 45 tools) that enables AI clients (Cursor, Windsurf, Claude Code, Antigravity) to natively query case law, audit code, recall persistent memories, inspect agents/skills, and execute workflows. It speaks JSON-RPC 2.0 over stdio, with MCP protocol version 2025-03-26.
 
 ---
 
 ## Configuration
 
-Add `tribunal-kit` to your MCP configuration (`mcp_config.json` or `.cursor/mcp.json`):
+`tk mcp` starts the server. It needs version 9.5.1 or newer.
+
+### Claude Code
+
+```bash
+claude mcp add tribunal-kit -- npx -y tribunal-kit mcp
+```
+
+On native Windows, wrap `npx` with `cmd /c`:
+
+```bash
+claude mcp add tribunal-kit -- cmd /c npx -y tribunal-kit mcp
+```
+
+### Other clients
+
+With the package installed in your project (`npm install --save-dev tribunal-kit`), add `tribunal-kit` to your MCP configuration (`mcp_config.json` or `.cursor/mcp.json`):
 
 ```json
 {
@@ -23,7 +39,7 @@ Add `tribunal-kit` to your MCP configuration (`mcp_config.json` or `.cursor/mcp.
 }
 ```
 
-> When running directly inside the `tribunal-kit` repository root itself, use `"args": ["bin/mcp-server.js"]`. Supported environment variables are `NODE_ENV`, `TRIBUNAL_AUTOPILOT_ROOT`, `TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY`, and `TRIBUNAL_WRITE_APPROVERS` (or run `npx tk-adapt` to auto-configure your client).
+> When running directly inside the `tribunal-kit` repository root itself, use `"args": ["bin/mcp-server.js"]`. Supported environment variables are `NODE_ENV`, `TRIBUNAL_AUTOPILOT_ROOT`, `TRIBUNAL_WRITE_APPROVAL_PUBLIC_KEY`, and `TRIBUNAL_WRITE_APPROVERS` (or run `npx tribunal-kit adapt` to configure the terminal agents on your computer). The [write gate](REVIEW_SYSTEM.md#the-write-gate) explains the last two, and when proposed code is sent to an AI provider.
 
 ---
 

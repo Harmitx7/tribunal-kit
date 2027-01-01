@@ -1,7 +1,7 @@
 # Tribunal Kit: Comprehensive Security Model & Threat Architecture
 
 **Document:** `docs/SECURITY_MODEL.md`  
-**Version:** `9.5.0` [VERIFIED: `package.json`]  
+**Version:** `9.5.1` [VERIFIED: `package.json`]  
 **Security Standard:** Zero-Trust Autonomous Agent Containment & Defense-in-Depth
 
 ---
@@ -91,7 +91,8 @@ graph TD
 ### 3.5 The Human Approval Gate
 
 - **Implementation:** `bin/mcp-server.js` (`tribunal_request_write`, `tribunal_approve_write`) [VERIFIED].
-- **Invariant:** Autonomous agents cannot write directly to disk through MCP. They must call `tribunal_request_write`, receive a preview diff and blast radius impact assessment, and wait for the human user to provide an approval token.
+- **Invariant:** Autonomous agents cannot write directly to disk through MCP. They must call `tribunal_request_write`, receive the impact tier, the policy and the hashes of the proposal, and wait for a signature from a listed approver. The preview has no diff. The [write gate](REVIEW_SYSTEM.md#the-write-gate) describes the setup.
+- **Limits:** The gate does not cover files that an agent edits with its own tools. A process that can write to the project folder can also change the records of the gate. Above Tier 0, the proposed change is sent to the configured AI provider.
 
 ---
 
